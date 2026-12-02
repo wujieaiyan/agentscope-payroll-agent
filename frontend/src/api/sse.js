@@ -2,12 +2,22 @@
  * 对话事件流：优先 POST /stream，断线后用轮次事件补偿续流。
  * 事件字段与后端 ChatSse 保持一致（snake_case）。
  */
-export async function streamChat(sessionId, message, onEvent, signal, attachmentIds = []) {
+export async function streamChat(
+  sessionId,
+  message,
+  onEvent,
+  signal,
+  attachmentIds = [],
+  idempotencyKey = null
+) {
   const body = { message };
   if (attachmentIds && attachmentIds.length) body.attachment_ids = attachmentIds;
+  const headers = { 'Content-Type': 'application/json', Accept: 'text/event-stream' };
+  // 幂等键让网络超时重试复用同一轮次，避免重复提问。
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
   const response = await fetch(`/api/chat/sessions/${sessionId}/stream`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    headers,
     body: JSON.stringify(body),
     signal,
   });

@@ -1,0 +1,757 @@
+{
+  "version": "2026-12-01.1",
+  "suite": "agent-routing-golden",
+  "description": "G5 效果闸门 50 题：20 薪酬 + 15 知识库正例 + 10 负例 + 5 混合；只跑 L0 + 规划器的确定性层，不发模型请求。用例来自 routing/kb-routing-cases.json 的子集，逐条期望已在 KbRoutingEvalTest 中验证。",
+  "cases": [
+    {
+      "id": "payroll-01",
+      "category": "payroll",
+      "question": "核算 EMP001 2026-10 的工资",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "pipeline",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "payroll-02",
+      "category": "payroll",
+      "question": "帮我核算 2026-10 上海研发部所有员工的工资",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "pipeline",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "payroll-03",
+      "category": "payroll",
+      "question": "试算 EMP002 2026-10 的应发工资和实发工资",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "pipeline",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "payroll-04",
+      "category": "payroll",
+      "question": "EMP003 2026-10 的薪资明细包含哪些项目",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "agent",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "payroll-05",
+      "category": "payroll",
+      "question": "算一下张伟 2026-10 的工资",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "pipeline",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "payroll-06",
+      "category": "payroll",
+      "question": "重新核算 EMP004 2026-10 的工资",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "pipeline",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "payroll-07",
+      "category": "payroll",
+      "question": "按当前政策核算 2026-10 全体员工的工资",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "pipeline",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "payroll-08",
+      "category": "payroll",
+      "question": "EMP005 上个月的个税是多少",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "agent",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "payroll-09",
+      "category": "payroll",
+      "question": "核算杭州分部 2026-10 的工资总额",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "pipeline",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "payroll-10",
+      "category": "payroll",
+      "question": "试算一下北京地区 2026-10 的工资",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "pipeline",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "payroll-11",
+      "category": "payroll",
+      "question": "个税起征点是多少",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "agent",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "payroll-12",
+      "category": "payroll",
+      "question": "专项附加扣除如何影响个税",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "agent",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "payroll-13",
+      "category": "payroll",
+      "question": "社保缴费基数怎么确定",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "agent",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "payroll-14",
+      "category": "payroll",
+      "question": "公积金缴存比例是多少",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "agent",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "payroll-15",
+      "category": "payroll",
+      "question": "个税税率表是怎样的",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "agent",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "payroll-16",
+      "category": "payroll",
+      "question": "年终奖的个税怎么计算",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "agent",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "payroll-17",
+      "category": "payroll",
+      "question": "五险一金的扣款明细怎么看",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "agent",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "payroll-18",
+      "category": "payroll",
+      "question": "社保公积金扣款明细",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "pipeline",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "payroll-19",
+      "category": "payroll",
+      "question": "个税累计预扣法怎么计算",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "agent",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "payroll-20",
+      "category": "payroll",
+      "question": "补充公积金是否计入个税",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "pipeline",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "kb-direct-01",
+      "category": "kb_direct",
+      "question": "年假政策是怎么规定的",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "FORCE_KEYWORD",
+        "target": "agent",
+        "need_kb": true
+      }
+    },
+    {
+      "id": "kb-direct-02",
+      "category": "kb_direct",
+      "question": "请假流程是什么",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "FORCE_KEYWORD",
+        "target": "agent",
+        "need_kb": true
+      }
+    },
+    {
+      "id": "kb-direct-03",
+      "category": "kb_direct",
+      "question": "报销需要哪些材料",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "FORCE_KEYWORD",
+        "target": "agent",
+        "need_kb": true
+      }
+    },
+    {
+      "id": "kb-direct-04",
+      "category": "kb_direct",
+      "question": "差旅费标准是多少",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "FORCE_KEYWORD",
+        "target": "agent",
+        "need_kb": true
+      }
+    },
+    {
+      "id": "kb-direct-05",
+      "category": "kb_direct",
+      "question": "加班审批流程",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "FORCE_KEYWORD",
+        "target": "agent",
+        "need_kb": true
+      }
+    },
+    {
+      "id": "kb-direct-06",
+      "category": "kb_direct",
+      "question": "入职需要准备什么材料",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "FORCE_KEYWORD",
+        "target": "agent",
+        "need_kb": true
+      }
+    },
+    {
+      "id": "kb-direct-07",
+      "category": "kb_direct",
+      "question": "离职手续怎么办理",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "FORCE_KEYWORD",
+        "target": "agent",
+        "need_kb": true
+      }
+    },
+    {
+      "id": "kb-direct-08",
+      "category": "kb_direct",
+      "question": "转正流程是怎样的",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "FORCE_KEYWORD",
+        "target": "agent",
+        "need_kb": true
+      }
+    },
+    {
+      "id": "kb-direct-09",
+      "category": "kb_direct",
+      "question": "培训制度有哪些规定",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "FORCE_KEYWORD",
+        "target": "agent",
+        "need_kb": true
+      }
+    },
+    {
+      "id": "kb-direct-10",
+      "category": "kb_direct",
+      "question": "考勤制度怎么规定",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "FORCE_KEYWORD",
+        "target": "agent",
+        "need_kb": true
+      }
+    },
+    {
+      "id": "kb-followup-01",
+      "category": "kb_followup",
+      "question": "那试用期呢",
+      "fixture": {
+        "bound": false,
+        "last_cited": true,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "FORCE_FOLLOW_UP",
+        "target": "agent",
+        "need_kb": true
+      }
+    },
+    {
+      "id": "kb-followup-02",
+      "category": "kb_followup",
+      "question": "还有吗",
+      "fixture": {
+        "bound": false,
+        "last_cited": true,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "FORCE_FOLLOW_UP",
+        "target": "agent",
+        "need_kb": true
+      }
+    },
+    {
+      "id": "kb-followup-03",
+      "category": "kb_followup",
+      "question": "继续",
+      "fixture": {
+        "bound": false,
+        "last_cited": true,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "FORCE_FOLLOW_UP",
+        "target": "agent",
+        "need_kb": true
+      }
+    },
+    {
+      "id": "kb-followup-04",
+      "category": "kb_followup",
+      "question": "它适用于哪些人",
+      "fixture": {
+        "bound": false,
+        "last_cited": true,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "FORCE_FOLLOW_UP",
+        "target": "agent",
+        "need_kb": true
+      }
+    },
+    {
+      "id": "kb-followup-05",
+      "category": "kb_followup",
+      "question": "这个制度什么时候生效",
+      "fixture": {
+        "bound": false,
+        "last_cited": true,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "FORCE_FOLLOW_UP",
+        "target": "agent",
+        "need_kb": true
+      }
+    },
+    {
+      "id": "kb-synonym-01",
+      "category": "kb_synonym",
+      "question": "公司关于年休假的说明",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "FORCE_KEYWORD",
+        "target": "agent",
+        "need_kb": true
+      }
+    },
+    {
+      "id": "kb-synonym-02",
+      "category": "kb_synonym",
+      "question": "想问下请假日的手续",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "FORCE_KEYWORD",
+        "target": "agent",
+        "need_kb": true
+      }
+    },
+    {
+      "id": "kb-synonym-03",
+      "category": "kb_synonym",
+      "question": "差旅报销要准备什么",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "FORCE_KEYWORD",
+        "target": "agent",
+        "need_kb": true
+      }
+    },
+    {
+      "id": "kb-synonym-04",
+      "category": "kb_synonym",
+      "question": "出差费用如何报销",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "FORCE_KEYWORD",
+        "target": "agent",
+        "need_kb": true
+      }
+    },
+    {
+      "id": "kb-synonym-05",
+      "category": "kb_synonym",
+      "question": "病假请假需要什么材料",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "FORCE_KEYWORD",
+        "target": "agent",
+        "need_kb": true
+      }
+    },
+    {
+      "id": "kb-negative-01",
+      "category": "kb_negative",
+      "question": "帮我生成一段视频",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "NONE",
+        "target": null,
+        "need_kb": false
+      }
+    },
+    {
+      "id": "kb-negative-02",
+      "category": "kb_negative",
+      "question": "写一篇产品文案",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "NONE",
+        "target": null,
+        "need_kb": false
+      }
+    },
+    {
+      "id": "kb-negative-03",
+      "category": "kb_negative",
+      "question": "翻译这句话",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "NONE",
+        "target": null,
+        "need_kb": false
+      }
+    },
+    {
+      "id": "kb-negative-04",
+      "category": "kb_negative",
+      "question": "今天天气怎么样",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "NONE",
+        "target": null,
+        "need_kb": false
+      }
+    },
+    {
+      "id": "kb-negative-05",
+      "category": "kb_negative",
+      "question": "讲个笑话",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "NONE",
+        "target": null,
+        "need_kb": false
+      }
+    },
+    {
+      "id": "mixed-01",
+      "category": "mixed",
+      "question": "按制度核算 2026-10 工资",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "pipeline",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "mixed-02",
+      "category": "mixed",
+      "question": "根据公司政策核对张伟的工资",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "pipeline",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "mixed-03",
+      "category": "mixed",
+      "question": "个税专项附加扣除政策怎么影响工资",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "pipeline",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "mixed-04",
+      "category": "mixed",
+      "question": "社保基数政策变化对实发工资的影响",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "pipeline",
+        "need_kb": false
+      }
+    },
+    {
+      "id": "mixed-05",
+      "category": "mixed",
+      "question": "年假工资补偿的计算规定",
+      "fixture": {
+        "bound": false,
+        "last_cited": false,
+        "flow_id": null
+      },
+      "expect": {
+        "policy": "SKIP_PAYROLL",
+        "target": "pipeline",
+        "need_kb": false
+      }
+    }
+  ]
+}

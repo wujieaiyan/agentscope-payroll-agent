@@ -2,8 +2,10 @@ package io.agentscope.examples.payroll;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.agentscope.examples.payroll.agent.AgentEvalRunStore;
 import java.io.IOException;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
@@ -18,6 +20,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -49,6 +52,49 @@ class AgentAdminWebTest {
 
     @LocalServerPort
     private int port;
+
+    @Autowired
+    private AgentEvalRunStore evalRunStore;
+
+    @Test
+    @DisplayName("评测记录：列表不带 report_json，详情按 run_id 返回；跨智能体查询 404")
+    void evalRunsAreReadOnlyWithDetailOnlyReport() throws Exception {
+        HttpClient admin = newClient();
+        login(admin, "admin", ADMIN_PASSWORD);
+
+        String suite = "web-eval-" + UUID.randomUUID();
+        long runId =
+                evalRunStore.record(
+                        new AgentEvalRunStore.NewRun(
+                                "payroll-calculator",
+                                7,
+                                "payroll-system=v2",
+                                suite,
+                                10,
+                                9,
+                                120,
+                                240,
+                                1500,
+                                "PASSED",
+                                "{\"metrics\":{\"precision\":0.98}}",
+                                "admin"));
+        assertNotEquals(0L, runId);
+
+        String list = get(admin, "/api/admin/agents/payroll-calculator/eval-runs");
+        assertTrue(list.contains("\"suite\":\"" + suite + "\""), list);
+        assertTrue(list.contains("\"agentVersionNo\":7"), list);
+        assertFalse(list.contains("reportJson"), list);
+
+        String detail =
+                get(admin, "/api/admin/agents/payroll-calculator/eval-runs/" + runId);
+        assertTrue(detail.contains("\"reportJson\""), detail);
+        assertTrue(detail.contains("precision"), detail);
+
+        assertEquals(
+                404,
+                getRaw(admin, "/api/admin/agents/payroll-validator/eval-runs/" + runId)
+                        .statusCode());
+    }
 
     @Test
     @DisplayName("管理员可读取智能体列表、存储信息与可选技能，字段为 camelCase")
@@ -94,6 +140,9 @@ class AgentAdminWebTest {
         HttpClient hr = newClient();
         login(hr, "agent-hr", HR_PASSWORD);
         assertEquals(403, getRaw(hr, "/api/admin/agents").statusCode());
+        assertEquals(
+                403,
+                getRaw(hr, "/api/admin/agents/payroll-calculator/eval-runs").statusCode());
         assertEquals(
                 403,
                 postRaw(hr, "/api/admin/agents", "{\"name\":\"越权创建\"}").statusCode());

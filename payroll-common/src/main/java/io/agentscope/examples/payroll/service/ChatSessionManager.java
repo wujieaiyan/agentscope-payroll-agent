@@ -761,31 +761,69 @@ public final class ChatSessionManager implements AutoCloseable {
             PayrollChat chat) {
     }
 
+    /** 一轮对话的开启结果：resumed=true 表示命中幂等键，调用方应续流已有轮次而非再次提交。 */
+    public record TurnStart(TurnContext turn, boolean resumed) {
+    }
+
     /** 开启一轮对话：校验归属、抢占租约、落用户消息与轮次行。 */
     public TurnContext beginTurn(long userId, long sessionId, String message) {
-        return beginTurn(userId, sessionId, message, nodeId);
+        return beginTurn(userId, sessionId, message, nodeId, null).turn();
     }
 
     public TurnContext beginTurn(long userId, long sessionId, String message, String ownerNode) {
+        return beginTurn(userId, sessionId, message, ownerNode, null).turn();
+    }
+
+    /** 幂等开启：带客户端请求键时命中既有轮次直接回放，避免网络重试重复建轮次。 */
+    public TurnStart beginIdempotentTurn(
+            long userId, long sessionId, String message, String clientRequestId) {
+        return beginTurn(userId, sessionId, message, nodeId, clientRequestId);
+    }
+
+    /**
+     * 开启一轮对话。clientRequestId 非空时按（会话 + 请求键）去重：命中则返回既有轮次且
+     * 不抢占租约、不写消息、不提交运行期，由调用方按续流或等待终态处理。
+     */
+    public TurnStart beginTurn(
+            long userId,
+            long sessionId,
+            String message,
+            String ownerNode,
+            String clientRequestId) {
         ChatSession session = store.requireOwned(sessionId, userId);
+        String requestId = normalizeRequestId(clientRequestId);
+        if (requestId != null && turnStore != null) {
+            Optional<ChatTurn> replay = turnStore.findByRequestId(sessionId, requestId);
+            if (replay.isPresent()) {
+                return new TurnStart(replayContext(replay.get()), true);
+            }
+        }
         if (!busy.add(sessionId)) {
+            // 同键重试时首个请求可能已落库并在执行：返回续流坐标，而不是报「正在生成」。
+            if (requestId != null && turnStore != null) {
+                Optional<ChatTurn> replay = turnStore.findByRequestId(sessionId, requestId);
+                if (replay.isPresent()) {
+                    return new TurnStart(replayContext(replay.get()), true);
+                }
+            }
             throw new PayrollException("该会话正在生成回答，请稍后再试");
         }
         String turnId = TurnLeaseService.newTurnId();
-        long fencing = turnStore == null ? System.nanoTime() : turnStore.nextFencing(sessionId);
-        Optional<String> lease = leases.acquire(sessionId, turnId, fencing);
-        if (lease.isEmpty()) {
-            busy.remove(sessionId);
-            throw new PayrollException("该会话正在其他实例上生成回答，请稍后再试");
-        }
         String resolvedNode = ownerNode == null || ownerNode.isBlank() ? nodeId : ownerNode;
+        long fencing = 0L;
+        String leaseToken = null;
         ChatTurn created = null;
         try {
-            // Web 节点不执行模型：chatFactory 为空时只负责落轮次，由 agent 节点接管执行。
-            PayrollChat chat = chatFactory == null ? null : chatFor(userId, sessionId);
+            // 围栏令牌与租约放在 try 内：任一失败都要归还 busy，否则该会话会在本进程内锁死。
+            fencing = turnStore == null ? System.nanoTime() : turnStore.nextFencing(sessionId);
+            Optional<String> lease = leases.acquire(sessionId, turnId, fencing);
+            if (lease.isEmpty()) {
+                throw new PayrollException("该会话正在其他实例上生成回答，请稍后再试");
+            }
+            leaseToken = lease.get();
             long userMessageId;
             if (turnStore != null) {
-                created =
+                H2ChatTurnStore.CreateResult outcome =
                         turnStore.createWithUserMessage(
                                 turnId,
                                 sessionId,
@@ -793,7 +831,15 @@ public final class ChatSessionManager implements AutoCloseable {
                                 message,
                                 resolvedNode,
                                 fencing,
-                                turnDeadline);
+                                turnDeadline,
+                                requestId);
+                if (!outcome.created()) {
+                    // 其它节点已用同一键建过轮次：归还本次租约与占用，改由调用方续流。
+                    leases.release(sessionId, leaseToken);
+                    busy.remove(sessionId);
+                    return new TurnStart(replayContext(outcome.turn()), true);
+                }
+                created = outcome.turn();
                 userMessageId = created.userMessageId();
             } else {
                 ChatMessage saved =
@@ -814,19 +860,23 @@ public final class ChatSessionManager implements AutoCloseable {
                     log.warn("[会话] 自动命名失败：sessionId={}，原因={}", sessionId, e.getMessage());
                 }
             }
+            // Web 节点不执行模型：chatFactory 为空时只负责落轮次，由 agent 节点接管执行。
+            PayrollChat chat = chatFactory == null ? null : chatFor(userId, sessionId);
             if (chat != null) {
-                leases.track(sessionId, lease.get());
+                leases.track(sessionId, leaseToken);
                 executing.put(
                         turnId,
                         new Heartbeat(
                                 sessionId,
                                 fencing,
-                                lease.get(),
+                                leaseToken,
                                 created == null ? null : created.deadlineAt()));
                 startRun(chat, userId, sessionId);
             }
-            return new TurnContext(
-                    turnId, userId, sessionId, userMessageId, fencing, lease.get(), ownerNode, chat);
+            return new TurnStart(
+                    new TurnContext(
+                            turnId, userId, sessionId, userMessageId, fencing, leaseToken, ownerNode, chat),
+                    false);
         } catch (RuntimeException e) {
             questions.remove(sessionId);
             executing.remove(turnId);
@@ -838,10 +888,39 @@ public final class ChatSessionManager implements AutoCloseable {
                     log.debug("[轮次] 补偿失败轮次异常：turnId={}", turnId, ignored);
                 }
             }
-            leases.release(sessionId, lease.get());
+            if (leaseToken != null) {
+                leases.release(sessionId, leaseToken);
+            }
             busy.remove(sessionId);
             throw e;
         }
+    }
+
+    /** 命中幂等键时的续流坐标：不持有租约与本地对话对象，交给续流/等待终态处理。 */
+    private static TurnContext replayContext(ChatTurn turn) {
+        return new TurnContext(
+                turn.turnId(),
+                turn.userId(),
+                turn.sessionId(),
+                turn.userMessageId(),
+                turn.fencingToken(),
+                null,
+                turn.ownerNode(),
+                null);
+    }
+
+    private static String normalizeRequestId(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String value = raw.trim();
+        if (value.isEmpty()) {
+            return null;
+        }
+        if (value.length() > 128) {
+            throw new PayrollException("幂等键过长，请控制在 128 字符以内");
+        }
+        return value;
     }
 
     /**

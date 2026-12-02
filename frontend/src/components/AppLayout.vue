@@ -30,7 +30,12 @@ const chatItem = {
   icon: 'M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z',
 };
 
-const groups = computed(() => menuFromRoutes(router.getRoutes(), can, auth.profileEnabled));
+const groups = computed(() =>
+  menuFromRoutes(router.getRoutes(), can, {
+    profile: auth.profileEnabled,
+    prompt: auth.promptEnabled,
+  })
+);
 
 const initialWorkspace =
   route.meta.workspace ||

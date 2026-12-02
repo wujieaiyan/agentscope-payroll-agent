@@ -1,7 +1,7 @@
 package io.agentscope.examples.payroll.team;
 
 import io.agentscope.examples.payroll.agent.KbChatIntent;
-import io.agentscope.examples.payroll.agent.PromptLibrary;
+import io.agentscope.examples.payroll.prompt.PromptLibrary;
 import io.agentscope.examples.payroll.support.JsonSupport;
 import java.time.YearMonth;
 import java.util.ArrayList;
@@ -52,7 +52,10 @@ public final class TeamIntentExtractor {
     private static final Pattern DEPARTMENT =
             Pattern.compile("([\\u4e00-\\u9fa5A-Za-z0-9]{2,12}部)");
 
-    private static final String INSTRUCTION = PromptLibrary.get("team-intent-instruction");
+    /** 惰性取值（规格 §4.2）：覆盖快照热替换后要读到新正文。 */
+    private static String instruction() {
+        return PromptLibrary.get("team-intent-instruction");
+    }
 
     private final TeamLlmClient llm;
 
@@ -79,7 +82,7 @@ public final class TeamIntentExtractor {
             log.info("[动态团队] 制度类问题按 KB 处理：{}", text);
             return ruleIntent;
         }
-        String json = llm.completeJson(INSTRUCTION, text, "intent-" + System.nanoTime());
+        String json = llm.completeJson(instruction(), text, "intent-" + System.nanoTime());
         if (json == null) {
             return ruleIntent;
         }

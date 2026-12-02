@@ -22,12 +22,19 @@ public record ChatRouting(
         Kb kb) {
 
     /**
-     * 本轮知识库判定：{@code source} 为 router / force / fallback，{@code scope} 为 session / all，
-     * {@code reroute} 表示模型选中了不具备检索能力的智能体、被显式改道到检索智能体；
-     * {@code context} 只在服务端预取轮次出现，旧快照为 null。
+     * 本轮知识库判定：{@code source} 为 router / force / semantic / fallback，{@code scope} 为
+     * session / all，{@code reroute} 表示模型选中了不具备检索能力的智能体、被显式改道到检索智能体；
+     * {@code context} 只在服务端预取轮次出现，旧快照为 null；{@code semantic} 记录 L1 语义判定，
+     * 旧快照为 null，读取端按空处理。
      */
     public record Kb(
-            boolean need, String kind, String source, String scope, boolean reroute, Context context) {
+            boolean need,
+            String kind,
+            String source,
+            String scope,
+            boolean reroute,
+            Context context,
+            Semantic semantic) {
 
         public Kb {
             kind = kind == null || kind.isBlank() ? "none" : kind;
@@ -35,8 +42,42 @@ public record ChatRouting(
             scope = scope == null ? "" : scope;
         }
 
+        public Kb(
+                boolean need,
+                String kind,
+                String source,
+                String scope,
+                boolean reroute,
+                Context context) {
+            this(need, kind, source, scope, reroute, context, null);
+        }
+
         public Kb(boolean need, String kind, String source, String scope, boolean reroute) {
-            this(need, kind, source, scope, reroute, null);
+            this(need, kind, source, scope, reroute, null, null);
+        }
+
+        /**
+         * L1 语义快照：只存判定结果与环境绑定，不存用户原文；旧快照没有该字段时为 null。
+         */
+        public record Semantic(
+                String source,
+                String label,
+                double score,
+                double margin,
+                boolean confident,
+                String reasonCode,
+                String seedFingerprint,
+                String modelDigest,
+                String thresholdVersion) {
+
+            public Semantic {
+                source = source == null ? "" : source;
+                label = label == null ? "" : label;
+                reasonCode = reasonCode == null ? "" : reasonCode;
+                seedFingerprint = seedFingerprint == null ? "" : seedFingerprint;
+                modelDigest = modelDigest == null ? "" : modelDigest;
+                thresholdVersion = thresholdVersion == null ? "" : thresholdVersion;
+            }
         }
 
         /** 预取材料快照：是否发起、是否注入、命中数、材料字数、丢弃数与实际被引用序号。 */

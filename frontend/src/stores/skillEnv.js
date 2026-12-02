@@ -11,6 +11,8 @@ function describe(payload) {
     source,
     writable: Boolean(payload?.writable),
     location,
+    // G4 发布复核开关随列表一起返回；默认 off（「上线 ≠ 生效」），前端据此隐藏审批页签。
+    publishApproval: Boolean(payload?.publishApproval),
     label: source === 'db' ? 'db 源' : source === 'nacos' ? 'Nacos' : '来源未知',
   };
 }

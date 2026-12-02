@@ -510,6 +510,16 @@ async function saveBody() {
     clearDraft(storage(), skillId.value);
     draftSavedAt.value = 0;
     await refreshDetail();
+    if (saved && saved.pendingApproval) {
+      const targetNo = Number(saved.request?.targetVersionNo || 0);
+      toast(
+        targetNo > 0
+          ? `已提交待审 v${targetNo}，复核通过后生效`
+          : '已提交待审，复核通过后生效',
+        'success'
+      );
+      return;
+    }
     toast(`已保存为 v${Number(saved?.versionNo || 0) || versionNo.value}`, 'success');
   } catch (caught) {
     handleSaveError(caught);

@@ -69,6 +69,7 @@ class ArchitectureRulesTest {
         "io.agentscope.examples.payroll.usage..",
         "io.agentscope.examples.payroll.memory..",
         "io.agentscope.examples.payroll.profile..",
+        "io.agentscope.examples.payroll.prompt..",
         "io.agentscope.examples.payroll.team..",
         "io.agentscope.examples.payroll.kb..",
         "io.agentscope.examples.payroll.health..",

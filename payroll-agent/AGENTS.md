@@ -12,9 +12,9 @@
 | --- | --- | --- |
 | `io.agentscope.payroll.runtime` | `AgentRuntimeApplication`、`PayrollAgentConfiguration`、`InternalTurnController`、`ToolSafetyProperties`、`TeamProfileModelClient` | 入口与装配；`/internal/turns` 在此 |
 | `examples.payroll.service` | `PayrollChatService`、`AgentFlowExecutor`、`GraphPayrollOrchestrator` | 控制面核心；`PayrollChatService` 已 3000+ 行 |
-| `examples.payroll.agent` | `PayrollAgentFactory`、`AgentCache`、`PromptLibrary`、`UsageRecordingMiddleware`、`SkillPromptBudget`、`SkillToolGroupActivationMiddleware` | 智能体构建与中间件 |
+| `examples.payroll.agent` | `PayrollAgentFactory`、`AgentCache`、`UsageRecordingMiddleware`、`SkillPromptBudget`、`SkillToolGroupActivationMiddleware` | 智能体构建与中间件；`PromptLibrary` 与覆盖解析已迁至 `payroll-common` 的 `prompt` 包 |
 | `examples.payroll.agent.model` | `OpenAiCompatibleChatModel`、`FailoverModel` | 模型客户端与首包切换 |
-| `examples.payroll.router` | `AgentRouter`、`PayrollRouteAdvisor`、`KbRoutePlanner` | 规则 → 语义 → 轻量模型三级路由 |
+| `examples.payroll.router` | `AgentRouter`、`AgentRouterSettings`、`RoutePromptBuilder`、`RoutePromptContext`、`FallbackRoutingRules`、`PayrollRouteAdvisor`、`KbRoutePlanner` | 规则 → 语义 → 轻量模型三级路由；提示词装配在 `RoutePromptBuilder`；兜底分桶表在 `resources/router/fallback-buckets.json` |
 | `examples.payroll.team` | `ActiveTeamService`、`TeamPlanPipeline`、`TeamPlanGenerator`、`PlanValidator`、`ShadowTeamService`、`MessageAssembler` | 动态团队（SHADOW/ACTIVE） |
 | `examples.payroll.devteam` | `DevTaskRunner`、`DevTaskPlanner`、`DevTaskBoard` | 研发场景包（冻结，无入口） |
 | `resources/prompts/*.md` | 系统提示词 | 由 `PromptLibrary` 按文件名加载 |
@@ -50,6 +50,7 @@
 | 加一个阶段 | `PayrollChatService` + 阶段提示词 + 事件类型（Web 侧 `ChatView` 也要认） |
 | 换模型/加连接 | `model/` + `payroll.model.*` 配置；切换逻辑在 `FailoverModel` |
 | 调路由判定 | `router/` + `payroll.routing.*`；改行为前先补快照测试 |
+| 调非薪酬兜底分桶词 | `resources/router/fallback-buckets.json`（可被 `payroll.router.fallback.rules-file` 覆盖，按 mtime 热更新） |
 | 加团队模板 | `team/TeamTemplate`（拓扑固定，LLM 只能选角，不能改 DAG） |
 
 ## 坑

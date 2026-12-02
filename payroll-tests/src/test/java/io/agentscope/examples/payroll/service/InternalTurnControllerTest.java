@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.agent.SemanticRouteClassifier;
+import io.agentscope.examples.payroll.agent.SemanticShadowRecorder;
 import io.agentscope.examples.payroll.config.PayrollCoreConfiguration;
 import io.agentscope.examples.payroll.db.H2ChatStore;
 import io.agentscope.examples.payroll.db.H2ChatTurnStore;
@@ -200,6 +201,7 @@ class InternalTurnControllerTest {
                 ActiveTeamService.disabled(),
                 SemanticRouteClassifier.disabled("测试未配置"),
                 PayrollRouteAdvisor.disabled(),
+                SemanticShadowRecorder.disabled(),
                 false,
                 true,
                 false,

@@ -5,6 +5,7 @@ import io.agentscope.core.skill.AgentSkill;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
 import io.agentscope.examples.payroll.domain.PayrollConflictException;
 import io.agentscope.examples.payroll.domain.PayrollException;
+import io.agentscope.examples.payroll.domain.PayrollForbiddenException;
 import io.agentscope.examples.payroll.domain.PayrollNotFoundException;
 import io.agentscope.examples.payroll.domain.PayrollUnavailableException;
 import io.agentscope.examples.payroll.support.JsonSupport;
@@ -259,6 +260,83 @@ public final class JdbcSkillStore implements SkillStore, SkillRuntimeReader {
             WHERE skill_id = ?
             """;
 
+    /**
+     * 发布复核（G4）：待审行的读取要带出「目标版本号 / 当前线上版本号」两个展示字段，
+     * 审批页据此拉两次正文做 diff，列表本身不必回传正文。
+     */
+    private static final String PUBLISH_REQUEST_COLUMNS =
+            """
+            p.request_id, p.skill_id, p.target_version_id, p.content_hash,
+            p.target_description, p.target_execution_enabled, p.state, p.change_note,
+            p.submitted_by, p.submitted_at, p.reviewed_by, p.reviewed_at, p.review_note,
+            p.revision, tv.version_no AS target_version_no, cv.version_no AS current_version_no
+            """;
+
+    private static final String PUBLISH_REQUEST_JOINS =
+            """
+            FROM skill_publish_request p
+            LEFT JOIN skill_version tv ON tv.version_id = p.target_version_id
+            JOIN skill_definition d ON d.skill_id = p.skill_id
+            LEFT JOIN skill_version cv ON cv.version_id = d.current_version_id
+            """;
+
+    /** 待审列表：只列 {@code pending_flag=1}，终态行留在表里供审计，不进列表。 */
+    private static final String SELECT_PENDING_REQUESTS =
+            "SELECT "
+                    + PUBLISH_REQUEST_COLUMNS
+                    + PUBLISH_REQUEST_JOINS
+                    + " WHERE p.pending_flag = 1 ORDER BY p.submitted_at DESC, p.request_id DESC";
+
+    private static final String SELECT_PENDING_REQUEST_OF_SKILL =
+            "SELECT "
+                    + PUBLISH_REQUEST_COLUMNS
+                    + PUBLISH_REQUEST_JOINS
+                    + " WHERE p.skill_id = ? AND p.pending_flag = 1";
+
+    private static final String SELECT_PUBLISH_REQUEST_BY_ID =
+            "SELECT " + PUBLISH_REQUEST_COLUMNS + PUBLISH_REQUEST_JOINS + " WHERE p.request_id = ?";
+
+    /**
+     * 提交时已有待审行就改指向新版本，没有才插入：一次「保存并提交」不该在库里留下两条待审。
+     * 写前已持有定义行锁，同一技能的并发提交被串行化，不需要额外的乐观条件。
+     */
+    private static final String UPDATE_PUBLISH_REQUEST =
+            """
+            UPDATE skill_publish_request
+            SET target_version_id = ?, content_hash = ?, target_description = ?,
+                target_execution_enabled = ?, change_note = ?, submitted_by = ?,
+                submitted_at = CURRENT_TIMESTAMP, revision = ?
+            WHERE skill_id = ? AND pending_flag = 1
+            """;
+
+    private static final String INSERT_PUBLISH_REQUEST =
+            """
+            INSERT INTO skill_publish_request
+                (skill_id, target_version_id, content_hash, target_description,
+                 target_execution_enabled, state, pending_flag, change_note,
+                 submitted_by, revision)
+            VALUES (?, ?, ?, ?, ?, 'PENDING', 1, ?, ?, ?)
+            """;
+
+    /** 审批/驳回/撤回共用的终态写入：置 state、释放 pending_flag、记录复核人与时间。 */
+    private static final String MARK_PUBLISH_REVIEWED =
+            """
+            UPDATE skill_publish_request
+            SET state = ?, pending_flag = NULL, reviewed_by = ?,
+                reviewed_at = CURRENT_TIMESTAMP, review_note = ?
+            WHERE request_id = ? AND pending_flag = 1
+            """;
+
+    private static final String LOCK_PUBLISH_REQUEST =
+            """
+            SELECT request_id, skill_id, target_version_id, content_hash, target_description,
+                   target_execution_enabled, submitted_by
+            FROM skill_publish_request WHERE request_id = ? AND pending_flag = 1 FOR UPDATE
+            """;
+
+    private static final String COUNT_PENDING_REQUESTS =
+            "SELECT COUNT(*) FROM skill_publish_request WHERE pending_flag = 1";
+
     private static final String UPSERT_BLOB_H2 =
             """
             MERGE INTO skill_blob
@@ -355,6 +433,55 @@ public final class JdbcSkillStore implements SkillStore, SkillRuntimeReader {
     private interface Tx<T> {
         T apply(Connection connection, List<String> newBlobs) throws SQLException;
     }
+
+    /** 待审行的完整视图：写回 DTO，并把两个版本号一起带出。 */
+    private record PublishRow(
+            long requestId,
+            String skillId,
+            long targetVersionId,
+            int targetVersionNo,
+            String contentHash,
+            String targetDescription,
+            boolean targetExecutionEnabled,
+            String state,
+            String changeNote,
+            String submittedBy,
+            long submittedAt,
+            String reviewedBy,
+            long reviewedAt,
+            String reviewNote,
+            String revision,
+            int currentVersionNo) {
+
+        SkillPublishRequest toRequest() {
+            return new SkillPublishRequest(
+                    requestId,
+                    skillId,
+                    targetVersionNo,
+                    currentVersionNo,
+                    contentHash,
+                    targetDescription,
+                    targetExecutionEnabled,
+                    state,
+                    changeNote,
+                    submittedBy,
+                    submittedAt,
+                    reviewedBy,
+                    reviewedAt,
+                    reviewNote,
+                    revision);
+        }
+    }
+
+    /** 锁待审行时只需定位与提交人：状态变更前先拿 {@code FOR UPDATE}，避免与他人并发复核。 */
+    private record LockedPublish(
+            long requestId,
+            String skillId,
+            long targetVersionId,
+            String contentHash,
+            String targetDescription,
+            boolean targetExecutionEnabled,
+            String submittedBy) {}
 
     private final PayrollDatabase database;
     private final SkillBlobStore blobStore;
@@ -1097,6 +1224,331 @@ public final class JdbcSkillStore implements SkillStore, SkillRuntimeReader {
         SkillRepositories.invalidateShared();
         log.info("[Skill] 已把技能 {} 回滚到 v{}", skillId, versionNo);
         return summary(rowOf(skillId, pending));
+    }
+
+    /**
+     * 暂存发布（G4）：正文追加新版本行、清单复用当前版本，但<b>不动</b> {@code current_version_id}
+     * 与定义行 {@code revision}——运行期只认指针，所以审批前线上看不到新正文（§4.4）。
+     *
+     * <p>只有正文没变、仅描述/执行开关变化时不追加重复版本行（版本只跟正文走，§9.2）；待审请求直接
+     * 指向当前版本，审批通过靠 bump revision 让运行期重载定义行上的这两个字段。
+     */
+    @Override
+    public SkillPublishRequest stagePublish(
+            String id,
+            String description,
+            String content,
+            boolean executionEnabled,
+            String expectedRevision,
+            String changeNote,
+            String operator) {
+        String skillId = SkillIds.normalize(id);
+        String submitter = requireActor(operator, "提交发布需要登录身份");
+        String cleanDescription = SkillContentRules.cleanDescription(description);
+        String cleanContent = SkillContentRules.requireBody(content);
+        String contentHash = SkillManifests.contentHash(cleanContent);
+        String targetDescription =
+                cleanDescription.isBlank() && RoleSkills.ids().contains(skillId)
+                        ? RoleSkills.description(skillId)
+                        : cleanDescription;
+        String note = requireChangeNote(changeNote);
+        SkillPublishRequest request =
+                inTransaction(
+                        skillId,
+                        (connection, ignored) -> {
+                            Row locked =
+                                    lockRow(
+                                            connection,
+                                            skillId,
+                                            expectedRevision,
+                                            "技能不存在或未落库：" + skillId);
+                            boolean bodyChanged = !contentHash.equals(locked.contentHash());
+                            if (!bodyChanged
+                                    && targetDescription.equals(locked.description())
+                                    && executionEnabled == locked.executionEnabled()) {
+                                throw new PayrollException("内容与当前版本一致，没有可提交的变更");
+                            }
+                            long targetVersionId =
+                                    bodyChanged
+                                            ? insertVersion(
+                                                    connection,
+                                                    skillId,
+                                                    nextVersionNo(connection, skillId),
+                                                    cleanContent,
+                                                    contentHash,
+                                                    selectMetaJson(connection, locked.versionId()),
+                                                    note,
+                                                    submitter)
+                                            : locked.versionId();
+                            if (bodyChanged) {
+                                copyResources(connection, locked.versionId(), targetVersionId);
+                            }
+                            int updated =
+                                    execute(
+                                            connection,
+                                            UPDATE_PUBLISH_REQUEST,
+                                            List.of(
+                                                    targetVersionId,
+                                                    contentHash,
+                                                    targetDescription,
+                                                    executionEnabled,
+                                                    note,
+                                                    submitter,
+                                                    String.valueOf(locked.revision()),
+                                                    skillId));
+                            if (updated == 0) {
+                                execute(
+                                        connection,
+                                        INSERT_PUBLISH_REQUEST,
+                                        List.of(
+                                                skillId,
+                                                targetVersionId,
+                                                contentHash,
+                                                targetDescription,
+                                                executionEnabled,
+                                                note,
+                                                submitter,
+                                                String.valueOf(locked.revision())));
+                            }
+                            SkillMetrics.publishPending(countPending(connection));
+                            SkillPublishRequest staged =
+                                    readPublishRequest(
+                                            connection, SELECT_PENDING_REQUEST_OF_SKILL, skillId);
+                            if (staged == null) {
+                                throw new PayrollException("发布请求写入后未能读回：" + skillId);
+                            }
+                            return staged;
+                        });
+        // 指针没动，运行期读到的仍是旧版本：这里刻意不调用 invalidateShared。
+        log.info("[Skill] 技能 {} 已暂存待审 v{}（提交人 {}）", skillId, request.targetVersionNo(), submitter);
+        return request;
+    }
+
+    @Override
+    public List<SkillPublishRequest> publishRequests() {
+        try (Connection connection = database.connection()) {
+            return readPublishRequests(connection, SELECT_PENDING_REQUESTS);
+        } catch (SQLException e) {
+            throw unavailable("读取技能发布待审列表失败", e);
+        }
+    }
+
+    /**
+     * 审批通过：同事务内置 {@code APPROVED} → 前移指针 → {@code revision + 1} → 释放待审名额。
+     * bump revision 是硬要求，见 {@link SkillStore#approvePublish}。
+     */
+    @Override
+    public SkillPublishRequest approvePublish(
+            long requestId, String expectedRevision, String reviewer) {
+        String actor = requireActor(reviewer, "审批发布需要登录身份");
+        SkillPublishRequest approved =
+                inTransaction(
+                        "发布请求#" + requestId,
+                        (connection, ignored) -> {
+                            // 先无锁读请求拿 skill_id，再按「定义行 → 请求行」加锁，与 stagePublish 同序；
+                            // 反过来先锁请求行会和并发提交交叉持锁，MySQL 下有死锁风险。
+                            SkillPublishRequest preview =
+                                    readPublishRequest(
+                                            connection, SELECT_PUBLISH_REQUEST_BY_ID, requestId);
+                            if (preview == null) {
+                                throw new PayrollNotFoundException(
+                                        "待审发布请求不存在或已处理：" + requestId);
+                            }
+                            Row locked =
+                                    lockRow(
+                                            connection,
+                                            preview.skillId(),
+                                            expectedRevision,
+                                            "技能不存在：" + preview.skillId());
+                            LockedPublish pending = lockPublish(connection, requestId);
+                            if (actor.equals(pending.submittedBy())) {
+                                throw new PayrollForbiddenException("不能审批自己提交的发布请求");
+                            }
+                            VersionBody target = selectVersionBodyById(connection, pending.targetVersionId());
+                            List<ResourceRef> resources =
+                                    selectResources(connection, pending.targetVersionId());
+                            requireBlobsPresent(pending.skillId(), target.versionNo(), resources);
+                            rewriteDefinition(
+                                    connection,
+                                    locked,
+                                    metaOf(
+                                            locked,
+                                            null,
+                                            pending.targetDescription(),
+                                            pending.targetExecutionEnabled()),
+                                    pending.contentHash(),
+                                    target.body().length(),
+                                    pending.targetVersionId(),
+                                    resources,
+                                    actor);
+                            markReviewed(
+                                    connection,
+                                    requestId,
+                                    SkillPublishRequest.APPROVED,
+                                    actor,
+                                    "");
+                            SkillMetrics.publishPending(countPending(connection));
+                            return readPublishRequest(connection, SELECT_PUBLISH_REQUEST_BY_ID, requestId);
+                        });
+        SkillRepositories.invalidateShared();
+        log.info("[Skill] 发布请求 {} 已通过审批（技能 {}）", requestId, approved.skillId());
+        return approved;
+    }
+
+    @Override
+    public SkillPublishRequest rejectPublish(long requestId, String reviewer, String note) {
+        String actor = requireActor(reviewer, "驳回发布需要登录身份");
+        String reviewNote = requireChangeNote(note);
+        if (reviewNote.isEmpty()) {
+            throw new PayrollException("驳回发布必须填写原因");
+        }
+        SkillPublishRequest rejected =
+                inTransaction(
+                        "发布请求#" + requestId,
+                        (connection, ignored) -> {
+                            LockedPublish pending = lockPublish(connection, requestId);
+                            if (actor.equals(pending.submittedBy())) {
+                                throw new PayrollForbiddenException("不能复核自己提交的发布请求");
+                            }
+                            markReviewed(
+                                    connection,
+                                    requestId,
+                                    SkillPublishRequest.REJECTED,
+                                    actor,
+                                    reviewNote);
+                            SkillMetrics.publishPending(countPending(connection));
+                            return readPublishRequest(connection, SELECT_PUBLISH_REQUEST_BY_ID, requestId);
+                        });
+        log.info("[Skill] 发布请求 {} 已驳回（技能 {}）", requestId, rejected.skillId());
+        return rejected;
+    }
+
+    @Override
+    public SkillPublishRequest withdrawPublish(long requestId, String operator) {
+        String actor = requireActor(operator, "撤回发布需要登录身份");
+        SkillPublishRequest withdrawn =
+                inTransaction(
+                        "发布请求#" + requestId,
+                        (connection, ignored) -> {
+                            LockedPublish pending = lockPublish(connection, requestId);
+                            if (!actor.equals(pending.submittedBy())) {
+                                throw new PayrollForbiddenException("只能撤回自己提交的发布请求");
+                            }
+                            markReviewed(
+                                    connection,
+                                    requestId,
+                                    SkillPublishRequest.WITHDRAWN,
+                                    actor,
+                                    "");
+                            SkillMetrics.publishPending(countPending(connection));
+                            return readPublishRequest(connection, SELECT_PUBLISH_REQUEST_BY_ID, requestId);
+                        });
+        log.info("[Skill] 发布请求 {} 已由提交人撤回", requestId);
+        return withdrawn;
+    }
+
+    /** 逐条读待审行；查询本身已按状态过滤，不在这里再判。 */
+    private static List<SkillPublishRequest> readPublishRequests(Connection connection, String sql)
+            throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql);
+                ResultSet rs = statement.executeQuery()) {
+            List<SkillPublishRequest> requests = new ArrayList<>();
+            while (rs.next()) {
+                requests.add(readPublishRow(rs).toRequest());
+            }
+            return List.copyOf(requests);
+        }
+    }
+
+    private static SkillPublishRequest readPublishRequest(
+            Connection connection, String sql, Object param) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, param);
+            try (ResultSet rs = statement.executeQuery()) {
+                return rs.next() ? readPublishRow(rs).toRequest() : null;
+            }
+        }
+    }
+
+    private static PublishRow readPublishRow(ResultSet rs) throws SQLException {
+        return new PublishRow(
+                rs.getLong("request_id"),
+                rs.getString("skill_id"),
+                rs.getLong("target_version_id"),
+                rs.getInt("target_version_no"),
+                text(rs.getString("content_hash")),
+                text(rs.getString("target_description")),
+                rs.getBoolean("target_execution_enabled"),
+                text(rs.getString("state")),
+                text(rs.getString("change_note")),
+                text(rs.getString("submitted_by")),
+                millis(rs.getTimestamp("submitted_at")),
+                text(rs.getString("reviewed_by")),
+                millis(rs.getTimestamp("reviewed_at")),
+                text(rs.getString("review_note")),
+                text(rs.getString("revision")),
+                rs.getInt("current_version_no"));
+    }
+
+    private static LockedPublish lockPublish(Connection connection, long requestId)
+            throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(LOCK_PUBLISH_REQUEST)) {
+            statement.setLong(1, requestId);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) {
+                    throw new PayrollNotFoundException("待审发布请求不存在或已处理：" + requestId);
+                }
+                return new LockedPublish(
+                        rs.getLong("request_id"),
+                        rs.getString("skill_id"),
+                        rs.getLong("target_version_id"),
+                        text(rs.getString("content_hash")),
+                        text(rs.getString("target_description")),
+                        rs.getBoolean("target_execution_enabled"),
+                        text(rs.getString("submitted_by")));
+            }
+        }
+    }
+
+    private static void markReviewed(
+            Connection connection, long requestId, String state, String actor, String note)
+            throws SQLException {
+        int updated =
+                execute(
+                        connection,
+                        MARK_PUBLISH_REVIEWED,
+                        List.of(state, actor, note, requestId));
+        if (updated == 0) {
+            throw new PayrollConflictException("发布请求已被处理，请刷新后重试", String.valueOf(requestId));
+        }
+    }
+
+    private static long countPending(Connection connection) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(COUNT_PENDING_REQUESTS);
+                ResultSet rs = statement.executeQuery()) {
+            return rs.next() ? rs.getLong(1) : 0L;
+        }
+    }
+
+    private static VersionBody selectVersionBodyById(Connection connection, long versionId)
+            throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(SELECT_VERSION_BODY)) {
+            statement.setLong(1, versionId);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) {
+                    throw new PayrollException("发布目标版本不存在：" + versionId);
+                }
+                return new VersionBody(rs.getInt(1), rs.getString(2));
+            }
+        }
+    }
+
+    private static String requireActor(String operator, String message) {
+        String actor = operatorOrNull(operator);
+        if (actor == null) {
+            throw new PayrollForbiddenException(message);
+        }
+        return actor;
     }
 
     @Override
@@ -1985,6 +2437,18 @@ public final class JdbcSkillStore implements SkillStore, SkillRuntimeReader {
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             bind(statement, values).executeUpdate();
         }
+    }
+
+    /** 需要知道影响行数的写（待审行的 upsert 与状态流转）：0 行是明确的并发信号，不能吞掉。 */
+    private static int execute(Connection connection, String sql, List<Object> values)
+            throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            return bind(statement, values).executeUpdate();
+        }
+    }
+
+    private static long millis(java.sql.Timestamp timestamp) {
+        return timestamp == null ? 0L : timestamp.getTime();
     }
 
     private static long sumBytes(List<ResourceRef> refs) {

@@ -728,21 +728,31 @@ class SkillAdminControllerTest {
         }
     }
 
+    /** G4 双人复核：提交/撤回归 skill:manage，通过/驳回归 skill:approve。 */
+    private static final List<String> APPROVE_ONLY = List.of("approvePublish", "rejectPublish");
+
     @Test
-    @DisplayName("所有写接口都要求 skill:manage")
+    @DisplayName("写接口按职责分别要求 skill:manage 或 skill:approve")
     void writeEndpointsRequireSkillManage() {
         List<String> missing = new ArrayList<>();
+        List<String> unexpected = new ArrayList<>();
         for (Method method : SkillAdminController.class.getDeclaredMethods()) {
             if (!isWriteMapping(method)) {
                 continue;
             }
             RequirePermission required = method.getAnnotation(RequirePermission.class);
-            if (required == null
-                    || Arrays.stream(required.value()).noneMatch(Permissions.SKILL_MANAGE::equals)) {
+            String expected =
+                    APPROVE_ONLY.contains(method.getName())
+                            ? Permissions.SKILL_APPROVE
+                            : Permissions.SKILL_MANAGE;
+            if (required == null) {
                 missing.add(method.getName());
+            } else if (Arrays.stream(required.value()).noneMatch(expected::equals)) {
+                unexpected.add(method.getName() + "=" + Arrays.toString(required.value()));
             }
         }
-        assertEquals(List.of(), missing, "写接口缺少 skill:manage：" + missing);
+        assertEquals(List.of(), missing, "写接口缺少权限注解：" + missing);
+        assertEquals(List.of(), unexpected, "写接口权限码不符（期望 " + APPROVE_ONLY + " 用 skill:approve）：" + unexpected);
     }
 
     private static boolean isWriteMapping(Method method) {
@@ -1774,7 +1784,8 @@ class SkillAdminControllerTest {
                 origins,
                 new SkillTemplates(),
                 users,
-                gateway);
+                gateway,
+                "off");
     }
 
     private static AgentDefinition agent(String name, String skillId) {

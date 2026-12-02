@@ -43,6 +43,7 @@ public final class OllamaEmbeddingClient implements EmbeddingClient {
     private final int dim;
     private final Duration timeout;
     private final EmbeddingCircuitBreaker breaker;
+    private volatile String modelDigest;
 
     public OllamaEmbeddingClient(
             String baseUrl, String model, int dim, Duration timeout) {
@@ -141,6 +142,46 @@ public final class OllamaEmbeddingClient implements EmbeddingClient {
         if (breaker != null && breaker.isOpen()) {
             return false;
         }
+        for (String name : tags().keySet()) {
+            if (matches(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 模型权重摘要：同名 tag 换权重时 digest 变化，用于索引指纹与阈值绑定。
+     *
+     * <p>只读取一次并缓存；读取失败返回空串，由调用方决定是否禁用。
+     */
+    public String modelDigest() {
+        String cached = modelDigest;
+        if (cached != null) {
+            return cached;
+        }
+        String digest = "";
+        for (Map.Entry<String, String> entry : tags().entrySet()) {
+            if (matches(entry.getKey())) {
+                digest = entry.getValue();
+                break;
+            }
+        }
+        if (!digest.isEmpty()) {
+            modelDigest = digest;
+        }
+        return digest;
+    }
+
+    private boolean matches(String name) {
+        return name.equals(model) || name.startsWith(model + ":");
+    }
+
+    /** tag 名 → digest；Ollama 不可达时返回空表，不缓存。 */
+    private Map<String, String> tags() {
+        if (breaker != null && breaker.isOpen()) {
+            return Map.of();
+        }
         try {
             HttpRequest request =
                     HttpRequest.newBuilder(tagsUri)
@@ -150,20 +191,21 @@ public final class OllamaEmbeddingClient implements EmbeddingClient {
             HttpResponse<String> response =
                     http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (response.statusCode() / 100 != 2) {
-                return false;
+                return Map.of();
             }
+            Map<String, String> result = new LinkedHashMap<>();
             for (JsonNode node : JSON.readTree(response.body()).path("models")) {
                 String name = node.path("name").asText("");
-                if (name.equals(model) || name.startsWith(model + ":")) {
-                    return true;
+                if (!name.isEmpty()) {
+                    result.put(name, node.path("digest").asText(""));
                 }
             }
-            return false;
+            return result;
         } catch (IOException e) {
-            return false;
+            return Map.of();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return false;
+            return Map.of();
         }
     }
 

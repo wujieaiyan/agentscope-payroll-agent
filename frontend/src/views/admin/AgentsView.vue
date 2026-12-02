@@ -1,12 +1,15 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue';
 import { api } from '../../api/http';
+import { auth } from '../../stores/auth';
 import { toast } from '../../stores/toast';
 
 const rows = ref([]);
 const revision = ref('');
 const settingsRevision = ref('');
-const meta = ref({ writable: false, location: '-', tools: [] });
+const meta = ref({ writable: false, location: '-', tools: [], ownerGuard: 'off', viewerAdmin: false });
+const mcpServers = ref([]);
+const mcpScope = ref('global');
 const skillOptions = ref([]);
 const skillKeyword = ref('');
 const SKILL_CHIP_LIMIT = 60;
@@ -21,6 +24,7 @@ const visibilityFilter = ref('');
 const loading = ref(false);
 const showForm = ref(false);
 const editing = ref(false);
+const formReadOnly = ref(false);
 const saving = ref(false);
 const form = reactive(blank());
 
@@ -45,6 +49,7 @@ function blank() {
     tagsText: '',
     skillIds: [],
     tools: [],
+    mcpServers: [],
     visibility: 'PUBLIC',
     status: 'ONLINE',
     inheritModel: true,
@@ -80,7 +85,7 @@ const hiddenSkillCount = computed(() => {
 async function load() {
   loading.value = true;
   try {
-    const [agents, metaValue, skills, activeValue, statsValue, confirmValue, models] =
+    const [agents, metaValue, skills, activeValue, statsValue, confirmValue, models, mcp] =
       await Promise.all([
         api('/api/admin/agents'),
         api('/api/admin/agents/meta'),
@@ -89,6 +94,7 @@ async function load() {
         api('/api/admin/agent-stats'),
         api('/api/admin/agents/action-confirm').catch(() => null),
         api('/api/admin/model-connections').catch(() => null),
+        api('/api/admin/agents/mcp-servers').catch(() => null),
       ]);
     rows.value = (agents && agents.agents) || [];
     revision.value = (agents && agents.revision) || (metaValue && metaValue.revision) || '';
@@ -98,6 +104,10 @@ async function load() {
       '';
     meta.value = metaValue || meta.value;
     skillOptions.value = skills || [];
+    if (mcp) {
+      mcpServers.value = mcp.servers || [];
+      mcpScope.value = mcp.scope === 'declared' ? 'declared' : 'global';
+    }
     active.value = activeValue || active.value;
     stats.value = statsValue || stats.value;
     if (confirmValue) actionConfirm.value = confirmValue;
@@ -117,14 +127,24 @@ async function load() {
 
 function createAgent() {
   editing.value = false;
+  formReadOnly.value = false;
   skillKeyword.value = '';
   Object.assign(form, blank());
   showForm.value = true;
 }
 
+// 与后端 AgentOwnerGuard 对齐：仅 enforce 模式下非属主的私有智能体只读，管理员由后端出具。
+function canWrite(row) {
+  if (!row || meta.value.ownerGuard !== 'enforce') return true;
+  if (row.visibility !== 'PRIVATE') return true;
+  if (meta.value.viewerAdmin) return true;
+  return Boolean(auth.user && row.createdBy === auth.user.username);
+}
+
 function editAgent(row) {
   const model = row.model || {};
   editing.value = true;
+  formReadOnly.value = !canWrite(row);
   skillKeyword.value = '';
   Object.assign(form, {
     ...blank(),
@@ -132,6 +152,7 @@ function editAgent(row) {
     tagsText: (row.tags || []).join(', '),
     skillIds: [...(row.skill_ids || row.skillIds || [])],
     tools: [...(row.tools || [])],
+    mcpServers: [...(row.mcp_servers || row.mcpServers || [])],
     inheritModel: !model.connectionId,
     modelConnectionId: model.connectionId || '',
     modelName: model.model || '',
@@ -158,6 +179,7 @@ function toggleSkill(id) {
 }
 
 const toolOptions = computed(() => meta.value.tools || []);
+const mcpDeclaredMode = computed(() => mcpScope.value === 'declared');
 
 const publishBlocked = computed(
   () => form.status === 'ONLINE' && form.skillIds.length === 0
@@ -167,6 +189,12 @@ function toggleTool(name) {
   const index = form.tools.indexOf(name);
   if (index >= 0) form.tools.splice(index, 1);
   else form.tools.push(name);
+}
+
+function toggleMcp(name) {
+  const index = form.mcpServers.indexOf(name);
+  if (index >= 0) form.mcpServers.splice(index, 1);
+  else form.mcpServers.push(name);
 }
 
 function toolCount(row) {
@@ -189,7 +217,7 @@ async function handleWriteError(error) {
 }
 
 async function save() {
-  if (saving.value) return;
+  if (saving.value || formReadOnly.value) return;
   if (publishBlocked.value) {
     toast('上线智能体必须绑定至少一个技能', 'error');
     return;
@@ -207,6 +235,7 @@ async function save() {
         .filter(Boolean),
       skillIds: form.skillIds,
       tools: form.tools,
+      mcpServers: form.mcpServers,
       visibility: form.visibility,
       status: form.status,
       model: form.inheritModel
@@ -477,18 +506,33 @@ onMounted(load);
             {{ row.status === 'ONLINE' ? '在线' : '离线' }}
           </span>
           <span class="badge">{{ visibilityLabel(row.visibility) }}</span>
+          <span v-if="row.visibility === 'PRIVATE'" class="badge orange">仅属主可改</span>
           <span class="spacer"></span>
           <div class="cell-actions">
             <button
               class="subtle sm"
-              :disabled="!meta.writable || row.status !== 'ONLINE' || active.agentId === row.id"
+              :disabled="
+                !meta.writable || !canWrite(row) || row.status !== 'ONLINE' || active.agentId === row.id
+              "
               @click="activate(row)"
             >
               设为全局
             </button>
             <button class="subtle sm" @click="openHistory(row)">历史</button>
-            <button class="subtle sm" :disabled="!meta.writable" @click="editAgent(row)">编辑</button>
-            <button class="subtle sm" :disabled="!meta.writable" @click="remove(row)">删除</button>
+            <button
+              class="subtle sm"
+              :disabled="!meta.writable || !canWrite(row)"
+              @click="editAgent(row)"
+            >
+              {{ canWrite(row) ? '编辑' : '只读' }}
+            </button>
+            <button
+              class="subtle sm"
+              :disabled="!meta.writable || !canWrite(row)"
+              @click="remove(row)"
+            >
+              删除
+            </button>
           </div>
         </div>
       </article>
@@ -572,7 +616,7 @@ onMounted(load);
                     <button
                       v-else
                       class="subtle sm"
-                      :disabled="!meta.writable"
+                      :disabled="!meta.writable || !canWrite(history.agent)"
                       @click="rollbackTo(version)"
                     >
                       回滚到此版本
@@ -596,6 +640,9 @@ onMounted(load);
           <button class="subtle sm" @click="showForm = false">关闭</button>
         </div>
         <div class="modal-body">
+          <p v-if="formReadOnly" class="error-text" style="margin-bottom: 8px">
+            私有智能体仅属主或管理员可修改，当前以只读方式打开。
+          </p>
           <div class="form-grid">
             <label class="field">
               ID
@@ -603,33 +650,33 @@ onMounted(load);
             </label>
             <label class="field">
               名称
-              <input v-model="form.name" placeholder="薪酬专家" />
+              <input v-model="form.name" :disabled="formReadOnly" placeholder="薪酬专家" />
             </label>
             <label class="field">
               头像（emoji 或文字）
-              <input v-model="form.avatar" placeholder="🧮" />
+              <input v-model="form.avatar" :disabled="formReadOnly" placeholder="🧮" />
             </label>
             <label class="field">
               可见性
-              <select v-model="form.visibility">
+              <select v-model="form.visibility" :disabled="formReadOnly">
                 <option value="PUBLIC">公开</option>
                 <option value="PRIVATE">私有</option>
               </select>
             </label>
             <label class="field">
               状态
-              <select v-model="form.status">
+              <select v-model="form.status" :disabled="formReadOnly">
                 <option value="ONLINE">在线</option>
                 <option value="OFFLINE">离线</option>
               </select>
             </label>
             <label class="field span-2">
               描述
-              <textarea v-model="form.description" rows="3" placeholder="擅长薪酬核算、社保公积金与个税解释"></textarea>
+              <textarea v-model="form.description" :disabled="formReadOnly" rows="3" placeholder="擅长薪酬核算、社保公积金与个税解释"></textarea>
             </label>
             <label class="field span-2">
               标签（逗号分隔）
-              <input v-model="form.tagsText" placeholder="薪酬, 核算" />
+              <input v-model="form.tagsText" :disabled="formReadOnly" placeholder="薪酬, 核算" />
             </label>
           </div>
           <p v-if="publishBlocked" class="error-text" style="margin-top: 6px">
@@ -639,6 +686,7 @@ onMounted(load);
             <div class="muted" style="margin-bottom: 6px">绑定技能（已选 {{ form.skillIds.length }}）</div>
             <input
               v-model="skillKeyword"
+              :disabled="formReadOnly"
               placeholder="搜索技能 ID / 说明"
               style="width: 260px; margin-bottom: 6px"
             />
@@ -648,6 +696,7 @@ onMounted(load);
                 :key="skill.id"
                 class="chip"
                 :class="{ 'badge blue': form.skillIds.includes(skill.id) }"
+                :disabled="formReadOnly"
                 @click="toggleSkill(skill.id)"
               >
                 {{ skill.id }}
@@ -668,6 +717,7 @@ onMounted(load);
                 :key="name"
                 class="chip"
                 :class="{ 'badge blue': form.tools.includes(name) }"
+                :disabled="formReadOnly"
                 @click="toggleTool(name)"
               >
                 {{ name }}
@@ -679,18 +729,44 @@ onMounted(load);
             </p>
           </div>
           <div>
+            <div class="muted" style="margin-bottom: 6px">
+              MCP 服务（已选 {{ form.mcpServers.length }}）
+            </div>
+            <div class="toolbar">
+              <button
+                v-for="server in mcpServers"
+                :key="server.name"
+                class="chip"
+                :class="{ 'badge blue': form.mcpServers.includes(server.name) }"
+                :disabled="formReadOnly || !mcpDeclaredMode"
+                @click="toggleMcp(server.name)"
+              >
+                {{ server.name }}
+              </button>
+              <span v-if="!mcpServers.length" class="muted">未配置外部 MCP 服务</span>
+            </div>
+            <p class="hint" style="margin-top: 6px">
+              <template v-if="mcpDeclaredMode">
+                按声明生效：只有此处勾选的 MCP 服务对该智能体可见，未声明的智能体不加载任何 MCP 工具。
+              </template>
+              <template v-else>
+                当前为全局模式（payroll.mcp.scope=global），所有 MCP 服务对所有智能体可见，此处声明暂不生效；切换为 declared 后按勾选过滤。
+              </template>
+            </p>
+          </div>
+          <div>
             <div class="muted" style="margin-bottom: 6px">模型</div>
             <div class="form-grid">
               <label class="field span-2">
                 绑定方式
-                <select v-model="form.inheritModel">
+                <select v-model="form.inheritModel" :disabled="formReadOnly">
                   <option :value="true">继承控制面默认（全局默认 / 流程设置）</option>
                   <option :value="false">指定模型连接</option>
                 </select>
               </label>
               <label v-if="!form.inheritModel" class="field span-2">
                 模型连接
-                <select v-model="form.modelConnectionId">
+                <select v-model="form.modelConnectionId" :disabled="formReadOnly">
                   <option value="">（沿用默认连接）</option>
                   <option v-for="item in modelOptions" :key="item.id" :value="item.id">
                     {{ item.name }}（{{ item.provider }} · {{ item.model }}）
@@ -700,16 +776,17 @@ onMounted(load);
               <template v-if="!form.inheritModel">
                 <label class="field">
                   模型名覆盖
-                  <input v-model="form.modelName" placeholder="留空则沿用连接" />
+                  <input v-model="form.modelName" :disabled="formReadOnly" placeholder="留空则沿用连接" />
                 </label>
                 <label class="field">
                   上下文 numCtx
-                  <input v-model="form.modelNumCtx" type="number" min="1" placeholder="沿用连接" />
+                  <input v-model="form.modelNumCtx" :disabled="formReadOnly" type="number" min="1" placeholder="沿用连接" />
                 </label>
                 <label class="field">
                   最大输出 numPredict
                   <input
                     v-model="form.modelNumPredict"
+                    :disabled="formReadOnly"
                     type="number"
                     min="1"
                     placeholder="沿用连接"
@@ -719,6 +796,7 @@ onMounted(load);
                   温度
                   <input
                     v-model="form.modelTemperature"
+                    :disabled="formReadOnly"
                     type="number"
                     step="0.1"
                     min="0"
@@ -730,6 +808,7 @@ onMounted(load);
                   超时（秒）
                   <input
                     v-model="form.modelTimeoutSeconds"
+                    :disabled="formReadOnly"
                     type="number"
                     min="1"
                     placeholder="沿用连接"
@@ -747,7 +826,12 @@ onMounted(load);
         </div>
         <div class="modal-foot">
           <button class="ghost" @click="showForm = false">取消</button>
-          <button class="primary" :disabled="saving || publishBlocked" @click="save">
+          <button
+            v-if="!formReadOnly"
+            class="primary"
+            :disabled="saving || publishBlocked"
+            @click="save"
+          >
             {{ saving ? '保存中…' : '保存' }}
           </button>
         </div>

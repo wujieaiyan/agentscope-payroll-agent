@@ -9,6 +9,7 @@ import io.agentscope.examples.payroll.domain.FlowNode;
 import io.agentscope.examples.payroll.domain.PayrollConflictException;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import io.agentscope.examples.payroll.domain.PayrollUnavailableException;
+import io.agentscope.examples.payroll.service.AdminWriteLock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,6 +39,7 @@ public final class NacosFlowRegistry {
     private final NacosSkillSettings settings;
     private final NacosConfigClient client;
     private final NacosRuntimeSettings runtime;
+    private final AdminWriteLock writeLock;
     private final ObjectMapper json = JsonMapper.builder().addModule(new JavaTimeModule()).build();
     private final long ttlMillis;
 
@@ -54,8 +56,15 @@ public final class NacosFlowRegistry {
 
     /** 与智能体注册表共享同一份运行时设置缓存，避免两个实例各自读到旧模式。 */
     public NacosFlowRegistry(NacosSkillSettings settings, NacosRuntimeSettings runtime) {
+        this(settings, runtime, AdminWriteLock.disabled());
+    }
+
+    /** 管理面写锁：锁住 payroll-flows.json 的读改写，避免多副本静默丢更新。 */
+    public NacosFlowRegistry(
+            NacosSkillSettings settings, NacosRuntimeSettings runtime, AdminWriteLock writeLock) {
         this.settings = settings;
         this.runtime = runtime;
+        this.writeLock = writeLock == null ? AdminWriteLock.disabled() : writeLock;
         this.client = new NacosConfigClient(settings);
         this.ttlMillis = settings.ttl().toMillis();
     }
@@ -140,6 +149,11 @@ public final class NacosFlowRegistry {
     /** @param expectedRevision flows 文档指纹；null/空白跳过校验（滚动发布兼容） */
     public synchronized FlowDefinition save(
             FlowDefinition input, String operator, String expectedRevision) {
+        return writeLock.call(DATA_ID, () -> saveLocked(input, operator, expectedRevision));
+    }
+
+    private FlowDefinition saveLocked(
+            FlowDefinition input, String operator, String expectedRevision) {
         requireWritable();
         Snapshot<FlowDefinition> current = reloadForWrite();
         requireRevision(current.revision(), expectedRevision, DATA_ID);
@@ -194,6 +208,10 @@ public final class NacosFlowRegistry {
     }
 
     public synchronized boolean delete(String id, String expectedRevision) {
+        return writeLock.call(DATA_ID, () -> deleteLocked(id, expectedRevision));
+    }
+
+    private boolean deleteLocked(String id, String expectedRevision) {
         requireWritable();
         Snapshot<FlowDefinition> current = reloadForWrite();
         requireRevision(current.revision(), expectedRevision, DATA_ID);

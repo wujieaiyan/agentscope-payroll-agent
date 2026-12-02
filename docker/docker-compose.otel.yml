@@ -1,0 +1,56 @@
+# 可选覆盖：OTel Java Agent 链路上报（G5）。默认不叠加、不下载 agent。
+# 与 prod 覆盖一起使用，仅生产/预发；本地开发不要叠加（启动 +1–2s）。
+#   OTEL_AGENT_JAR=/abs/path/opentelemetry-javaagent.jar \
+#   OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4317 \
+#   docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml \
+#     -f docker/docker-compose.otel.yml up -d
+# 前置：宿主机自备 opentelemetry-javaagent.jar，镜像不做改动；移除本文件即回到 no-op。
+# 未装 agent 时 GlobalOpenTelemetry 是 no-op，span 不出进程，业务不受影响。
+name: payroll-multinode
+
+x-otel-env: &otel-env
+  JAVA_TOOL_OPTIONS: "-javaagent:/opt/otel/opentelemetry-javaagent.jar"
+  OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:?叠加 otel 覆盖文件必须设置 OTLP 端点}"
+  OTEL_EXPORTER_OTLP_PROTOCOL: "${OTEL_EXPORTER_OTLP_PROTOCOL:-grpc}"
+  OTEL_TRACES_SAMPLER: parentbased_traceidratio
+  OTEL_TRACES_SAMPLER_ARG: "${OTEL_TRACES_SAMPLER_ARG:-0.01}"
+  OTEL_BSP_MAX_QUEUE_SIZE: "2048"
+  # 只留自定义 gen_ai.* span；噪声 instrumentation 按需关闭（可用 * 通配再逐个打开）。
+  OTEL_INSTRUMENTATION_JDBC_ENABLED: "false"
+  OTEL_INSTRUMENTATION_LOGBACK_APPENDER_ENABLED: "false"
+  OTEL_INSTRUMENTATION_ELASTICSEARCH_ENABLED: "false"
+
+x-otel-volume: &otel-volume
+  type: bind
+  source: "${OTEL_AGENT_JAR:?叠加 otel 覆盖文件必须设置 OTEL_AGENT_JAR}"
+  target: /opt/otel/opentelemetry-javaagent.jar
+  read_only: true
+
+services:
+  runtime-1:
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: payroll-agent-runtime
+    volumes:
+      - *otel-volume
+
+  runtime-2:
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: payroll-agent-runtime
+    volumes:
+      - *otel-volume
+
+  web-1:
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: payroll-backend
+    volumes:
+      - *otel-volume
+
+  web-2:
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: payroll-backend
+    volumes:
+      - *otel-volume

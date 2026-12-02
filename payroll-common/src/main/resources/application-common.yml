@@ -79,6 +79,12 @@ payroll:
   deployment:
     # single=单机，Redis 故障时允许本地降级；cluster=多实例，租约/事件/配额遇 Redis 故障直接 503。
     mode: "${PAYROLL_DEPLOYMENT_MODE:single}"
+  admin:
+    # 管理面写锁：Nacos 读改写不是 CAS，多副本并发保存会静默丢更新。
+    # ttl 是持锁上限（进程崩溃后自动释放）；wait 是拿不到锁时的等待上限，超时按 409 返回。
+    write-lock:
+      ttl-seconds: "${PAYROLL_ADMIN_WRITE_LOCK_TTL_SECONDS:30}"
+      wait-millis: "${PAYROLL_ADMIN_WRITE_LOCK_WAIT_MILLIS:2000}"
   guard:
     # 启动拓扑守卫：warn=只告警（一个版本的过渡档），fail=发现缺项即停止启动。
     strict: "${PAYROLL_GUARD_STRICT:warn}"
@@ -133,6 +139,9 @@ payroll:
     # 只在 Web/all 侧开启，避免两个进程并发把同一批技能写两遍。
     import-from-nacos: "${PAYROLL_SKILLS_IMPORT_FROM_NACOS:false}"
   skill:
+    # 技能发布复核（G4）：on=保存先暂存待审，复核通过才前移指针并 bump revision；off=提交即生效（旧行为）。
+    publish:
+      approval: "${PAYROLL_SKILL_PUBLISH_APPROVAL:off}"
     # 技能文件包读取缓存：按访问序 LRU，条数与正文总字节双上限，正文变化即失效。
     file-cache:
       max-entries: "${PAYROLL_SKILL_FILE_CACHE_MAX_ENTRIES:128}"
@@ -246,7 +255,8 @@ payroll:
       enabled: "${PAYROLL_ROUTER_SEMANTIC_ENABLED:false}"
       min-score: "${PAYROLL_ROUTER_SEMANTIC_MIN_SCORE:0.50}"
       margin: "${PAYROLL_ROUTER_SEMANTIC_MARGIN:0.05}"
-      index: "${PAYROLL_ROUTER_SEMANTIC_INDEX:payroll-route-intents}"
+      # 空值=按「维度 + 模型 digest + 种子指纹」自动生成索引名；固定名只允许单实例回滚时覆盖。
+      index: "${PAYROLL_ROUTER_SEMANTIC_INDEX:}"
       timeout-ms: "${PAYROLL_ROUTER_SEMANTIC_TIMEOUT_MS:150}"
       seed-timeout-seconds: "${PAYROLL_ROUTER_SEMANTIC_SEED_TIMEOUT_SECONDS:60}"
       es-url: "${PAYROLL_ROUTER_SEMANTIC_ES_URL:${payroll.memory.es-url}}"
@@ -255,13 +265,39 @@ payroll:
       embedding-base-url: "${OLLAMA_BASE_URL:http://localhost:11434}"
       embedding-model: "${PAYROLL_ROUTER_SEMANTIC_EMBEDDING_MODEL:qwen3-embedding:0.6b}"
       embedding-dim: "${PAYROLL_ROUTER_SEMANTIC_EMBEDDING_DIM:1024}"
+      # collapse=每标签 top1 单查询（默认）；full=全量打分，仅作回滚开关。
+      top-mode: "${PAYROLL_ROUTER_SEMANTIC_TOP_MODE:collapse}"
+      # 影子只记录不参与决策；仅在 enabled=true 时有意义，默认不落原文。
+      shadow: "${PAYROLL_ROUTER_SEMANTIC_SHADOW:false}"
+      shadow-sample-rate: "${PAYROLL_ROUTER_SEMANTIC_SHADOW_SAMPLE_RATE:0.1}"
+      shadow-dir: "${PAYROLL_ROUTER_SEMANTIC_SHADOW_DIR:logs/semantic-shadow}"
+      shadow-salt: "${PAYROLL_ROUTER_SEMANTIC_SHADOW_SALT:payroll-semantic-shadow}"
+      shadow-retention-days: "${PAYROLL_ROUTER_SEMANTIC_SHADOW_RETENTION_DAYS:30}"
+      # 启动失败后按退避探测自愈；false 时回到一次性判定（回滚开关）。
+      auto-recover: "${PAYROLL_ROUTER_SEMANTIC_AUTO_RECOVER:true}"
+      probe-interval-ms: "${PAYROLL_ROUTER_SEMANTIC_PROBE_INTERVAL_MS:30000}"
       # 薪酬语义桶（规格 7）：off 不启用；shadow 只比对；cache 才复用决策。
       payroll-mode: "${PAYROLL_ROUTER_SEMANTIC_PAYROLL_MODE:off}"
-      payroll-index: "${PAYROLL_ROUTER_SEMANTIC_PAYROLL_INDEX:payroll-route-intents-payroll}"
+      payroll-index: "${PAYROLL_ROUTER_SEMANTIC_PAYROLL_INDEX:}"
       payroll-cache-ttl-days: "${PAYROLL_ROUTER_SEMANTIC_PAYROLL_CACHE_TTL_DAYS:7}"
   mcp:
     # 是否采纳外部服务的 readOnlyHint；false 时所有 MCP 工具一律视为写，逐个确认。
     trust-read-only-hints: "${PAYROLL_MCP_TRUST_READ_ONLY_HINTS:true}"
+    # 作用域（G1）：global=环境声明的服务对全部智能体可见（旧行为）；declared=仅智能体 mcpServers 声明的服务。
+    scope: "${PAYROLL_MCP_SCOPE:global}"
+  agent:
+    # 私有智能体属主写保护（G3）：off 不检查；observe 只记录日志与指标；enforce 拒绝非属主写入。
+    owner-guard: "${PAYROLL_AGENT_OWNER_GUARD:off}"
+  prompt:
+    # 提示词运行期覆盖（G2）：总开关关闭时全部走 classpath 基线，行为与改造前逐字节一致。
+    override:
+      enabled: "${PAYROLL_PROMPT_OVERRIDE_ENABLED:false}"
+      # 实例级灰度（D8）：off / all / percent:<0-100>，按 hash(实例标识, key) 稳定落桶。
+      rollout: "${PAYROLL_PROMPT_OVERRIDE_ROLLOUT:off}"
+      # 可调白名单，唯一来源；留空表示所有提示词都不可覆盖。
+      tunable-keys: "${PAYROLL_PROMPT_OVERRIDE_TUNABLE_KEYS:}"
+      # 实例标识，仅影响 percent 落桶；留空依次取 PAYROLL_INSTANCE_ID、主机名。
+      instance-id: "${PAYROLL_PROMPT_OVERRIDE_INSTANCE_ID:}"
   tools:
     # 单工具分类覆盖，优先级最高；键为工具名，值为 READ_ONLY 或 MUTATING。
     safety-overrides: {}
@@ -413,6 +449,17 @@ payroll:
       title-threshold: "${PAYROLL_KB_RETRIEVAL_TITLE_THRESHOLD:0.3}"
       max-per-document: "${PAYROLL_KB_RETRIEVAL_MAX_PER_DOC:3}"
       max-merge-chunks: "${PAYROLL_KB_RETRIEVAL_MAX_MERGE_CHUNKS:3}"
+      # 重排：默认启发式（与历史实现一致）；tei 走本地 cross-encoder 服务，失败自动回退。
+      rerank:
+        provider: "${PAYROLL_KB_RERANK_PROVIDER:heuristic}"
+        base-url: "${PAYROLL_KB_RERANK_URL:http://127.0.0.1:8081}"
+        model-id: "${PAYROLL_KB_RERANK_MODEL:BAAI/bge-reranker-v2-m3}"
+        timeout-ms: "${PAYROLL_KB_RERANK_TIMEOUT_MS:500}"
+        connect-timeout-ms: "${PAYROLL_KB_RERANK_CONNECT_TIMEOUT_MS:200}"
+        max-chars: "${PAYROLL_KB_RERANK_MAX_CHARS:1200}"
+        max-candidates: "${PAYROLL_KB_RERANK_MAX_CANDIDATES:20}"
+        breaker-failures: "${PAYROLL_KB_RERANK_BREAKER_FAILURES:3}"
+        breaker-cooldown-seconds: "${PAYROLL_KB_RERANK_BREAKER_COOLDOWN:30}"
 
 # logback.xml 默认 WARN（CLI 保持安静），管理台启动日志需要 INFO。
 logging:

@@ -1,5 +1,7 @@
 package io.agentscope.examples.payroll.agent;
 
+import io.agentscope.examples.payroll.prompt.PromptLibrary;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.core.agent.RuntimeContext;
@@ -120,66 +122,104 @@ public final class PayrollAgentFactory {
                     "list_employees",
                     "get_attendance_summary");
 
-    private static final String COMMON_RULES = PromptLibrary.get("common-rules");
+    // 惰性访问器（规格 §4.2）：提示词可被运行期覆盖快照热替换，static final 会在类加载期固化。
+    private static String commonRules() {
+        return PromptLibrary.get("common-rules");
+    }
 
-    private static final String SKILL_BOOT_RULE = PromptLibrary.get("skill-boot-rule");
+    private static String skillBootRule() {
+        return PromptLibrary.get("skill-boot-rule");
+    }
+
+    /** 正文已注入且工具组已在构建期激活：不再要求模型先 load 技能。 */
+    private static String skillReadyRule() {
+        return PromptLibrary.get("skill-ready-rule");
+    }
+
+    private static String skillToolsReady() {
+        return PromptLibrary.get("skill-tools-ready");
+    }
+
+    private static String skillToolsGated() {
+        return PromptLibrary.get("skill-tools-gated");
+    }
 
     /** 自定义技能智能体的通用规则：不复用薪酬口径，避免把非薪酬角色拉回核算场景。 */
-    private static final String GENERAL_RULES = PromptLibrary.get("general-rules");
+    private static String generalRules() {
+        return PromptLibrary.get("general-rules");
+    }
 
     /** 只读检索规则：协同智能体与团队/流程 KB 节点共用。 */
-    private static final String KB_SEARCH_GUIDANCE = PromptLibrary.get("kb-search-guidance");
+    private static String kbSearchGuidance() {
+        return PromptLibrary.get("kb-search-guidance");
+    }
 
     /** 知识库管理与配置能力：仅声明 kb:config 的智能体可见，团队/流程节点与其他自定义智能体不注册写工具。 */
-    private static final String KB_CONFIG_GUIDANCE = PromptLibrary.get("kb-config-guidance");
+    private static String kbConfigGuidance() {
+        return PromptLibrary.get("kb-config-guidance");
+    }
 
     /** 静态流水线只有计算智能体面向用户提问：校验与核算阶段没有交互工具，也不该再追问。 */
-    private static final String PIPELINE_INTERACTION_RULES =
-            PromptLibrary.get("pipeline-interaction-rules");
-
-    private static final String CALCULATOR_RESPONSIBILITY =
-            PromptLibrary.get("calculator-responsibility");
-
-    private static final String VALIDATOR_RESPONSIBILITY =
-            PromptLibrary.get("validator-responsibility");
-
-    private static final String ACCOUNTANT_RESPONSIBILITY =
-            PromptLibrary.get("accountant-responsibility");
-
-    private static final String KB_AGENT_RESPONSIBILITY =
-            PromptLibrary.get("kb-agent-responsibility");
-
-    private static final String ACTIVE_AGENT_RESPONSIBILITY =
-            PromptLibrary.get("active-agent-responsibility");
-
-    private static String calculatorPrompt(String skillId, String skillPrompt) {
-        return COMMON_RULES
-                + "\n"
-                + SKILL_BOOT_RULE.formatted(skillId)
-                + skillPrompt
-                + PIPELINE_INTERACTION_RULES
-                + CALCULATOR_RESPONSIBILITY;
+    private static String pipelineInteractionRules() {
+        return PromptLibrary.get("pipeline-interaction-rules");
     }
 
-    private static String validatorPrompt(String skillId, String skillPrompt) {
-        return COMMON_RULES
-                + "\n"
-                + SKILL_BOOT_RULE.formatted(skillId)
-                + skillPrompt
-                + VALIDATOR_RESPONSIBILITY;
+    private static String calculatorResponsibility() {
+        return PromptLibrary.get("calculator-responsibility");
     }
 
-    private static String accountantPrompt(String skillId, String skillPrompt) {
-        return COMMON_RULES
-                + "\n"
-                + SKILL_BOOT_RULE.formatted(skillId)
-                + skillPrompt
-                + ACCOUNTANT_RESPONSIBILITY;
+    private static String validatorResponsibility() {
+        return PromptLibrary.get("validator-responsibility");
     }
 
-    private static final String SUMMARIZER_PROMPT = PromptLibrary.get("context-summarizer");
+    private static String accountantResponsibility() {
+        return PromptLibrary.get("accountant-responsibility");
+    }
 
-    private static final String INTENT_PROMPT = PromptLibrary.get("intent-extractor");
+    private static String kbAgentResponsibility() {
+        return PromptLibrary.get("kb-agent-responsibility");
+    }
+
+    private static String activeAgentResponsibility() {
+        return PromptLibrary.get("active-agent-responsibility");
+    }
+
+    private static String calculatorPrompt(String skillId, SkillWiring wiring) {
+        return commonRules()
+                + "\n"
+                + bootRule(skillId, wiring)
+                + wiring.prompt()
+                + pipelineInteractionRules()
+                + calculatorResponsibility();
+    }
+
+    private static String validatorPrompt(String skillId, SkillWiring wiring) {
+        return commonRules()
+                + "\n"
+                + bootRule(skillId, wiring)
+                + wiring.prompt()
+                + validatorResponsibility();
+    }
+
+    private static String accountantPrompt(String skillId, SkillWiring wiring) {
+        return commonRules()
+                + "\n"
+                + bootRule(skillId, wiring)
+                + wiring.prompt()
+                + accountantResponsibility();
+    }
+
+    private static String bootRule(String skillId, SkillWiring wiring) {
+        return wiring.injected(skillId) ? skillReadyRule() : skillBootRule().formatted(skillId);
+    }
+
+    private static String summarizerPrompt() {
+        return PromptLibrary.get("context-summarizer");
+    }
+
+    private static String intentPrompt() {
+        return PromptLibrary.get("intent-extractor");
+    }
 
     private PayrollAgentFactory() {
     }
@@ -385,10 +425,10 @@ public final class PayrollAgentFactory {
         return createAgent(
                 "PayrollKbAgent",
                 "知识库问答智能体：只读检索全部可读知识库并带引用作答",
-                GENERAL_RULES
+                generalRules()
                         + "\n"
-                        + KB_SEARCH_GUIDANCE
-                        + KB_AGENT_RESPONSIBILITY,
+                        + kbSearchGuidance()
+                        + kbAgentResponsibility(),
                 model,
                 toolkit,
                 8);
@@ -435,9 +475,14 @@ public final class PayrollAgentFactory {
                 + "|"
                 + agent.tools()
                 + "|"
+                + agent.mcpServers()
+                + "|"
                 + settingsFingerprint(agent.model())
                 + "|"
-                + skillFingerprint(agent.skillIds());
+                + skillFingerprint(agent.skillIds())
+                // 提示词覆盖快照一换，已缓存实例必须重建，否则仍持有旧正文。
+                + "|prompt@"
+                + PromptLibrary.fingerprint();
     }
 
     /**
@@ -527,7 +572,7 @@ public final class PayrollAgentFactory {
                 createAgent(
                         "PayrollContextAgent",
                         "薪酬会话上下文压缩器：把较早轮次折叠成不含金额的中文摘要",
-                        SUMMARIZER_PROMPT,
+                        summarizerPrompt(),
                         model,
                         new Toolkit(),
                         1);
@@ -544,7 +589,7 @@ public final class PayrollAgentFactory {
         Toolkit calculatorTools = toolkit(tools, CALCULATOR_TOOLS, "计算", calculatorSkill);
         calculatorTools.registerTool(new ConfirmationTools());
         calculatorTools.registerTool(new QuestionTools());
-        String calculatorSkillPrompt =
+        SkillWiring calculatorWiring =
                 wireSkills(
                         List.of(calculatorSkill),
                         calculatorTools,
@@ -552,7 +597,7 @@ public final class PayrollAgentFactory {
                         skillBudget[1],
                         "薪酬计算");
         Toolkit validatorTools = toolkit(tools, VALIDATOR_TOOLS, "验证", validatorSkill);
-        String validatorSkillPrompt =
+        SkillWiring validatorWiring =
                 wireSkills(
                         List.of(validatorSkill),
                         validatorTools,
@@ -560,7 +605,7 @@ public final class PayrollAgentFactory {
                         skillBudget[1],
                         "薪酬验证");
         Toolkit accountantTools = new Toolkit();
-        String accountantSkillPrompt =
+        SkillWiring accountantWiring =
                 wireSkills(
                         List.of(accountantSkill),
                         accountantTools,
@@ -570,7 +615,8 @@ public final class PayrollAgentFactory {
         List<McpClientWrapper> mcpClients =
                 McpToolRegistrar.registerAll(
                         calculatorTools,
-                        McpServerConfig.fromEnvironment(),
+                        // 内置流水线没有智能体定义，declared 作用域下不声明任何外部服务。
+                        McpScopeFilter.visible(null, McpServerConfig.fromEnvironment()),
                         McpToolRegistrar.defaultFactory());
         if (!mcpClients.isEmpty()) {
             log.info("[MCP] 计算智能体最终工具集：{}", calculatorTools.getToolNames());
@@ -585,7 +631,7 @@ public final class PayrollAgentFactory {
                 createAgent(
                         "PayrollCalculatorAgent",
                         "薪酬计算智能体：理解诉求并调用确定性工具完成核算，产出可复核的计算记录",
-                        calculatorPrompt(calculatorSkill.getSkillId(), calculatorSkillPrompt),
+                        calculatorPrompt(calculatorSkill.getSkillId(), calculatorWiring),
                         model,
                         calculatorTools,
                         12,
@@ -594,7 +640,7 @@ public final class PayrollAgentFactory {
                 createAgent(
                         "PayrollValidatorAgent",
                         "薪酬验证智能体：独立调用发薪前校验工具，复核勾稽关系与风险项",
-                        validatorPrompt(validatorSkill.getSkillId(), validatorSkillPrompt),
+                        validatorPrompt(validatorSkill.getSkillId(), validatorWiring),
                         model,
                         validatorTools,
                         8,
@@ -603,7 +649,7 @@ public final class PayrollAgentFactory {
                 createAgent(
                         "PayrollAccountantAgent",
                         "薪酬核算智能体：汇总计算与验证记录，生成最终可审计答复",
-                        accountantPrompt(accountantSkill.getSkillId(), accountantSkillPrompt),
+                        accountantPrompt(accountantSkill.getSkillId(), accountantWiring),
                         model,
                         accountantTools,
                         4,
@@ -634,7 +680,7 @@ public final class PayrollAgentFactory {
         Set<String> allowed = flowTools(agent);
         Toolkit toolkit = toolkit(tools, allowed, agent.name(), primary);
         int[] skillBudget = skillBudgetParams(agent);
-        String skillPrompt =
+        SkillWiring skillWiring =
                 wireSkills(
                         skills,
                         toolkit,
@@ -652,11 +698,11 @@ public final class PayrollAgentFactory {
         List<McpClientWrapper> mcpClients =
                 McpToolRegistrar.registerAll(
                         toolkit,
-                        McpServerConfig.fromEnvironment(),
+                        McpScopeFilter.visible(agent, McpServerConfig.fromEnvironment()),
                         McpToolRegistrar.defaultFactory());
-        String prompt = flowNodePrompt(agent, skills, skillPrompt);
+        String prompt = flowNodePrompt(agent, skills, skillWiring);
         if (kbGateway != null) {
-            prompt = prompt + "\n" + KB_SEARCH_GUIDANCE;
+            prompt = prompt + "\n" + kbSearchGuidance();
         }
         Path projectRoot = devRole.isPresent() ? devProjectRoot() : null;
         prompt = withDevBriefing(prompt, devRole.orElse(null));
@@ -686,7 +732,9 @@ public final class PayrollAgentFactory {
     }
 
     /** 任务中心的研发任务规则：写入被限定在工作区，结果由系统统一快照。 */
-    private static final String DEV_TASK_RULES = PromptLibrary.get("dev-task-rules");
+    private static String devTaskRules() {
+        return PromptLibrary.get("dev-task-rules");
+    }
 
     /**
      * 研发任务执行（P1-2）：按角色技能与交接契约构建智能体；传入编辑会话时可写隔离工作区。
@@ -723,13 +771,13 @@ public final class PayrollAgentFactory {
         }
         DevModelSettings devSettings = DevModelSettings.fromEnvironment();
         String prompt =
-                GENERAL_RULES
+                generalRules()
                         + "\n"
                         + skillBlock(List.of(skill), devSettings.numCtx(), devSettings.numPredict())
                         + SkillReadTools.guidance(List.of(skill))
                         + contract.renderBriefing()
                         + "\n"
-                        + DEV_TASK_RULES;
+                        + devTaskRules();
         Model model = selectDevModel(devSettings, session != null);
         Toolkit toolkit = new Toolkit();
         if (SkillReadTools.hasResources(List.of(skill))) {
@@ -781,7 +829,7 @@ public final class PayrollAgentFactory {
         Set<String> allowed = allowedTools(activeAgent);
         Toolkit toolkit = toolkit(tools, allowed, activeAgent.name(), primary);
         int[] skillBudget = skillBudgetParams(activeAgent);
-        String skillPrompt =
+        SkillWiring skillWiring =
                 wireSkills(
                         boundSkills,
                         toolkit,
@@ -805,7 +853,7 @@ public final class PayrollAgentFactory {
         List<McpClientWrapper> mcpClients =
                 McpToolRegistrar.registerAll(
                         toolkit,
-                        McpServerConfig.fromEnvironment(),
+                        McpScopeFilter.visible(activeAgent, McpServerConfig.fromEnvironment()),
                         McpToolRegistrar.defaultFactory());
         log.info(
                 "[Agent] 核算智能体：{}（{}），技能={}，工具={}，知识库工具={}，只读检索={}",
@@ -815,12 +863,14 @@ public final class PayrollAgentFactory {
                 toolkit.getToolNames(),
                 kbTools != null,
                 kbRead);
-        StringBuilder prompt = new StringBuilder(activeAgentPrompt(activeAgent, skillPrompt));
+        StringBuilder prompt =
+                new StringBuilder(
+                        activeAgentPrompt(activeAgent, skillWiring, primary.getSkillId()));
         if (kbRead) {
-            prompt.append('\n').append(KB_SEARCH_GUIDANCE);
+            prompt.append('\n').append(kbSearchGuidance());
         }
         if (kbTools != null) {
-            prompt.append('\n').append(KB_CONFIG_GUIDANCE);
+            prompt.append('\n').append(kbConfigGuidance());
         }
         String promptText = prompt.toString();
         Optional<String> devRole = devRole(activeAgent);
@@ -937,19 +987,19 @@ public final class PayrollAgentFactory {
 
     /** 流程节点沿用角色提示词，避免把“第 2/3 环”误当成独立核算智能体。 */
     private static String flowNodePrompt(
-            AgentDefinition agent, List<AgentSkill> skills, String skillPrompt) {
+            AgentDefinition agent, List<AgentSkill> skills, SkillWiring wiring) {
         List<String> skillIds = agent.skillIds();
         String skillId = skills.get(0).getSkillId();
         if (skillIds.contains(RoleSkills.VALIDATOR)) {
-            return validatorPrompt(skillId, skillPrompt);
+            return validatorPrompt(skillId, wiring);
         }
         if (skillIds.contains(RoleSkills.ACCOUNTANT)) {
-            return accountantPrompt(skillId, skillPrompt);
+            return accountantPrompt(skillId, wiring);
         }
         if (skillIds.contains(RoleSkills.CALCULATOR)) {
-            return calculatorPrompt(skillId, skillPrompt);
+            return calculatorPrompt(skillId, wiring);
         }
-        return activeAgentPrompt(agent, skillPrompt);
+        return activeAgentPrompt(agent, wiring, skillId);
     }
 
     /**
@@ -965,17 +1015,19 @@ public final class PayrollAgentFactory {
     /** 按已解析模型窗口构建提示词：预算不足时技能正文降级为目录，技能不会静默消失。 */
     static String activeAgentPrompt(
             AgentDefinition agent, List<AgentSkill> skills, int contextWindow, int numPredict) {
-        return activeAgentPrompt(
-                agent, skillContract(skills, contextWindow, numPredict, skillFocus(agent)));
+        SkillWiring wiring = skillContract(skills, contextWindow, numPredict, skillFocus(agent));
+        return activeAgentPrompt(agent, wiring, skills.get(0).getSkillId());
     }
 
-    /** 技能片段由统一装配器产出（预算内预注入 + 目录 + 资源指引），此处只拼职责。 */
-    static String activeAgentPrompt(AgentDefinition agent, String skillPrompt) {
+    /** 技能片段由统一装配器产出（预算内预注入 + 目录 + 资源指引），此处只拼职责与工具就绪说明。 */
+    static String activeAgentPrompt(
+            AgentDefinition agent, SkillWiring wiring, String primarySkillId) {
         String description = agent.description() == null ? "" : agent.description();
-        return GENERAL_RULES
+        String tools = wiring.injected(primarySkillId) ? skillToolsReady() : skillToolsGated();
+        return generalRules()
                 + "\n"
-                + skillPrompt
-                + ACTIVE_AGENT_RESPONSIBILITY.formatted(agent.name(), description);
+                + wiring.prompt()
+                + activeAgentResponsibility().formatted(agent.name(), description, tools);
     }
 
     /** 解析控制面模型的有效窗口与生成预留，供技能预算使用。 */
@@ -1021,6 +1073,23 @@ public final class PayrollAgentFactory {
             List<AgentSkill> skills, int contextWindow, int numPredict, String focus) {
         SkillPromptBudget.Result result =
                 SkillPromptBudget.build(skills, contextWindow, numPredict, focus);
+        logSkillBudget(result, contextWindow, numPredict);
+        return result.block();
+    }
+
+    /** 两级加载的第一级：预算内正文 + 目录；第二级 load_skill 由 scoped 仓库提供。 */
+    private static SkillWiring skillContract(
+            List<AgentSkill> skills, int contextWindow, int numPredict, String focus) {
+        SkillPromptBudget.Result result =
+                SkillPromptBudget.build(skills, contextWindow, numPredict, focus);
+        logSkillBudget(result, contextWindow, numPredict);
+        return new SkillWiring(
+                result.block() + SkillReadTools.guidance(skills),
+                List.copyOf(result.injectedIds()));
+    }
+
+    private static void logSkillBudget(
+            SkillPromptBudget.Result result, int contextWindow, int numPredict) {
         log.info(
                 "[Skill] 提示词技能预算：窗口={}，生成预留={}，可用={} tokens，注入={}，目录={}",
                 contextWindow,
@@ -1028,32 +1097,58 @@ public final class PayrollAgentFactory {
                 result.budgetTokens(),
                 result.injectedIds(),
                 result.catalogIds());
-        return result.block();
+    }
+
+    /** 技能装配结果：注入提示词的片段 + 正文已注入的技能 id。 */
+    record SkillWiring(String prompt, List<String> injectedIds) {
+
+        boolean injected(String skillId) {
+            return skillId != null && injectedIds.contains(skillId);
+        }
     }
 
     /**
-     * 统一技能装配（S3）：预算内预注入正文 + 目录，资源/脚本工具在同一处注册，
-     * 返回要拼进系统提示词的技能片段。scoped 仓库由调用方随 {@code createAgent} 传入，
-     * 因此 {@code load_skill_through_path} 对所有智能体都可用，只作目录中未注入技能的兜底。
+     * 统一技能装配（S3）：预算内预注入正文 + 目录，资源/脚本工具在同一处注册。
+     *
+     * <p>正文已注入的技能在构建期直接启用工具组，模型不再为“激活”多付一次
+     * load_skill_through_path 往返和一份正文 token；目录中未注入的技能仍由激活中间件在加载成功后启用。
      */
-    static String wireSkills(
+    static SkillWiring wireSkills(
             List<AgentSkill> skills, Toolkit toolkit, int contextWindow, int numPredict, String focus) {
         if (SkillReadTools.hasResources(skills)) {
             toolkit.registerTool(new SkillReadTools(skills));
         }
-        String prompt = skillContract(skills, contextWindow, numPredict, focus);
+        SkillWiring wiring = skillContract(skills, contextWindow, numPredict, focus);
+        activateInjectedGroups(toolkit, skills, wiring.injectedIds());
+        StringBuilder prompt = new StringBuilder(wiring.prompt());
         SandboxGateway sandbox = sandboxGateway();
         if (SkillRunTools.available(skills, sandbox)) {
             toolkit.registerTool(new SkillRunTools(skills, sandbox, skillExecutionTimeoutMs()));
-            prompt = prompt + "\n" + SkillRunTools.guidance(skills, skillExecutionTimeoutMs());
+            prompt.append('\n').append(SkillRunTools.guidance(skills, skillExecutionTimeoutMs()));
         }
-        return prompt;
+        return new SkillWiring(prompt.toString(), wiring.injectedIds());
     }
 
-    /** 两级加载的第一级：预算内正文 + 目录；第二级 load_skill 由 scoped 仓库提供。 */
-    private static String skillContract(
-            List<AgentSkill> skills, int contextWindow, int numPredict, String focus) {
-        return skillBlock(skills, contextWindow, numPredict, focus) + SkillReadTools.guidance(skills);
+    /** 正文已注入的技能工具组在构建期启用；组按技能裸名称匹配，与运行期激活口径一致。 */
+    private static void activateInjectedGroups(
+            Toolkit toolkit, List<AgentSkill> skills, List<String> injectedIds) {
+        if (injectedIds.isEmpty()) {
+            return;
+        }
+        for (AgentSkill skill : skills) {
+            if (!injectedIds.contains(skill.getSkillId())) {
+                continue;
+            }
+            List<String> groups = toolkit.findSkillToolGroupsByActivateOnSkill(skill.getName());
+            if (groups.isEmpty()) {
+                continue;
+            }
+            toolkit.updateToolGroups(groups, true);
+            log.info(
+                    "[Skill] 正文已注入，构建期启用工具组：技能={}，组={}",
+                    skill.getSkillId(),
+                    groups);
+        }
     }
 
     /** 薪酬三个内置角色需要动态技能来激活业务工具，自定义角色则改为正文预注入。 */
@@ -1141,7 +1236,7 @@ public final class PayrollAgentFactory {
         return createAgent(
                 "PayrollIntentAgent",
                 "薪酬意图抽取智能体：把自然语言解析为结构化意图",
-                INTENT_PROMPT,
+                intentPrompt(),
                 controlModel(AgentModelSettings.none()),
                 toolkit,
                 6);
@@ -1373,6 +1468,14 @@ public final class PayrollAgentFactory {
                 toolkit.getToolNames(),
                 skill.getSkillId());
         return toolkit;
+    }
+
+    /** 控制面模型的有效窗口与生成预留（tokens），供会话上下文压缩阈值使用。 */
+    public record WindowBudget(int windowTokens, int numPredict) {}
+
+    public static WindowBudget windowBudget(AgentDefinition agent) {
+        int[] params = skillBudgetParams(agent);
+        return new WindowBudget(params[0], params[1]);
     }
 
     /** 当前控制面模型标识（provider:model）；解析失败时回落环境变量标签。 */

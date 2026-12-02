@@ -65,6 +65,43 @@
 | `PAYROLL_NODE_ROLE` | 是 | `web` 或 `runtime`（禁止 `all`） |
 | `PAYROLL_GUARD_STRICT` | 否 | `warn`（默认）或 `fail` |
 | `PAYROLL_SERVER_ADDRESS` | 否 | prod 默认 `0.0.0.0` |
+| `PAYROLL_MCP_SERVERS` | 否 | MCP 服务 JSON 数组；runtime 建连、Web 校验声明与下发下拉，两节点需一致 |
+| `PAYROLL_MCP_SCOPE` | 否 | `global`（默认）或 `declared`：只有声明了 MCP 的智能体可见对应服务 |
+| `PAYROLL_AGENT_OWNER_GUARD` | 否 | `off`（默认）/ `observe` / `enforce`：私有智能体属主写保护 |
+| `PAYROLL_PROMPT_OVERRIDE_ENABLED` | 否 | `true` 时启用提示词覆盖；默认 `false`，运行期只读 classpath 基线 |
+| `PAYROLL_PROMPT_OVERRIDE_ROLLOUT` | 否 | `off`（默认）/ `all` / `percent:<0-100>`：本实例是否加载覆盖快照 |
+| `PAYROLL_PROMPT_OVERRIDE_TUNABLE_KEYS` | 否 | 逗号分隔的可覆盖提示词键；为空时全部不可覆盖（唯一白名单来源） |
+| `PAYROLL_PROMPT_OVERRIDE_INSTANCE_ID` | 否 | 灰度落桶用的实例标识；留空回落主机名，多实例部署应显式设置 |
+| `PAYROLL_SKILL_PUBLISH_APPROVAL` | 否 | `on` 时技能保存先暂存待审、复核通过才生效；默认 `off`（提交即生效） |
+
+### 3.1 可选：OTel 链路上报（G5）
+
+默认不启用。镜像与 `pom.xml` 均不改动，由部署侧用 `-javaagent` 挂 OTel Java Agent；
+未挂载时 `GlobalOpenTelemetry` 是 no-op，span 不出进程。**仅生产/预发启用，本地开发不要挂**
+（启动会 +1–2s，且本项目 Debug 启动本就脆弱）。
+
+| 变量 | 必填 | 说明 |
+| --- | --- | --- |
+| `OTEL_AGENT_JAR` | 是 | 宿主机 `opentelemetry-javaagent.jar` 绝对路径，只读挂到容器 `/opt/otel/` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | 是 | OTLP 采集端地址（如 `http://collector:4317`） |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | 否 | 默认 `grpc` |
+| `OTEL_TRACES_SAMPLER` | 否 | 固定 `parentbased_traceidratio` |
+| `OTEL_TRACES_SAMPLER_ARG` | 否 | 生产 `0.01`（默认），预发 `1.0` |
+| `OTEL_BSP_MAX_QUEUE_SIZE` | 否 | `2048`；队列满即丢 span，不阻塞业务线程 |
+
+启用方式（在 prod 覆盖上再叠一层，移除本文件即回 no-op）：
+
+```bash
+OTEL_AGENT_JAR=/opt/otel/opentelemetry-javaagent.jar \
+OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4317 \
+PAYROLL_SECRET_KEY=<base64-32B> docker compose \
+  -f docker/docker-compose.yml -f docker/docker-compose.prod.yml \
+  -f docker/docker-compose.otel.yml up -d --build
+```
+
+清单（逐条核对）：仅生产/预发叠加；JDBC/Logback/ES 等噪声 instrumentation 关闭，只留自定义
+`gen_ai.*` span；采样率按 1% → 10% → 100% 阶梯放大；后台看不到 span 时先查 agent 启动日志，
+失败即移除本覆盖文件回到 no-op。
 
 ## 4. 验收
 

@@ -49,6 +49,7 @@ const QUESTION_MAX = 2000;
 
 let controller = null;
 let turnState = { turnId: null, lastSeq: 0, startedAt: 0 };
+let pendingSendKey = null;
 let scrollQueued = false;
 let resuming = false;
 let tabSync = null;
@@ -1587,6 +1588,12 @@ function onVisibilityChange() {
   if (document.visibilityState === 'visible') retryOnNetwork();
 }
 
+function newIdempotencyKey() {
+  return window.crypto && window.crypto.randomUUID
+    ? window.crypto.randomUUID()
+    : `idem-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
 async function send() {
   const text = draft.value.trim();
   if (!text || busy.value) return;
@@ -1639,8 +1646,18 @@ async function send() {
   scrollBottom(true);
 
   controller = new AbortController();
+  // 幂等键绑定本轮提问：超时重试时复用，服务端据此返回同一轮次而非重复建轮。
+  const idempotencyKey = pendingSendKey || newIdempotencyKey();
   try {
-    await streamChat(sessionId, text, streamHandler(sessionId), controller.signal, attachmentIds);
+    await streamChat(
+      sessionId,
+      text,
+      streamHandler(sessionId),
+      controller.signal,
+      attachmentIds,
+      idempotencyKey
+    );
+    pendingSendKey = null;
     const state = streaming.value;
     // 服务端正常收流但轮次仍未结束（如网关超时）：继续续传而不是当作完成
     if (state && !state.finished && !state.cancelled && !state.error && turnState.turnId) {
@@ -1650,14 +1667,18 @@ async function send() {
     const state = streaming.value;
     if (error.name !== 'AbortError' && state && !state.cancelled && !unmounted) {
       if (turnState.turnId) {
+        pendingSendKey = null;
         await resumeLoop(sessionId, turnState.lastSeq);
       } else if (error.status === 429) {
         // 容量拒绝：入口还没有建轮次，恢复输入并倒计时，服务端已给出可重试时间。
+        pendingSendKey = idempotencyKey;
         if (!draft.value) draft.value = text;
         if (!attachments.value.length) attachments.value = sendingAttachments;
         startRetryCooldown(error.retryAfterSeconds);
         streamFailed(error.message || '当前排队已满，请稍后重试');
       } else {
+        // 请求可能已在服务端建轮但响应未送达：保留键，重发同一问题时复用该轮。
+        pendingSendKey = idempotencyKey;
         streamFailed('网络异常，请求未送达，请重试');
       }
     }

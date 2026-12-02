@@ -3,7 +3,7 @@ package io.agentscope.examples.payroll.team;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.UserMessage;
-import io.agentscope.examples.payroll.agent.PromptLibrary;
+import io.agentscope.examples.payroll.prompt.PromptLibrary;
 import io.agentscope.harness.agent.HarnessAgent;
 import java.time.Duration;
 import java.util.List;
@@ -32,7 +32,10 @@ public final class TeamLlmClient {
     /** 默认计划器标识与系统提示；由编排层的配置类据此构建模型，平台包不直接依赖工厂。 */
     public static final String AGENT_NAME = "PayrollTeamPlanner";
 
-    public static final String SYSTEM_PROMPT = PromptLibrary.get("team-planner-system");
+    /** 惰性取值（规格 §4.2）：调用方在构建模型时读取，不要复制成 static final。 */
+    public static String systemPrompt() {
+        return PromptLibrary.get("team-planner-system");
+    }
 
     private volatile HarnessAgent agent;
     private volatile String agentVersion;

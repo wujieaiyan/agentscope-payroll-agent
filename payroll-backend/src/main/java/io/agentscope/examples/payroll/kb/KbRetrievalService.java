@@ -62,6 +62,7 @@ public class KbRetrievalService {
     private final KbElasticsearchService elasticsearchService;
     private final KbAnswerService answerService;
     private final KbRetrievalSettings settings;
+    private final KbRerankService rerankService;
 
     public KbRetrievalService(
             KbChunkStore chunkStore,
@@ -71,7 +72,8 @@ public class KbRetrievalService {
             KbEmbeddingService embeddingService,
             KbElasticsearchService elasticsearchService,
             KbAnswerService answerService,
-            KbRetrievalSettings settings) {
+            KbRetrievalSettings settings,
+            KbRerankService rerankService) {
         this.chunkStore = chunkStore;
         this.documentStore = documentStore;
         this.configService = configService;
@@ -80,6 +82,7 @@ public class KbRetrievalService {
         this.elasticsearchService = elasticsearchService;
         this.answerService = answerService;
         this.settings = settings;
+        this.rerankService = rerankService;
     }
 
     private record ScoredHit(
@@ -200,9 +203,6 @@ public class KbRetrievalService {
             hits = outcome.hits();
             engine = outcome.engine();
             routeDiagnostics.putAll(outcome.diagnostics());
-            if (config.rerankEnabled && !hits.isEmpty()) {
-                hits = rerank(query, hits, tokenCache);
-            }
         } else {
             LegacyOutcome outcome =
                     legacy(
@@ -218,6 +218,9 @@ public class KbRetrievalService {
             hits = outcome.hits();
             engine = outcome.engine();
             routeDiagnostics.put("fusion", false);
+        }
+        if (config.rerankEnabled && !hits.isEmpty()) {
+            hits = rerank(query, hits, resultLimit, routeDiagnostics);
         }
         List<ScoredHit> limited =
                 hits.size() > resultLimit ? hits.subList(0, resultLimit) : hits;
@@ -334,9 +337,6 @@ public class KbRetrievalService {
             engine = "LOCAL";
         }
         hits = hits.stream().filter(hit -> hit.score() >= threshold).toList();
-        if (config.rerankEnabled && !hits.isEmpty()) {
-            hits = rerank(query, hits, tokenCache);
-        }
         return new LegacyOutcome(hits, engine);
     }
 
@@ -995,22 +995,38 @@ public class KbRetrievalService {
         return hits;
     }
 
+    /** 重排结果窗口覆盖到的前缀；尾部保持原序，避免跨分数尺度混排。 */
     private List<ScoredHit> rerank(
-            String query, List<ScoredHit> hits, Map<String, List<String>> tokenCache) {
-        Set<String> queryTokens = new HashSet<>(tokensCached(query, tokenCache));
-        String queryLower = query.toLowerCase(Locale.ROOT);
-        List<ScoredHit> reranked = new ArrayList<>(hits.size());
-        for (ScoredHit hit : hits) {
-            Set<String> tokens = new HashSet<>(tokensCached(hit.content(), tokenCache));
-            long matched = tokens.stream().filter(queryTokens::contains).count();
-            double coverage = queryTokens.isEmpty() ? 0 : (double) matched / queryTokens.size();
-            double titleBonus =
-                    hit.chunk().titlePath() != null
-                                    && hit.chunk().titlePath().toLowerCase(Locale.ROOT).contains(queryLower)
-                            ? 0.05
-                            : 0;
-            double score = Math.min(1, 0.7 * hit.score() + 0.3 * coverage + titleBonus);
-            reranked.add(
+            String query, List<ScoredHit> hits, int resultLimit, Map<String, Object> diagnostics) {
+        int count = Math.min(hits.size(), Math.max(rerankService.maxCandidates(), resultLimit));
+        List<RerankProvider.Candidate> candidates = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            ScoredHit hit = hits.get(i);
+            candidates.add(
+                    new RerankProvider.Candidate(
+                            String.valueOf(hit.chunk().id()),
+                            hit.chunk().titlePath(),
+                            hit.content(),
+                            hit.score()));
+        }
+        KbRerankService.Outcome outcome = rerankService.rerank(query, candidates);
+        diagnostics.put("rerankProvider", outcome.provider());
+        diagnostics.put("rerankModel", outcome.modelId());
+        diagnostics.put("rerankTookMs", outcome.tookMs());
+        diagnostics.put("rerankCandidates", count);
+        diagnostics.put("rerankTruncated", outcome.truncated());
+        diagnostics.put("rerankDegraded", outcome.degraded());
+        if (outcome.reason() != null) {
+            diagnostics.put("rerankReason", outcome.reason());
+        }
+        if (!outcome.applied()) {
+            return hits;
+        }
+        List<ScoredHit> rescored = new ArrayList<>(hits.size());
+        for (int i = 0; i < hits.size(); i++) {
+            ScoredHit hit = hits.get(i);
+            double score = i < count ? outcome.scores()[i] : hit.score();
+            rescored.add(
                     new ScoredHit(
                             hit.chunk(),
                             score,
@@ -1021,8 +1037,13 @@ public class KbRetrievalService {
                             hit.routeRanks(),
                             hit.mergedChunks()));
         }
-        reranked.sort(Comparator.comparingDouble(ScoredHit::score).reversed());
-        return reranked;
+        List<ScoredHit> reordered =
+                new ArrayList<>(
+                        rescored.subList(0, count).stream()
+                                .sorted(Comparator.comparingDouble(ScoredHit::score).reversed())
+                                .toList());
+        reordered.addAll(rescored.subList(count, rescored.size()));
+        return reordered;
     }
 
     private List<RetrievalHit> citations(
@@ -1140,46 +1161,7 @@ public class KbRetrievalService {
 
     /** 与哈希向量一致的切词：CJK 单字与相邻二元组、拉丁词。 */
     private static List<String> tokens(String text) {
-        List<String> tokens = new ArrayList<>();
-        if (text == null || text.isBlank()) {
-            return tokens;
-        }
-        String normalized = text.toLowerCase(Locale.ROOT);
-        StringBuilder latin = new StringBuilder();
-        int previousCjk = -1;
-        for (int i = 0; i < normalized.length(); ) {
-            int codePoint = normalized.codePointAt(i);
-            i += Character.charCount(codePoint);
-            boolean cjk =
-                    (codePoint >= 0x4E00 && codePoint <= 0x9FFF)
-                            || (codePoint >= 0x3400 && codePoint <= 0x4DBF);
-            if (cjk) {
-                if (latin.length() > 0) {
-                    tokens.add(latin.toString());
-                    latin.setLength(0);
-                }
-                tokens.add(new String(Character.toChars(codePoint)));
-                if (previousCjk >= 0) {
-                    tokens.add(
-                            new String(Character.toChars(previousCjk))
-                                    + new String(Character.toChars(codePoint)));
-                }
-                previousCjk = codePoint;
-            } else if (Character.isLetterOrDigit(codePoint)) {
-                latin.appendCodePoint(codePoint);
-                previousCjk = -1;
-            } else {
-                if (latin.length() > 0) {
-                    tokens.add(latin.toString());
-                    latin.setLength(0);
-                }
-                previousCjk = -1;
-            }
-        }
-        if (latin.length() > 0) {
-            tokens.add(latin.toString());
-        }
-        return tokens;
+        return LexicalTokens.retrievalTokens(text);
     }
 
     private static String fingerprint(String content) {

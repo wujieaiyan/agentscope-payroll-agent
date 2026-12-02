@@ -37,6 +37,74 @@ class ConversationContextTest {
     }
 
     @Test
+    @DisplayName("压缩阈值随模型窗口预算放大：窗口越大保留的历史越多")
+    void compressionThresholdScalesWithWindow() {
+        ConversationContext small = new ConversationContext("", 0);
+        small.applyWindowBudget(4_096, 1_024);
+        ConversationContext large = new ConversationContext("", 0);
+        large.applyWindowBudget(32_768, 1_024);
+        for (int i = 1; i <= 8; i++) {
+            small.append("问题" + i, "回答" + i);
+            large.append("问题" + i, "回答" + i);
+        }
+
+        assertEquals(1_200, small.historyBudgetTokens());
+        assertEquals(6, small.compressAfterTurns());
+        assertEquals(9_523, large.historyBudgetTokens());
+        assertEquals(12, large.compressAfterTurns());
+        assertTrue(small.needsCompression());
+        assertFalse(large.needsCompression());
+    }
+
+    @Test
+    @DisplayName("大窗口渲染更多最近问题，小窗口仍按旧上限收敛")
+    void rendersMoreQuestionsForLargeWindow() {
+        ConversationContext large = new ConversationContext("", 0);
+        large.applyWindowBudget(32_768, 1_024);
+        ConversationContext small = new ConversationContext("", 0);
+        small.applyWindowBudget(4_096, 1_024);
+        for (int i = 1; i <= 8; i++) {
+            large.append("问题" + i, "回答" + i);
+            small.append("问题" + i, "回答" + i);
+        }
+
+        assertTrue(large.render().contains("- 问题1"));
+        assertFalse(small.render().contains("- 问题1"));
+    }
+
+    @Test
+    @DisplayName("长问题未超过轮次上限时也会按 token 预算触发压缩")
+    void longQuestionsTriggerCompressionByTokenBudget() {
+        ConversationContext context = new ConversationContext("", 0);
+        context.applyWindowBudget(4_096, 1_024);
+        String longQuestion = "长".repeat(240);
+        context.append(longQuestion, "回答");
+        context.append(longQuestion, "回答");
+        assertFalse(context.needsCompression());
+
+        for (int i = 0; i < 4; i++) {
+            context.append(longQuestion, "回答");
+        }
+        assertTrue(context.needsCompression());
+    }
+
+    @Test
+    @DisplayName("未配置窗口时沿用旧的压缩阈值")
+    void invalidWindowKeepsLegacyThreshold() {
+        ConversationContext context = new ConversationContext("", 0);
+        context.applyWindowBudget(0, 0);
+        for (int i = 1; i <= 7; i++) {
+            context.append("问题" + i, "回答" + i);
+        }
+
+        assertEquals(
+                ConversationContext.LEGACY_HISTORY_BUDGET_TOKENS, context.historyBudgetTokens());
+        assertEquals(
+                ConversationContext.DEFAULT_COMPRESS_AFTER_TURNS, context.compressAfterTurns());
+        assertTrue(context.needsCompression());
+    }
+
+    @Test
     @DisplayName("恢复上下文时配对用户与助手消息，已窗口化的消息不再按摘要轮次截断")
     void restoresFromMessagesAndSnapshot() {
         List<ChatMessage> messages = new ArrayList<>();

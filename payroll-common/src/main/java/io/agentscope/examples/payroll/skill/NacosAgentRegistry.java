@@ -10,6 +10,7 @@ import io.agentscope.examples.payroll.domain.PayrollConflictException;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import io.agentscope.examples.payroll.domain.PayrollUnavailableException;
 import io.agentscope.examples.payroll.repository.AgentDefinitionRepository;
+import io.agentscope.examples.payroll.service.AdminWriteLock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -46,6 +47,7 @@ public final class NacosAgentRegistry {
     private final NacosRuntimeSettings runtime;
     private final AgentDefinitionRepository definitionRepository;
     private final boolean dbSource;
+    private final AdminWriteLock writeLock;
     // 兼容前置：新增字段（如 model）时旧版本必须能读取新配置，未知字段直接忽略。
     private final ObjectMapper json =
             JsonMapper.builder()
@@ -76,9 +78,20 @@ public final class NacosAgentRegistry {
             NacosRuntimeSettings runtime,
             AgentDefinitionRepository definitionRepository,
             String source) {
+        this(settings, runtime, definitionRepository, source, AdminWriteLock.disabled());
+    }
+
+    /** 管理面写锁：锁住 payroll-agents.json 的读改写，避免多副本静默丢更新。 */
+    public NacosAgentRegistry(
+            NacosSkillSettings settings,
+            NacosRuntimeSettings runtime,
+            AgentDefinitionRepository definitionRepository,
+            String source,
+            AdminWriteLock writeLock) {
         this.settings = settings;
         this.runtime = runtime;
         this.definitionRepository = definitionRepository;
+        this.writeLock = writeLock == null ? AdminWriteLock.disabled() : writeLock;
         this.dbSource = SOURCE_DB.equalsIgnoreCase(source == null ? "" : source.trim());
         if (dbSource && definitionRepository == null) {
             throw new IllegalArgumentException(
@@ -277,6 +290,23 @@ public final class NacosAgentRegistry {
             String expectedRevision,
             boolean keepModelWhenEmpty,
             boolean keepToolsWhenEmpty) {
+        return writeLock.call(
+                DATA_ID,
+                () ->
+                        saveLocked(
+                                input,
+                                operator,
+                                expectedRevision,
+                                keepModelWhenEmpty,
+                                keepToolsWhenEmpty));
+    }
+
+    private AgentDefinition saveLocked(
+            AgentDefinition input,
+            String operator,
+            String expectedRevision,
+            boolean keepModelWhenEmpty,
+            boolean keepToolsWhenEmpty) {
         requireDefinitionsWritable();
         Snapshot<AgentDefinition> current = reloadForWrite();
         requireRevision(current.revision(), expectedRevision, DATA_ID);
@@ -313,7 +343,11 @@ public final class NacosAgentRegistry {
                             : input.tools(),
                     keepModelWhenEmpty && input.model().isEmpty()
                             ? existing.model()
-                            : input.model());
+                            : input.model(),
+                    // 与 tools 同语义：旧表单未携带 mcpServers 时保留已有声明，避免静默清空。
+                    keepToolsWhenEmpty && input.mcpServers().isEmpty()
+                            ? existing.mcpServers()
+                            : input.mcpServers());
             agents.set(index, saved);
         } else {
             String id = input.id() == null || input.id().isBlank()
@@ -333,7 +367,8 @@ public final class NacosAgentRegistry {
                     now,
                     input.capabilities(),
                     input.tools(),
-                    input.model());
+                    input.model(),
+                    input.mcpServers());
             agents.add(saved);
         }
         if (dbSource) {
@@ -351,6 +386,10 @@ public final class NacosAgentRegistry {
     }
 
     public synchronized boolean delete(String id, String expectedRevision) {
+        return writeLock.call(DATA_ID, () -> deleteLocked(id, expectedRevision));
+    }
+
+    private boolean deleteLocked(String id, String expectedRevision) {
         requireDefinitionsWritable();
         Snapshot<AgentDefinition> current = reloadForWrite();
         requireRevision(current.revision(), expectedRevision, DATA_ID);

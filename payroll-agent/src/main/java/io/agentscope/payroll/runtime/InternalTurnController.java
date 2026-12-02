@@ -4,7 +4,9 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.agentscope.examples.payroll.agent.KbChatIntent;
 import io.agentscope.examples.payroll.agent.KbRoutingPolicy;
 import io.agentscope.examples.payroll.agent.PayrollRouteMode;
+import io.agentscope.examples.payroll.agent.RouteIntentClassifier;
 import io.agentscope.examples.payroll.agent.SemanticRouteClassifier;
+import io.agentscope.examples.payroll.agent.SemanticShadowRecorder;
 import io.agentscope.examples.payroll.domain.AgentDefinition;
 import io.agentscope.examples.payroll.domain.FlowDefinition;
 import io.agentscope.examples.payroll.profile.UserProfileRecorder;
@@ -70,7 +72,8 @@ public class InternalTurnController {
     private final NacosAgentRegistry agentRegistry;
     private final NacosFlowRegistry flowRegistry;
     private final ActiveTeamService activeTeam;
-    private final SemanticRouteClassifier semantic;
+    private final RouteIntentClassifier semantic;
+    private final SemanticShadowRecorder shadowRecorder;
     private final PayrollRouteAdvisor payrollRouteAdvisor;
     private final KbRoutingPolicy.Options kbPolicy;
     private final String token;
@@ -86,8 +89,9 @@ public class InternalTurnController {
             NacosAgentRegistry agentRegistry,
             NacosFlowRegistry flowRegistry,
             ActiveTeamService activeTeam,
-            @Qualifier("routeSemanticClassifier") SemanticRouteClassifier semantic,
+            @Qualifier("routeSemanticClassifier") RouteIntentClassifier semantic,
             @Qualifier("payrollRouteAdvisor") PayrollRouteAdvisor payrollRouteAdvisor,
+            SemanticShadowRecorder shadowRecorder,
             @Value("${payroll.chat.kb-policy.enabled:false}") boolean kbPolicyEnabled,
             @Value("${payroll.chat.kb-policy.follow-up:true}") boolean kbPolicyFollowUp,
             @Value("${payroll.chat.kb-policy.bound-candidate:false}")
@@ -106,6 +110,8 @@ public class InternalTurnController {
         this.activeTeam = activeTeam == null ? ActiveTeamService.disabled() : activeTeam;
         this.semantic =
                 semantic == null ? SemanticRouteClassifier.disabled("未配置") : semantic;
+        this.shadowRecorder =
+                shadowRecorder == null ? SemanticShadowRecorder.disabled() : shadowRecorder;
         this.payrollRouteAdvisor =
                 payrollRouteAdvisor == null
                         ? PayrollRouteAdvisor.disabled()
@@ -270,8 +276,34 @@ public class InternalTurnController {
                 KbRoutePlanner.semanticEligible(l0, payroll)
                         ? semantic.classify(request.message())
                         : null;
+        boolean semanticShadow = shadowRecorder.active();
         KbRoutePlanner.Plan kbPlan =
-                KbRoutePlanner.plan(payroll, l0, semanticDecision, decision);
+                KbRoutePlanner.plan(payroll, l0, semanticDecision, semanticShadow, decision);
+        if (semanticShadow && semanticDecision != null) {
+            shadowRecorder.record(
+                    new SemanticShadowRecorder.ShadowEvent(
+                            "preview:" + request.sessionId() + ":" + request.userId() + ":" + startedAt,
+                            request.message(),
+                            new SemanticShadowRecorder.L0(
+                                    l0.decision().name(), l0.decision().forced()),
+                            new SemanticShadowRecorder.Semantic(
+                                    semanticDecision.label(),
+                                    semanticDecision.score(),
+                                    semanticDecision.margin(),
+                                    semanticDecision.confident(),
+                                    semanticDecision.reasonCode()),
+                            new SemanticShadowRecorder.Layer(
+                                    decision != null && decision.needKb(),
+                                    decision == null ? "" : decision.kbKind(),
+                                    decision == null ? "" : decision.kbSource()),
+                            new SemanticShadowRecorder.Layer(
+                                    kbPlan.need(), kbPlan.kind(), kbPlan.source()),
+                            new SemanticShadowRecorder.Env(
+                                    semanticDecision.seedFingerprint(),
+                                    semanticDecision.modelDigest(),
+                                    semanticDecision.thresholdVersion()),
+                            semanticDecision.elapsedMs()));
+        }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("enabled", router.enabled());
         result.put("payroll", payroll);

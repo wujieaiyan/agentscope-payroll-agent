@@ -287,11 +287,22 @@ Client            Web 节点                         Runtime 节点             
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
 | POST | `/api/chat/sessions/{id}/stream` | 首轮流式回答；首个事件为 `turn`（含 `turn_id`） |
+| POST | `/api/chat/sessions/{id}/messages` | 非流式发送，返回完整回答 |
 | GET | `/api/chat/sessions/{id}/turns/active` | 当前 `RUNNING` 轮次；刷新后先查这里 |
 | GET | `/api/chat/sessions/{id}/turns/{turnId}` | 轮次状态，用于重连前判定 |
 | GET | `/api/chat/sessions/{id}/turns/{turnId}/events?after_seq=N` | 重放并尾随，直到 `done` 或终态 |
 | POST | `/api/chat/sessions/{id}/turns/{turnId}/cancel` | 取消本轮 |
 | POST | `/internal/turns` | Web → Runtime 提交轮次（HMAC，202/409） |
+
+### 6.0 客户端幂等键
+
+`/stream` 与 `/messages` 都接受可选请求头 `Idempotency-Key`（≤128 字符）。同一会话内相同键只建一条轮次：`chat_turns` 维护 `client_request_id` 列与 `(session_id, client_request_id)` 唯一索引（V29），命中重复时不重复落库用户消息、不重复提交 Runtime，直接复用原轮次。
+
+- 首次请求：正常建轮次，返回 `turn` 事件后按常规提交/尾随。
+- 重试请求（如网络超时后重发同一键）：返回既有轮次且不绑定附件、不提交 Runtime；流式路径直接进入尾随（从 `seq=0` 重放），非流式路径直接等待终态。
+- 未带键或历史轮次为 `NULL`，唯一索引对 `NULL` 不判重，保持向后兼容；超长键返回业务异常。
+
+前端在每条待发消息上生成一次键，超时/429 重试复用同一个键（`frontend/src/views/ChatView.vue`、`frontend/src/api/sse.js`）。
 
 ### 6.1 SSE 事件
 

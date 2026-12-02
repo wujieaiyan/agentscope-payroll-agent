@@ -33,9 +33,13 @@ public final class SkillMetrics {
     public static final String SOURCE_FALLBACK = "skill.source.fallback.count";
     public static final String INVALIDATIONS = "skill.invalidations.count";
     public static final String INVALIDATION_LAG = "skill.invalidation.lag";
+    /** 待审发布请求数（G4）：稳态为 0，只增不降意味着审批链堵住（规格 §7.4）。 */
+    public static final String PUBLISH_PENDING = "payroll.skill.publish.pending";
 
     private static final CacheStats CACHE_STATS = new CacheStats();
     private static final AtomicLong LAST_CATALOG_BUILD_MILLIS = new AtomicLong();
+    /** Gauge 绑的活对象：Micrometer 对绑定对象只持弱引用，必须由静态字段强引用。 */
+    private static final AtomicLong PUBLISH_PENDING_VALUE = new AtomicLong();
     private static final Map<String, Timer> TIMERS = new ConcurrentHashMap<>();
     private static final Map<String, Counter> COUNTERS = new ConcurrentHashMap<>();
     private static final Map<String, DistributionSummary> SUMMARIES = new ConcurrentHashMap<>();
@@ -47,9 +51,18 @@ public final class SkillMetrics {
 
     static {
         Metrics.gauge(CONTENT_HIT_RATIO, CACHE_STATS, CacheStats::hitRatio);
+        Metrics.gauge(
+                PUBLISH_PENDING,
+                PUBLISH_PENDING_VALUE,
+                AtomicLong::doubleValue);
     }
 
     private SkillMetrics() {
+    }
+
+    /** 每次提交/审批/驳回/撤回后在事务内重算一次；Gauge 只反映最后一次读到的库内待审数。 */
+    public static void publishPending(long pending) {
+        PUBLISH_PENDING_VALUE.set(Math.max(0L, pending));
     }
 
     public static void catalogBuilt(String source, long nanos) {

@@ -6,6 +6,7 @@ export const auth = reactive({
   user: null,
   authEnabled: false,
   profileEnabled: false,
+  promptEnabled: false,
   mustChangePassword: false,
 });
 
@@ -15,6 +16,7 @@ export async function loadMe() {
     auth.user = state ? state.user : null;
     auth.authEnabled = Boolean(state && state.auth_enabled);
     auth.profileEnabled = Boolean(state && state.profile_enabled);
+    auth.promptEnabled = Boolean(state && state.prompt_enabled);
     auth.mustChangePassword = Boolean(state && state.must_change_password);
   } catch (error) {
     auth.user = null;
@@ -32,6 +34,7 @@ export async function login(username, password) {
   auth.user = state.user;
   auth.authEnabled = Boolean(state.auth_enabled);
   auth.profileEnabled = Boolean(state.profile_enabled);
+  auth.promptEnabled = Boolean(state.prompt_enabled);
   auth.mustChangePassword = Boolean(state.must_change_password);
   return state.user;
 }

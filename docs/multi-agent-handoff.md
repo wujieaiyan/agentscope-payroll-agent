@@ -77,8 +77,10 @@ SSE: agent_start / agent_text / agent_end / text / done
   - 计算或核算阶段失败 → 整轮失败，转成可操作的模型服务提示。
 - **上下文隔离与压缩**：每个阶段开始前仍调用 `agent.clearContext(agent.getRuntimeContext())`，
   避免智能体内部历史复用旧金额。跨轮指代改由 `ConversationContext` 维护：
-  - 每轮成功后记录“用户问题 + 最终答复”，只把最近 4 轮**用户问题**和滚动摘要注入计算智能体；
-  - 超过 6 轮或渲染长度超过 3000 字时，调用 `PayrollContextAgent` 把较早轮次折叠进摘要；
+  - 每轮成功后记录“用户问题 + 最终答复”，只把最近几轮**用户问题**和滚动摘要注入计算智能体；
+  - 压缩阈值按模型窗口预算比例触发：历史预算 = `max(1200, 30% × (numCtx − numPredict))` tokens，
+    可保留轮数 = `min(12, 预算 ÷ 240)` 且不少于 6 轮（8k 窗口约 8 轮，32k 窗口封顶 12 轮）；
+    最近问题 token 超预算或轮次超上限时，调用 `PayrollContextAgent` 把较早轮次折叠进摘要；
   - 摘要只保留员工/工号、部门、期间、追问链与未完成事项；金额、比例、银行卡号、身份证号
     由 `ConversationContext.sanitize()` 在代码层按分句剔除，不依赖小模型遵守提示词；
   - 注入块明确标注“仅用于理解指代，不是数据来源”，所有金额/考勤/政策必须重新调用工具；
@@ -129,7 +131,9 @@ Web 层另有 `[SSE] 对话开始 / 完成 / 失败` 日志。
 - `PAYROLL_MODEL`、`PAYROLL_OLLAMA_THINK`、`PAYROLL_OLLAMA_NUM_CTX`、
   `PAYROLL_OLLAMA_TEMPERATURE` 语义不变。
 - 阶段超时：150s；上下文压缩超时：60s；SSE 超时：600s。
-- 上下文阈值：保留最近 4 轮、超过 6 轮或 3000 字触发压缩、单次最多折叠 12 轮。
+- 上下文阈值：保留最近 4 轮；压缩触发按窗口预算计算——tokens 上限
+  `max(1200, 30% × (numCtx − numPredict))` 与轮次上限 `min(12, 预算 ÷ 240)`（不低于 6 轮），
+  任一超出即触发，单次最多折叠 12 轮。
 - 管理台：`java -Dfile.encoding=UTF-8 -jar payroll-backend/target/payroll-backend-exec.jar`
   （端口用 `PAYROLL_WEB_PORT`；对话还需同时启动 `payroll-agent-runtime.jar` 并配置 `PAYROLL_AGENT_RUNTIME_URLS`）。
 - 默认登录：首次建库创建 `admin / admin123`，可用 `PAYROLL_ADMIN_PASSWORD` 指定初始密码；
@@ -224,8 +228,9 @@ Web 层另有 `[SSE] 对话开始 / 完成 / 失败` 日志。
 - 提示词拆分：
   - `RoleSkills` 保存三个角色的职责、工具选择与输出格式，作为内置兜底；
   - `PayrollAgentFactory.COMMON_RULES` 仍在系统提示词中固定金额安全规则；
-  - 系统提示词 = `COMMON_RULES` + “强制第一步加载技能”指令（含精确 `skillId`）。
-    模型必须先调用 `load_skill_through_path(skillId="<name>_<source>", path="SKILL.md")`。
+  - 系统提示词预热技能段：预算内正文直接注入，`wireSkills` 在构建期启用对应工具组，
+    模型无需再为“激活”调用 `load_skill_through_path`；预算外技能只列目录，
+    由模型按需调用 `load_skill_through_path(skillId="<name>_<source>", path="SKILL.md")` 激活。
 - 仓库与回退：
   - `NacosSkillRepository`：dataId `<skill-id>.md`，`MarkdownSkillParser` 解析 frontmatter，
     TTL 缓存（默认 60s，负结果同样缓存，避免 Nacos 故障时每轮重试）；
@@ -236,8 +241,8 @@ Web 层另有 `[SSE] 对话开始 / 完成 / 失败` 日志。
   `role-tools` 组。**激活键必须是技能的裸名称**（如 `payroll-calculator`），不能传带来源后缀的
   完整 skillId：AgentScope 的 `SkillToolFactory.activateSkill` 内部用
   `findSkillToolGroupsByActivateOnSkill(skill.getName())` 匹配，传 `payroll-calculator_nacos`
-  会导致技能加载成功但业务工具永远不可见。技能加载成功后 `Toolkit.updateToolGroups` 激活该组，
-  业务工具才出现在模型工具列表。因此“必须加载技能”由工具可见性强制，而不是只靠提示词。
+  会导致技能加载成功但业务工具永远不可见。正文已注入的技能由 `wireSkills` 在构建期
+  `Toolkit.updateToolGroups` 直接启用；只有目录技能才依赖加载成功后激活。
   MCP 工具在门禁之后注册，不受该组约束。
 - 技能过滤：`SkillFilter.only("<name>_nacos", "<name>_builtin")`，运行期切换来源不会被过滤掉；
   门禁用裸名称，与来源无关，Nacos 上线/下线不会破坏已创建会话的工具激活。

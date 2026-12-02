@@ -24,6 +24,7 @@
 | `web` | `ApiExceptionHandler`、`ChatSse`、`RequirePermission`、`NodeRoleFilter`、`ApiResponse` | 原语放这里，Controller 放 backend |
 | `agent` | 工具集：`PayrollTools`、`KbTools`、`KbQueryTools`、`SkillReadTools`、`SkillRunTools`、`QuestionTools`、`ConfirmationTools`、`McpToolRegistrar`、`ActionGuard`、`ToolTraceRecorder`、`ToolSafety` | 新增工具必须标 `ToolSafety`，写操作必须过 `ActionGuard` |
 | `skill` | 技能仓库双源（Nacos / MySQL+blob）、导入、版本回滚、质量门槛 | 两条读取路径，改动要两边都过 |
+| `prompt` | `PromptLibrary`（可热替换快照 + classpath 基线）、`PromptCatalog`、覆盖存储与灰度策略 | 覆盖默认关闭；白名单是唯一档位来源；改提示词正文仍只改 `payroll-agent/src/main/resources/prompts/*.md` |
 | `model` | 模型连接、加密凭据、`ModelOutboundPolicy`（SSRF 出网策略）、连接测试 | 出网策略管的是"能不能连"，**不是**"能不能发 PII" |
 | `memory` | 向量记忆、语义缓存、嵌入熔断 | 索引重建先 `clearAll()`，非原子 |
 | `usage` | `llm_usage` 记录与聚合 | 超时/取消的轮次不落行（已知缺口） |

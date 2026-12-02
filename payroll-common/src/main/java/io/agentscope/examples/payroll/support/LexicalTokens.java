@@ -55,6 +55,50 @@ public final class LexicalTokens {
         return tokens;
     }
 
+    /** 检索打分切词：CJK 单字与相邻二元组、拉丁词；保留词频与重复，供覆盖率/BM25 使用。 */
+    public static List<String> retrievalTokens(String text) {
+        List<String> tokens = new ArrayList<>();
+        if (text == null || text.isBlank()) {
+            return tokens;
+        }
+        String normalized = text.toLowerCase(Locale.ROOT);
+        StringBuilder latin = new StringBuilder();
+        int previousCjk = -1;
+        for (int i = 0; i < normalized.length(); ) {
+            int codePoint = normalized.codePointAt(i);
+            i += Character.charCount(codePoint);
+            boolean cjk =
+                    (codePoint >= 0x4E00 && codePoint <= 0x9FFF)
+                            || (codePoint >= 0x3400 && codePoint <= 0x4DBF);
+            if (cjk) {
+                if (latin.length() > 0) {
+                    tokens.add(latin.toString());
+                    latin.setLength(0);
+                }
+                tokens.add(new String(Character.toChars(codePoint)));
+                if (previousCjk >= 0) {
+                    tokens.add(
+                            new String(Character.toChars(previousCjk))
+                                    + new String(Character.toChars(codePoint)));
+                }
+                previousCjk = codePoint;
+            } else if (Character.isLetterOrDigit(codePoint)) {
+                latin.appendCodePoint(codePoint);
+                previousCjk = -1;
+            } else {
+                if (latin.length() > 0) {
+                    tokens.add(latin.toString());
+                    latin.setLength(0);
+                }
+                previousCjk = -1;
+            }
+        }
+        if (latin.length() > 0) {
+            tokens.add(latin.toString());
+        }
+        return tokens;
+    }
+
     /** 只保留英文/数字词，用于判断用户是否点名了某个具体主题（如 Kafka）。 */
     public static List<String> asciiTerms(String text) {
         List<String> terms = new ArrayList<>();

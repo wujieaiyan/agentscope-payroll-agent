@@ -16,6 +16,7 @@ import io.agentscope.examples.payroll.db.H2UserProfileStore;
 import io.agentscope.examples.payroll.db.H2PayrollRepository;
 import io.agentscope.examples.payroll.db.H2PayrollRunStore;
 import io.agentscope.examples.payroll.db.JdbcAgentDefinitionRepository;
+import io.agentscope.examples.payroll.db.JdbcAgentEvalRunStore;
 import io.agentscope.examples.payroll.db.ModelCredentialStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
 import io.agentscope.examples.payroll.db.PayrollDatabaseDataSource;
@@ -28,9 +29,12 @@ import io.agentscope.examples.payroll.health.RedisHealthProbe;
 import io.agentscope.examples.payroll.health.RuntimeHealthService;
 import io.agentscope.examples.payroll.memory.AnswerCache;
 import io.agentscope.examples.payroll.model.ModelCredentialCipher;
+import io.agentscope.examples.payroll.agent.AgentEvalRunStore;
 import io.agentscope.examples.payroll.agent.ConfirmationTools;
 import io.agentscope.examples.payroll.agent.QuestionTools;
 import io.agentscope.examples.payroll.model.ModelOutboundPolicy;
+import io.agentscope.examples.payroll.prompt.JdbcPromptOverrideStore;
+import io.agentscope.examples.payroll.prompt.PromptOverrideStore;
 import io.agentscope.examples.payroll.profile.ProfileMemory;
 import io.agentscope.examples.payroll.profile.UserProfileAdminService;
 import io.agentscope.examples.payroll.profile.UserProfileMaintenance;
@@ -45,6 +49,7 @@ import io.agentscope.examples.payroll.memory.VectorMemorySettings;
 import io.agentscope.examples.payroll.service.ActionContributor;
 import io.agentscope.examples.payroll.service.ActionExecutor;
 import io.agentscope.examples.payroll.service.ActionProposalService;
+import io.agentscope.examples.payroll.service.AdminWriteLock;
 import io.agentscope.examples.payroll.service.AgentStatsService;
 import io.agentscope.examples.payroll.service.ApprovalService;
 import io.agentscope.examples.payroll.service.AuditService;
@@ -309,6 +314,21 @@ public class PayrollCoreConfiguration {
                 redisProvider.getIfAvailable(), ttlSeconds, heartbeatSeconds, deploymentMode);
     }
 
+    /**
+     * 管理面写锁：Nacos 的读改写不是 CAS，多副本并发保存会静默丢更新。用 Redis 把同一份配置
+     * （每个 dataId / 每项技能一条锁）的写路径串行化；cluster 下 Redis 不可用直接 503，
+     * single 下回退进程内互斥。revision 校验保留，用于识别前端拿着旧版本提交。
+     */
+    @Bean
+    public AdminWriteLock adminWriteLock(
+            ObjectProvider<StringRedisTemplate> redisProvider,
+            DeploymentMode deploymentMode,
+            @Value("${payroll.admin.write-lock.ttl-seconds:30}") int ttlSeconds,
+            @Value("${payroll.admin.write-lock.wait-millis:2000}") long waitMillis) {
+        return new AdminWriteLock(
+                redisProvider.getIfAvailable(), deploymentMode, ttlSeconds, waitMillis);
+    }
+
     /** 轮次事件：有 Redis 时跨节点续流，否则退化为进程内事件。 */
     @Bean
     public TurnEventBus turnEventBus(
@@ -426,8 +446,8 @@ public class PayrollCoreConfiguration {
 
     /** 运行时设置单键文档：核算模式、默认流程、核算智能体与写操作确认共用一份。 */
     @Bean
-    public NacosRuntimeSettings runtimeSettings() {
-        return new NacosRuntimeSettings();
+    public NacosRuntimeSettings runtimeSettings(AdminWriteLock adminWriteLock) {
+        return new NacosRuntimeSettings(NacosSkillSettings.fromEnvironment(), adminWriteLock);
     }
 
     /** M5.1：定义来源数据库时的持久化端口；Nacos 模式也注册，便于回滚演练。 */
@@ -444,12 +464,14 @@ public class PayrollCoreConfiguration {
     public NacosAgentRegistry agentRegistry(
             NacosRuntimeSettings runtimeSettings,
             AgentDefinitionRepository agentDefinitionRepository,
+            AdminWriteLock adminWriteLock,
             @Value("${payroll.definitions.source:nacos}") String definitionsSource) {
         return new NacosAgentRegistry(
                 NacosSkillSettings.fromEnvironment(),
                 runtimeSettings,
                 agentDefinitionRepository,
-                definitionsSource);
+                definitionsSource,
+                adminWriteLock);
     }
 
     /** M5.1 一次性导入：空表且显式开启时，把 Nacos 现有目录迁入数据库（幂等，多副本由租约互斥）。 */
@@ -467,8 +489,10 @@ public class PayrollCoreConfiguration {
 
     /** 流程定义与全局默认流程同样存储于 Nacos，管理台与对话运行时共享同一实例。 */
     @Bean
-    public NacosFlowRegistry flowRegistry(NacosRuntimeSettings runtimeSettings) {
-        return new NacosFlowRegistry(NacosSkillSettings.fromEnvironment(), runtimeSettings);
+    public NacosFlowRegistry flowRegistry(
+            NacosRuntimeSettings runtimeSettings, AdminWriteLock adminWriteLock) {
+        return new NacosFlowRegistry(
+                NacosSkillSettings.fromEnvironment(), runtimeSettings, adminWriteLock);
     }
 
     /**
@@ -499,12 +523,25 @@ public class PayrollCoreConfiguration {
         return new JdbcSkillStore(database, skillBlobStore);
     }
 
+    /** 提示词覆盖（G2）：管理台写入与 runtime 快照刷新共用同一端口；默认开关关闭时只建实例不读行。 */
+    @Bean
+    public PromptOverrideStore promptOverrideStore(PayrollDatabase database) {
+        return new JdbcPromptOverrideStore(database);
+    }
+
+    /** 效果评测记录（G5）：eval 用例写入、管理台只读；不参与在线保存路径。 */
+    @Bean
+    public AgentEvalRunStore agentEvalRunStore(PayrollDatabase database) {
+        return new JdbcAgentEvalRunStore(database);
+    }
+
     /** Nacos 侧技能注册表：现网默认源的管理面读写实现，也是 {@code @Primary SkillStore} 的取值之一。 */
     @Bean
     public NacosSkillRegistry nacosSkillRegistry(
             @Value("${payroll.skill.file-cache.max-entries:128}") int fileCacheMaxEntries,
-            @Value("${payroll.skill.file-cache.max-bytes:33554432}") long fileCacheMaxBytes) {
-        return new NacosSkillRegistry(fileCacheMaxEntries, fileCacheMaxBytes);
+            @Value("${payroll.skill.file-cache.max-bytes:33554432}") long fileCacheMaxBytes,
+            AdminWriteLock adminWriteLock) {
+        return new NacosSkillRegistry(fileCacheMaxEntries, fileCacheMaxBytes, adminWriteLock);
     }
 
     /**
@@ -1039,8 +1076,8 @@ public class PayrollCoreConfiguration {
 
     /** 模型连接整份存 Nacos；Nacos 未启用时只提供环境变量派生的只读连接。 */
     @Bean
-    public ModelConnectionRegistry modelConnectionRegistry() {
-        return ModelConnectionRegistry.shared();
+    public ModelConnectionRegistry modelConnectionRegistry(AdminWriteLock adminWriteLock) {
+        return new ModelConnectionRegistry(NacosSkillSettings.fromEnvironment(), adminWriteLock);
     }
 
     @Bean

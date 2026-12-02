@@ -33,9 +33,13 @@ public final class H2ChatTurnStore {
         this.database = database;
     }
 
+    /** 建轮次的结果：created=false 表示命中幂等键，turn 为已存在的轮次。 */
+    public record CreateResult(ChatTurn turn, boolean created) {
+    }
+
     public ChatTurn create(ChatTurn turn) {
         try (Connection connection = database.connection()) {
-            insert(connection, turn);
+            insert(connection, turn, null);
             return turn;
         } catch (SQLException e) {
             throw new IllegalStateException("创建对话轮次失败：" + e.getMessage(), e);
@@ -44,15 +48,19 @@ public final class H2ChatTurnStore {
 
     /**
      * 用户消息与轮次行同一事务写入：崩溃时要么都成功，要么都不留痕，避免「有消息无轮次」。
+     *
+     * <p>clientRequestId 非空时按（会话 + 请求键）去重：命中唯一索引说明其它请求已建过该轮次，
+     * 回滚本次写入并返回既有轮次，调用方据此续流而不是重复执行。
      */
-    public ChatTurn createWithUserMessage(
+    public CreateResult createWithUserMessage(
             String turnId,
             long sessionId,
             long userId,
             String message,
             String ownerNode,
             long fencingToken,
-            Duration maxDuration) {
+            Duration maxDuration,
+            String clientRequestId) {
         LocalDateTime now = LocalDateTime.now();
         Duration limit =
                 maxDuration == null || maxDuration.isNegative() || maxDuration.isZero()
@@ -89,7 +97,7 @@ public final class H2ChatTurnStore {
                                 now,
                                 now.plus(limit),
                                 null);
-                insert(connection, turn);
+                insert(connection, turn, clientRequestId);
                 try (PreparedStatement statement =
                         connection.prepareStatement(
                                 "UPDATE chat_sessions SET updated_at = ? WHERE session_id = ?")) {
@@ -98,8 +106,17 @@ public final class H2ChatTurnStore {
                     statement.executeUpdate();
                 }
                 connection.commit();
-                return turn;
-            } catch (SQLException | RuntimeException e) {
+                return new CreateResult(turn, true);
+            } catch (SQLException e) {
+                connection.rollback();
+                if (clientRequestId != null && isConstraintViolation(e)) {
+                    var existing = findByRequestId(connection, sessionId, clientRequestId);
+                    if (existing.isPresent()) {
+                        return new CreateResult(existing.get(), false);
+                    }
+                }
+                throw new IllegalStateException("开启对话轮次失败：" + e.getMessage(), e);
+            } catch (RuntimeException e) {
                 connection.rollback();
                 throw e;
             }
@@ -108,14 +125,15 @@ public final class H2ChatTurnStore {
         }
     }
 
-    private static void insert(Connection connection, ChatTurn turn) throws SQLException {
+    private static void insert(Connection connection, ChatTurn turn, String clientRequestId)
+            throws SQLException {
         String sql =
                 """
                 INSERT INTO chat_turns (turn_id, session_id, user_id, user_message_id,
                     assistant_message_id, status, owner_node, fencing_token, last_seq,
                     error_message, started_at, updated_at, heartbeat_at, deadline_at,
-                    finished_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    finished_at, client_request_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, turn.turnId());
@@ -133,7 +151,32 @@ public final class H2ChatTurnStore {
             statement.setObject(13, turn.heartbeatAt());
             statement.setObject(14, turn.deadlineAt());
             statement.setObject(15, turn.finishedAt());
+            statement.setString(16, clientRequestId);
             statement.executeUpdate();
+        }
+    }
+
+    /** 按（会话 + 客户端请求键）查既有轮次，供幂等重试回放。 */
+    public Optional<ChatTurn> findByRequestId(long sessionId, String clientRequestId) {
+        if (clientRequestId == null || clientRequestId.isBlank()) {
+            return Optional.empty();
+        }
+        try (Connection connection = database.connection()) {
+            return findByRequestId(connection, sessionId, clientRequestId);
+        } catch (SQLException e) {
+            throw new IllegalStateException("查询幂等轮次失败：" + e.getMessage(), e);
+        }
+    }
+
+    private static Optional<ChatTurn> findByRequestId(
+            Connection connection, long sessionId, String clientRequestId) throws SQLException {
+        String sql = SELECT + " WHERE session_id = ? AND client_request_id = ?";
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, sessionId);
+            statement.setString(2, clientRequestId);
+            try (ResultSet rs = statement.executeQuery()) {
+                return rs.next() ? Optional.of(map(rs)) : Optional.empty();
+            }
         }
     }
 

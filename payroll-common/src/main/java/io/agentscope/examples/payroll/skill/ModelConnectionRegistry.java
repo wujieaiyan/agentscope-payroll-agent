@@ -11,6 +11,7 @@ import io.agentscope.examples.payroll.model.ModelConfigException;
 import io.agentscope.examples.payroll.model.ModelConnection;
 import io.agentscope.examples.payroll.model.ModelConnections;
 import io.agentscope.examples.payroll.model.ModelDefaults;
+import io.agentscope.examples.payroll.service.AdminWriteLock;
 import io.agentscope.examples.payroll.devteam.DevModelSettings;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -24,8 +25,9 @@ import org.slf4j.LoggerFactory;
  * 模型连接注册表：连接元数据整份存 Nacos（{@code payroll-models.json}），读路径带 TTL 缓存；
  * 环境变量派生连接只读，始终追加在列表末尾。
  *
- * <p>Nacos publish 不是 compare-and-swap：revision 校验只能降低并发覆盖概率，
- * 语义为「最后写入者胜」。
+ * <p>Nacos publish 本身不是 compare-and-swap。管理面写路径由 {@code AdminWriteLock} 按 dataId
+ * 跨副本互斥，revision 校验用于识别前端拿着旧版本提交；仅 single 模式且 Redis 不可用时才回退为
+ * 「最后写入者胜」。
  */
 public final class ModelConnectionRegistry {
 
@@ -44,6 +46,7 @@ public final class ModelConnectionRegistry {
                     .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                     .build();
     private final long ttlMillis;
+    private final AdminWriteLock writeLock;
 
     private volatile ModelCatalog cache;
     private volatile long fetchedAt;
@@ -53,9 +56,14 @@ public final class ModelConnectionRegistry {
     }
 
     public ModelConnectionRegistry(NacosSkillSettings settings) {
+        this(settings, AdminWriteLock.disabled());
+    }
+
+    public ModelConnectionRegistry(NacosSkillSettings settings, AdminWriteLock writeLock) {
         this.settings = settings;
         this.client = new NacosConfigClient(settings);
         this.ttlMillis = longEnv("PAYROLL_MODELS_TTL_SECONDS", 30L) * 1000L;
+        this.writeLock = writeLock == null ? AdminWriteLock.disabled() : writeLock;
     }
 
     public boolean writable() {
@@ -168,6 +176,12 @@ public final class ModelConnectionRegistry {
     public synchronized ModelCatalog saveConnection(
             ModelConnection input, long expectedRevision, String operator) {
         requireWritable();
+        return writeLock.call(
+                DATA_ID, () -> saveConnectionLocked(input, expectedRevision, operator));
+    }
+
+    private ModelCatalog saveConnectionLocked(
+            ModelConnection input, long expectedRevision, String operator) {
         if (input == null) {
             throw new ModelConfigException(
                     ModelConfigException.INVALID_CONNECTION, "缺少连接配置");
@@ -236,6 +250,11 @@ public final class ModelConnectionRegistry {
     public synchronized ModelCatalog deleteConnection(
             String id, long expectedRevision, String operator) {
         requireWritable();
+        return writeLock.call(DATA_ID, () -> deleteConnectionLocked(id, expectedRevision, operator));
+    }
+
+    private ModelCatalog deleteConnectionLocked(
+            String id, long expectedRevision, String operator) {
         ModelCatalog current = reloadStrict();
         requireRevision(current, expectedRevision);
         ModelDefaults defaults = current.defaults();
@@ -263,6 +282,11 @@ public final class ModelConnectionRegistry {
     public synchronized ModelCatalog saveDefaults(
             ModelDefaults defaults, long expectedRevision, String operator) {
         requireWritable();
+        return writeLock.call(DATA_ID, () -> saveDefaultsLocked(defaults, expectedRevision, operator));
+    }
+
+    private ModelCatalog saveDefaultsLocked(
+            ModelDefaults defaults, long expectedRevision, String operator) {
         ModelCatalog current = reloadStrict();
         requireRevision(current, expectedRevision);
         ModelDefaults normalized =

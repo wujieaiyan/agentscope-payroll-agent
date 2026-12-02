@@ -40,7 +40,7 @@ describe('按权限生成菜单', () => {
   const paths = (groups) => groups.flatMap((group) => group.items.map((item) => item.path));
 
   it('HR 看到薪酬与知识库，看不到治理项', () => {
-    const groups = menuFromRoutes(routes, has(['employee:read', 'kb:read', 'profile:read', 'chat:use']), false);
+    const groups = menuFromRoutes(routes, has(['employee:read', 'kb:read', 'profile:read', 'chat:use']), {});
     const all = paths(groups);
     expect(all).toContain('/payroll/employees');
     expect(all).toContain('/platform/kb');
@@ -50,13 +50,19 @@ describe('按权限生成菜单', () => {
   });
 
   it('纯员工看不到治理项与薪酬项', () => {
-    const all = paths(menuFromRoutes(routes, has(['chat:use']), false));
+    const all = paths(menuFromRoutes(routes, has(['chat:use']), {}));
     expect(all).toEqual(['/platform/team']);
   });
 
   it('工作偏好受开关控制', () => {
-    expect(paths(menuFromRoutes(routes, has(['profile:read']), false))).not.toContain('/platform/profile');
-    expect(paths(menuFromRoutes(routes, has(['profile:read']), true))).toContain('/platform/profile');
+    expect(paths(menuFromRoutes(routes, has(['profile:read']), { profile: false }))).not.toContain('/platform/profile');
+    expect(paths(menuFromRoutes(routes, has(['profile:read']), { profile: true }))).toContain('/platform/profile');
+  });
+
+  it('提示词入口受覆盖开关控制', () => {
+    const permissions = has(['prompt:manage']);
+    expect(paths(menuFromRoutes(routes, permissions, { prompt: false }))).not.toContain('/platform/prompts');
+    expect(paths(menuFromRoutes(routes, permissions, { prompt: true }))).toContain('/platform/prompts');
   });
 });
 

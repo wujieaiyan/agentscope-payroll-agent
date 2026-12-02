@@ -184,7 +184,7 @@ D2 已确认（2026-11-20）：页面录入的密钥加密后写入数据库 `mo
 
 写入约束：
 
-- 每次保存读取当前 `revision`，请求携带同一 `revision`；写入成功后 `revision + 1`；不一致返回 409 并提示刷新。**注意：Nacos publish 不是 compare-and-swap，读-比-写之间存在竞态窗口，Revision 只能降低并发覆盖概率，语义为「最后写入者胜」。** 所有变更写入 `AuditService` 保留前后摘要，冲突后以审计为准；不承诺强一致。
+- 每次保存读取当前 `revision`，请求携带同一 `revision`；写入成功后 `revision + 1`；不一致返回 409 并提示刷新。**注意：Nacos publish 不是 compare-and-swap。现实现（2026-12 起）在管理面写路径加 Redis 分布式锁，对同一 dataId 的多副本保存串行化，不再静默丢更新；revision 仍保留用于识别前端旧版本提交。仅 single 模式且 Redis 不可用时才回退为「最后写入者胜」。** 所有变更写入 `AuditService` 保留前后摘要，冲突后以审计为准；不承诺强一致。
 - 读取侧按 TTL（默认 30s）刷新，与智能体注册表一致；保存方主动失效本实例缓存。
 - 变更历史不建表，写入既有 `AuditService`（`model.connection.*`、`model.defaults.update`），记录变更前后摘要，不含密钥。
 - Nacos 未启用时，模型配置页只读展示由环境变量生成的内置连接，不提供保存（与智能体页在 Nacos 缺失时的行为一致）。
@@ -554,7 +554,7 @@ CREATE TABLE IF NOT EXISTS model_credential (
 | 密钥经页面输入泄漏 | 安全事故 | 传输走 HTTPS；落库前 AES-256-GCM 加密；接口/日志/审计永不回显；页面只显示「已设置」 |
 | `PAYROLL_SECRET_KEY` 丢失或未备份 | 已存密钥不可恢复，相关连接不可用 | 部署文档要求与数据库备份分开保存；连接不可用时 fail-closed 并提示重新录入 |
 | 主密钥轮换导致旧密文无法解密 | 调用中断 | `key_version` + 双密钥解密窗口，后台重加密（P1） |
-| Nacos 配置被并发覆盖 | 配置丢失 | 保存带 `revision` 校验（只能降概率）；语义为最后写入者胜，变更全量落审计可追溯，冲突后以审计为准 |
+| Nacos 配置被并发覆盖 | 配置丢失 | 管理面写路径按 dataId 加 Redis 分布式锁，多副本串行化；revision 校验识别旧版本提交；变更全量落审计可追溯，冲突后以审计为准 |
 | 有界缓存导致频繁回源 | 延迟抖动 | LRU + 目录预取最近使用正文；指标监控命中率 |
 
 ---
@@ -565,7 +565,7 @@ CREATE TABLE IF NOT EXISTS model_credential (
 
 **模型配置**
 
-- M0-1 `ModelConnection` 记录、Nacos `payroll-models.json` 读写与 TTL 缓存、revision 校验（最后写入者胜）、环境变量兼容映射与只读影子连接。
+- M0-1 `ModelConnection` 记录、Nacos `payroll-models.json` 读写与 TTL 缓存、revision 校验（管理面 Redis 写锁串行化 + revision 冲突检测）、环境变量兼容映射与只读影子连接。
 - M0-2 `PayrollAgentFactory.buildModel` 改为按连接构建；控制面按「智能体 > 页面 > env」解析，编码面 `PAYROLL_DEV_*` 优先并锁定页面；缓存键含连接版本；`selectDevModel` 接入编码面默认连接与能力校验；轻量面默认复用控制面连接。
 - M0-3a **兼容前置**：`NacosAgentRegistry` mapper 关闭 `FAIL_ON_UNKNOWN_PROPERTIES`（或 `AgentDefinition` 加 `@JsonIgnoreProperties`），`load()` 单条失败跳过而非整份回退；先于 M0-3b 发布。
 - M0-3b `AgentDefinition` 增加 `model` 字段与校验；`NacosAgentRegistry` 序列化兼容。

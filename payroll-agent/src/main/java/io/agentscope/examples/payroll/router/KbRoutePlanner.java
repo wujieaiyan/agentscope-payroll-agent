@@ -30,6 +30,16 @@ public final class KbRoutePlanner {
         };
     }
 
+    /** 影子模式：语义只旁路记录，合并结果必须与未启用语义时完全一致。 */
+    public static Plan plan(
+            boolean payroll,
+            KbRoutingPolicy.Result l0,
+            SemanticRouteClassifier.Decision semantic,
+            boolean shadow,
+            RouteDecision route) {
+        return plan(payroll, l0, shadow ? null : semantic, route);
+    }
+
     public static Plan plan(
             boolean payroll,
             KbRoutingPolicy.Result l0,

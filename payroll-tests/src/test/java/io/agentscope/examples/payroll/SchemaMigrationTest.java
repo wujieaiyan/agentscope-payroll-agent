@@ -24,7 +24,7 @@ class SchemaMigrationTest {
     void h2AppliesSharedMigrations() throws Exception {
         PayrollDatabase database = PayrollDatabase.inMemory("schema-" + System.nanoTime());
         try (Connection connection = database.connection()) {
-            assertEquals(53, tableCount(connection));
+            assertEquals(57, tableCount(connection));
             assertColumn(connection, "chat_messages", "routing_json");
             assertColumn(connection, "chat_messages", "citations_json");
             assertColumn(connection, "chat_messages", "turn_id");
@@ -46,6 +46,12 @@ class SchemaMigrationTest {
             assertColumn(connection, "skill_data_state", "observed_at");
             assertTable(connection, "skill_creation_origin");
             assertColumn(connection, "skill_creation_origin", "created_from");
+            assertTable(connection, "prompt_definition");
+            assertTable(connection, "prompt_version");
+            assertTable(connection, "skill_publish_request");
+            assertColumn(connection, "skill_publish_request", "pending_flag");
+            assertTable(connection, "agent_eval_run");
+            assertColumn(connection, "agent_eval_run", "report_json");
             assertEquals(1, scalar(connection, "SELECT COUNT(*) FROM INFORMATION_SCHEMA.INDEXES"
                     + " WHERE INDEX_NAME = 'UK_CHAT_MESSAGES_TURN'"));
             assertEquals("MySQL", setting(connection, "MODE"));
@@ -67,7 +73,7 @@ class SchemaMigrationTest {
         try (Connection connection = second.connection()) {
             assertTrue(seeded > 0, "演示员工应在首次初始化时写入");
             assertEquals(seeded, scalar(connection, "SELECT COUNT(*) FROM employees"));
-            assertEquals(25, scalar(connection, "SELECT COUNT(*) FROM " + HISTORY
+            assertEquals(29, scalar(connection, "SELECT COUNT(*) FROM " + HISTORY
                     + " WHERE \"version\" IS NOT NULL"));
         }
     }
@@ -108,12 +114,15 @@ class SchemaMigrationTest {
             assertTable(connection, "skill_resource");
             assertTable(connection, "skill_blob");
             assertTable(connection, "agent_version");
-            assertEquals(53, tableCount(connection));
+            assertEquals(57, tableCount(connection));
             assertHistoryVersion(connection, "21");
             assertHistoryVersion(connection, "22");
             assertHistoryVersion(connection, "23");
             assertHistoryVersion(connection, "24");
             assertHistoryVersion(connection, "25");
+            assertHistoryVersion(connection, "26");
+            assertHistoryVersion(connection, "27");
+            assertHistoryVersion(connection, "28");
         }
     }
 
@@ -166,11 +175,14 @@ class SchemaMigrationTest {
             assertTable(connection, "skill_resource");
             assertTable(connection, "skill_blob");
             assertTable(connection, "agent_version");
-            assertEquals(53, tableCount(connection));
+            assertEquals(57, tableCount(connection));
             assertHistoryVersion(connection, "22");
             assertHistoryVersion(connection, "23");
             assertHistoryVersion(connection, "24");
             assertHistoryVersion(connection, "25");
+            assertHistoryVersion(connection, "26");
+            assertHistoryVersion(connection, "27");
+            assertHistoryVersion(connection, "28");
         }
     }
 

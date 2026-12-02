@@ -20,6 +20,7 @@ const ICONS = {
   usage: 'M4 20h16M6 20V10M11 20V5M16 20v-6M21 20V8',
   kb: 'M12 3l9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5',
   profile: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v10M8 11h8',
+  prompts: 'M8 3h8l4 4v14H4V3h4zM8 12h8M8 16h5M8 3v4H4',
 };
 
 function workspacePage(path, name, file, title, workspace, menu, extra = {}) {
@@ -121,6 +122,7 @@ const routes = [
       workspacePage('platform/audit', 'audit', 'AuditView', '审计日志', 'governance', { label: '审计日志', icon: 'audit', order: 30 }, { permission: 'audit:read' }),
       workspacePage('platform/usage', 'usage', 'UsageView', '用量看板', 'governance', { label: '用量看板', icon: 'usage', order: 40 }, { permission: 'usage:read' }),
       { path: 'platform/profile', name: 'profile', component: () => import('../views/ProfileView.vue'), meta: { title: '我的工作偏好', workspace: 'governance', menu: { label: '我的工作偏好', icon: ICONS.profile, order: 50, workspace: 'governance', permission: 'profile:read', feature: 'profile' } } },
+      workspacePage('platform/prompts', 'prompts', 'PromptsView', '提示词', 'governance', { label: '提示词', icon: 'prompts', order: 60 }, { permission: 'prompt:manage', feature: 'prompt' }),
       { path: 'agents', redirect: '/platform/agents' },
       { path: 'flows', redirect: '/platform/flows' },
       { path: 'skills', redirect: '/platform/skills' },

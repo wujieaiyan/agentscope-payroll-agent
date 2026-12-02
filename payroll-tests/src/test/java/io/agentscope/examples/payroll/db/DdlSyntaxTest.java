@@ -195,6 +195,7 @@ class DdlSyntaxTest {
                         "skill_creation_origin",
                         "skill_data_state",
                         "skill_definition",
+                        "skill_publish_request",
                         "skill_resource",
                         "skill_version"),
                 found.stream().sorted().toList());

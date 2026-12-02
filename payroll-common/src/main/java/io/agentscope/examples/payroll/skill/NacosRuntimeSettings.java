@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.agentscope.examples.payroll.domain.PayrollConflictException;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import io.agentscope.examples.payroll.domain.PayrollUnavailableException;
+import io.agentscope.examples.payroll.service.AdminWriteLock;
 import java.util.Optional;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
@@ -49,6 +50,7 @@ public final class NacosRuntimeSettings {
 
     private final NacosSkillSettings settings;
     private final NacosConfigClient client;
+    private final AdminWriteLock writeLock;
     private final ObjectMapper json = JsonMapper.builder().build();
     private final long ttlMillis;
 
@@ -60,8 +62,14 @@ public final class NacosRuntimeSettings {
     }
 
     public NacosRuntimeSettings(NacosSkillSettings settings) {
+        this(settings, AdminWriteLock.disabled());
+    }
+
+    /** 管理面写锁：锁住 payroll-runtime-settings.json 的读改写，避免多副本静默丢更新。 */
+    public NacosRuntimeSettings(NacosSkillSettings settings, AdminWriteLock writeLock) {
         this.settings = settings;
         this.client = new NacosConfigClient(settings);
+        this.writeLock = writeLock == null ? AdminWriteLock.disabled() : writeLock;
         this.ttlMillis = settings.ttl().toMillis();
     }
 
@@ -115,69 +123,79 @@ public final class NacosRuntimeSettings {
 
     /** 激活核算智能体：同一份文档内清空默认流程。 */
     public synchronized void activateAgent(String agentId, String expectedRevision) {
-        requireWritable();
-        Base base = loadForWrite();
-        requireRevision(base.snapshot().revision(), expectedRevision);
-        publish(base.root(), root -> {
-            root.put("mode", MODE_AGENT);
-            root.put("agentId", agentId == null ? "" : agentId.trim());
-            root.put("flowId", "");
+        writeLock.run(DATA_ID, () -> {
+            requireWritable();
+            Base base = loadForWrite();
+            requireRevision(base.snapshot().revision(), expectedRevision);
+            publish(base.root(), root -> {
+                root.put("mode", MODE_AGENT);
+                root.put("agentId", agentId == null ? "" : agentId.trim());
+                root.put("flowId", "");
+            });
+            log.info("[设置] 核算智能体已设置为 {}（{}）", agentId, DATA_ID);
         });
-        log.info("[设置] 核算智能体已设置为 {}（{}）", agentId, DATA_ID);
     }
 
     /** 取消核算智能体；FLOW 模式下不动默认流程。 */
     public synchronized void clearAgent(String expectedRevision) {
-        requireWritable();
-        Base base = loadForWrite();
-        if (!MODE_AGENT.equals(base.snapshot().mode())) {
-            return;
-        }
-        requireRevision(base.snapshot().revision(), expectedRevision);
-        publish(base.root(), root -> {
-            root.put("mode", MODE_PIPELINE);
-            root.put("agentId", "");
-            root.put("flowId", "");
+        writeLock.run(DATA_ID, () -> {
+            requireWritable();
+            Base base = loadForWrite();
+            if (!MODE_AGENT.equals(base.snapshot().mode())) {
+                return;
+            }
+            requireRevision(base.snapshot().revision(), expectedRevision);
+            publish(base.root(), root -> {
+                root.put("mode", MODE_PIPELINE);
+                root.put("agentId", "");
+                root.put("flowId", "");
+            });
+            log.info("[设置] 已取消核算智能体（{}）", DATA_ID);
         });
-        log.info("[设置] 已取消核算智能体（{}）", DATA_ID);
     }
 
     /** 激活默认流程：同一份文档内清空核算智能体。 */
     public synchronized void activateFlow(String flowId, String expectedRevision) {
-        requireWritable();
-        Base base = loadForWrite();
-        requireRevision(base.snapshot().revision(), expectedRevision);
-        publish(base.root(), root -> {
-            root.put("mode", MODE_FLOW);
-            root.put("flowId", flowId == null ? "" : flowId.trim());
-            root.put("agentId", "");
+        writeLock.run(DATA_ID, () -> {
+            requireWritable();
+            Base base = loadForWrite();
+            requireRevision(base.snapshot().revision(), expectedRevision);
+            publish(base.root(), root -> {
+                root.put("mode", MODE_FLOW);
+                root.put("flowId", flowId == null ? "" : flowId.trim());
+                root.put("agentId", "");
+            });
+            log.info("[设置] 默认流程已设置为 {}（{}）", flowId, DATA_ID);
         });
-        log.info("[设置] 默认流程已设置为 {}（{}）", flowId, DATA_ID);
     }
 
     /** 取消默认流程；AGENT 模式下不动核算智能体。 */
     public synchronized void clearFlow(String expectedRevision) {
-        requireWritable();
-        Base base = loadForWrite();
-        if (!MODE_FLOW.equals(base.snapshot().mode())) {
-            return;
-        }
-        requireRevision(base.snapshot().revision(), expectedRevision);
-        publish(base.root(), root -> {
-            root.put("mode", MODE_PIPELINE);
-            root.put("agentId", "");
-            root.put("flowId", "");
+        writeLock.run(DATA_ID, () -> {
+            requireWritable();
+            Base base = loadForWrite();
+            if (!MODE_FLOW.equals(base.snapshot().mode())) {
+                return;
+            }
+            requireRevision(base.snapshot().revision(), expectedRevision);
+            publish(base.root(), root -> {
+                root.put("mode", MODE_PIPELINE);
+                root.put("agentId", "");
+                root.put("flowId", "");
+            });
+            log.info("[设置] 已取消默认流程（{}）", DATA_ID);
         });
-        log.info("[设置] 已取消默认流程（{}）", DATA_ID);
     }
 
     /** 写操作确认开关：只改 actionConfirm，保留当前模式。 */
     public synchronized void setActionConfirm(boolean enabled, String expectedRevision) {
-        requireWritable();
-        Base base = loadForWrite();
-        requireRevision(base.snapshot().revision(), expectedRevision);
-        publish(base.root(), root -> root.put("actionConfirm", enabled));
-        log.info("[设置] 写操作确认已{}（{}）", enabled ? "开启" : "关闭", DATA_ID);
+        writeLock.run(DATA_ID, () -> {
+            requireWritable();
+            Base base = loadForWrite();
+            requireRevision(base.snapshot().revision(), expectedRevision);
+            publish(base.root(), root -> root.put("actionConfirm", enabled));
+            log.info("[设置] 写操作确认已{}（{}）", enabled ? "开启" : "关闭", DATA_ID);
+        });
     }
 
     private Snapshot load(Snapshot previous) {

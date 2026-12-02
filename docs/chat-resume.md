@@ -16,13 +16,16 @@
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
-| POST | `/api/chat/sessions/{id}/stream` | 首轮流式回答，返回 `turn` 事件（含 `turn_id`） |
+| POST | `/api/chat/sessions/{id}/stream` | 首轮流式回答，返回 `turn` 事件（含 `turn_id`）；接受可选 `Idempotency-Key` |
+| POST | `/api/chat/sessions/{id}/messages` | 非流式发送，返回完整回答；接受可选 `Idempotency-Key` |
 | GET | `/api/chat/sessions/{id}/turns/active` | 会话当前 RUNNING 轮次；刷新后先查这里 |
 | GET | `/api/chat/sessions/{id}/turns/{turnId}` | 轮次状态（RUNNING/SUCCEEDED/FAILED/CANCELED/EXPIRED） |
 | GET | `/api/chat/sessions/{id}/turns/{turnId}/events?after_seq=N` | 重放并尾随事件，直到 `done` 或终态 |
 | POST | `/api/chat/sessions/{id}/turns/{turnId}/cancel` | 取消本轮 |
 
 续流接口同时接受 `Last-Event-ID` 请求头，与 `after_seq` 取较大值；自研 fetch 客户端显式传 `after_seq`，`Last-Event-ID` 供原生 EventSource / 代理重连使用。
+
+发送接口（`/stream`、`/messages`）接受可选 `Idempotency-Key`（≤128 字符）。同一会话内相同键复用原轮次：不重复建轮次、不重复落库用户消息、不重复提交 Runtime，重试直接走尾随/等待终态。唯一约束由 `chat_turns(session_id, client_request_id)` 保证（V29），未带键的历史轮次为 `NULL`，唯一索引对 `NULL` 不判重。
 
 ## 3. 前端行为
 

@@ -238,4 +238,57 @@ public interface SkillStore {
     default boolean delete(String id, String expectedRevision) {
         return delete(id);
     }
+
+    // ---- 发布复核（G4）：提交—复核—生效。以下全部是 default 方法 ----
+    //
+    // Nacos 源没有版本行，也就没有「暂存某一版再审批」的语义；端口把这组声明成 default 并抛
+    // UnsupportedOperationException，只由 JdbcSkillStore 覆写，与既有 rollback 的写法一致
+    // （若声明成抽象方法，NacosSkillRegistry 会被迫实现一组无意义的方法）。
+
+    /**
+     * 暂存一次发布：追加一条新版本行（正文 + 清单），但<b>不前移</b> {@code current_version_id}、
+     * <b>不递增</b>定义行 {@code revision}，同时写入/刷新这条技能的待审请求。运行期读路径只认
+     * {@code current_version_id}，因此暂存内容在审批通过前对线上不可见。
+     *
+     * <p>正文与当前版本一致时拒绝：没有可发布的内容，不该占用一条待审名额。
+     */
+    default SkillPublishRequest stagePublish(
+            String id,
+            String description,
+            String content,
+            boolean executionEnabled,
+            String expectedRevision,
+            String changeNote,
+            String operator) {
+        throw new UnsupportedOperationException(
+                "当前技能来源没有版本行，不支持发布复核（只有 db 源写 skill_version）");
+    }
+
+    /** 待审列表（按提交时间倒序）。默认空列表：来源不支持复核时前端隐藏审批页签。 */
+    default List<SkillPublishRequest> publishRequests() {
+        return List.of();
+    }
+
+    /**
+     * 审批通过：同一事务内置 {@code APPROVED} → 前移 {@code current_version_id} →
+     * {@code revision = revision + 1} → 释放 {@code pending_flag}。bump revision 是硬要求，否则目录指纹
+     * 不变、运行期轮询感知不到变化，会出现「审批通过但线上不变」。
+     *
+     * <p>提交人与审批人相同抛 {@link io.agentscope.examples.payroll.domain.PayrollForbiddenException}
+     * （403）。
+     */
+    default SkillPublishRequest approvePublish(
+            long requestId, String expectedRevision, String reviewer) {
+        throw new UnsupportedOperationException("当前技能来源不支持发布复核");
+    }
+
+    /** 驳回：{@code state=REJECTED}、释放 {@code pending_flag}，指针与 revision 都不动。 */
+    default SkillPublishRequest rejectPublish(long requestId, String reviewer, String note) {
+        throw new UnsupportedOperationException("当前技能来源不支持发布复核");
+    }
+
+    /** 撤回：仅提交人本人可撤回，{@code state=WITHDRAWN} 并释放 {@code pending_flag}。 */
+    default SkillPublishRequest withdrawPublish(long requestId, String operator) {
+        throw new UnsupportedOperationException("当前技能来源不支持发布复核");
+    }
 }

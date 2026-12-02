@@ -23,16 +23,19 @@ public class AuthController {
     private final AuditService auditService;
     private final LoginRateLimiter loginRateLimiter;
     private final boolean profileEnabled;
+    private final boolean promptEnabled;
 
     public AuthController(
             AuthService authService,
             AuditService auditService,
             LoginRateLimiter loginRateLimiter,
-            @Value("${payroll.memory.profile.enabled:false}") boolean profileEnabled) {
+            @Value("${payroll.memory.profile.enabled:false}") boolean profileEnabled,
+            @Value("${payroll.prompt.override.enabled:false}") boolean promptEnabled) {
         this.authService = authService;
         this.auditService = auditService;
         this.loginRateLimiter = loginRateLimiter;
         this.profileEnabled = profileEnabled;
+        this.promptEnabled = promptEnabled;
     }
 
     @PostMapping("/login")
@@ -43,7 +46,8 @@ public class AuthController {
             AuditContext.setActor(system);
             auditService.record(
                     "auth.login", "user", "system", null, Map.of("auth_enabled", false));
-            return ApiResponse.ok(new AuthState(system, false, profileEnabled, false));
+            return ApiResponse.ok(
+                    new AuthState(system, false, profileEnabled, promptEnabled, false));
         }
         if (request == null || request.username() == null || request.password() == null) {
             AuditContext.setActorName("anonymous");
@@ -80,7 +84,11 @@ public class AuthController {
                 Map.of("username", user.username(), "role_code", user.roleCode()));
         return ApiResponse.ok(
                 new AuthState(
-                        user, true, profileEnabled, authService.mustChangePassword(user.id())));
+                        user,
+                        true,
+                        profileEnabled,
+                        promptEnabled,
+                        authService.mustChangePassword(user.id())));
     }
 
     @PostMapping("/logout")
@@ -104,6 +112,7 @@ public class AuthController {
                         user,
                         authService.enabled(),
                         profileEnabled,
+                        promptEnabled,
                         authService.passwordChangeRequired(request)));
     }
 
@@ -136,6 +145,7 @@ public class AuthController {
             AuthUser user,
             boolean authEnabled,
             boolean profileEnabled,
+            boolean promptEnabled,
             boolean mustChangePassword) {
     }
 }

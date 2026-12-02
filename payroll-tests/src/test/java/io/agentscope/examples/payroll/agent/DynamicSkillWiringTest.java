@@ -220,9 +220,10 @@ class DynamicSkillWiringTest {
                         "nacos");
         Toolkit toolkit = new Toolkit();
 
-        String prompt =
+        PayrollAgentFactory.SkillWiring wiring =
                 PayrollAgentFactory.wireSkills(
                         List.of(skill), toolkit, 128_000, 1_000, "编码");
+        String prompt = wiring.prompt();
 
         assertTrue(prompt.contains("已加载角色技能"), prompt);
         assertTrue(prompt.contains("### ai-coding_nacos"), prompt);
@@ -232,6 +233,7 @@ class DynamicSkillWiringTest {
         assertTrue(hasTool(toolkit, SkillReadTools.SKILL_READ), "应注册 skill_read");
         // 第二级加载由 scoped 仓库内建，装配器不再注册加载工具。
         assertFalse(hasTool(toolkit, "load_skill_through_path"));
+        assertTrue(wiring.injected(skill.getSkillId()));
     }
 
     @Test
@@ -242,12 +244,15 @@ class DynamicSkillWiringTest {
                         "ai-coding", "编码规范", "## 绝对规则\n只输出代码，不解释。", Map.of(), "nacos");
         Toolkit toolkit = new Toolkit();
 
-        String prompt = PayrollAgentFactory.wireSkills(
-                List.of(skill), toolkit, 1_000, 100, "");
+        PayrollAgentFactory.SkillWiring wiring =
+                PayrollAgentFactory.wireSkills(
+                        List.of(skill), toolkit, 1_000, 100, "");
+        String prompt = wiring.prompt();
 
         assertTrue(prompt.contains("其他可用技能（正文未注入）"), prompt);
         assertFalse(prompt.contains("只输出代码，不解释。"), prompt);
         assertFalse(hasTool(toolkit, SkillReadTools.SKILL_READ), "无参考文件时不应注册 skill_read");
+        assertFalse(wiring.injected(skill.getSkillId()));
     }
 
     @Test
@@ -259,10 +264,62 @@ class DynamicSkillWiringTest {
 
         String prompt =
                 PayrollAgentFactory.wireSkills(
-                        List.of(skill), toolkit, 128_000, 1_000, null);
+                                List.of(skill), toolkit, 128_000, 1_000, null)
+                        .prompt();
 
         assertFalse(hasTool(toolkit, SkillReadTools.SKILL_READ));
         assertFalse(prompt.contains("技能参考文件"), prompt);
+    }
+
+    @Test
+    @DisplayName("正文已注入的技能在构建期启用业务工具组")
+    void injectedSkillActivatesToolsAtBuildTime() {
+        PayrollTools tools =
+                new PayrollTools(
+                        new PayrollEngine(
+                                JsonPayrollRepository.demo(), PayrollPolicy.demoPolicy()));
+        AgentSkill skill =
+                AgentSkill.builder()
+                        .name(RoleSkills.CALCULATOR)
+                        .description("计算角色")
+                        .skillContent("## 角色\n测试")
+                        .source("nacos")
+                        .build();
+        Toolkit toolkit =
+                PayrollAgentFactory.toolkit(
+                        tools, Set.of("calculate_payroll"), "计算", skill);
+
+        PayrollAgentFactory.SkillWiring wiring =
+                PayrollAgentFactory.wireSkills(
+                        List.of(skill), toolkit, 128_000, 1_000, "计算");
+
+        assertTrue(wiring.injected(skill.getSkillId()));
+        assertTrue(hasTool(toolkit, "calculate_payroll"), "正文已注入后业务工具应直接可用");
+    }
+
+    @Test
+    @DisplayName("正文退化为目录时业务工具组保持未启用")
+    void catalogOnlySkillKeepsToolsGated() {
+        PayrollTools tools =
+                new PayrollTools(
+                        new PayrollEngine(
+                                JsonPayrollRepository.demo(), PayrollPolicy.demoPolicy()));
+        AgentSkill skill =
+                AgentSkill.builder()
+                        .name(RoleSkills.CALCULATOR)
+                        .description("计算角色")
+                        .skillContent("## 角色\n测试")
+                        .source("nacos")
+                        .build();
+        Toolkit toolkit =
+                PayrollAgentFactory.toolkit(
+                        tools, Set.of("calculate_payroll"), "计算", skill);
+
+        PayrollAgentFactory.SkillWiring wiring =
+                PayrollAgentFactory.wireSkills(List.of(skill), toolkit, 1_000, 100, "计算");
+
+        assertFalse(wiring.injected(skill.getSkillId()));
+        assertFalse(hasTool(toolkit, "calculate_payroll"));
     }
 
     private static boolean hasTool(Toolkit toolkit, String name) {

@@ -32,6 +32,7 @@ public final class Permissions {
     public static final String USAGE_READ = "usage:read";
     public static final String AGENT_MANAGE = "agent:manage";
     public static final String SKILL_MANAGE = "skill:manage";
+    public static final String SKILL_APPROVE = "skill:approve";
     public static final String FLOW_MANAGE = "flow:manage";
     public static final String KB_READ = "kb:read";
     public static final String KB_CREATE = "kb:create";
@@ -39,6 +40,7 @@ public final class Permissions {
     public static final String PROFILE_READ = "profile:read";
     public static final String PROFILE_WRITE = "profile:write";
     public static final String PROFILE_MANAGE = "profile:manage";
+    public static final String PROMPT_MANAGE = "prompt:manage";
 
     public static final String ROLE_ADMIN = "ADMIN";
     public static final String ROLE_HR = "HR";
@@ -114,6 +116,7 @@ public final class Permissions {
         labels.put(USAGE_READ, "查看用量看板");
         labels.put(AGENT_MANAGE, "管理智能体");
         labels.put(SKILL_MANAGE, "管理技能");
+        labels.put(SKILL_APPROVE, "审批技能发布");
         labels.put(FLOW_MANAGE, "管理流程编排");
         labels.put(KB_READ, "查看知识库");
         labels.put(KB_CREATE, "新建知识库");
@@ -121,6 +124,7 @@ public final class Permissions {
         labels.put(PROFILE_READ, "查看我的工作偏好");
         labels.put(PROFILE_WRITE, "维护我的工作偏好");
         labels.put(PROFILE_MANAGE, "合规删除工作偏好");
+        labels.put(PROMPT_MANAGE, "管理提示词覆盖");
         return labels;
     }
 

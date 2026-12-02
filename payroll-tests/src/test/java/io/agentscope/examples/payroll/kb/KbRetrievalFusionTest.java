@@ -244,6 +244,48 @@ class KbRetrievalFusionTest {
         assertTrue(result.hits().get(0).keywordScore() > result.hits().get(1).keywordScore());
     }
 
+    @Test
+    @DisplayName("外部重排按 Provider 分数重排并写入诊断")
+    void externalRerankReordersHitsAndReportsDiagnostics() {
+        List<Chunk> chunks =
+                List.of(
+                        chunk(80, 70, 1, "年假五天。", "第三章/休假"),
+                        chunk(81, 71, 1, "年假十天。", "第三章/休假"));
+        RerankProvider provider =
+                new RerankProvider() {
+                    @Override
+                    public String name() {
+                        return "stub";
+                    }
+
+                    @Override
+                    public Result rerank(String query, List<Candidate> candidates) {
+                        double[] scores = new double[candidates.size()];
+                        for (int i = 0; i < candidates.size(); i++) {
+                            scores[i] = "81".equals(candidates.get(i).chunkId()) ? 1.0 : 0.0;
+                        }
+                        return Result.ok(scores, 1, 0);
+                    }
+                };
+
+        RetrievalResult result =
+                search(
+                        chunks,
+                        List.of(document(70), document(71)),
+                        "年假",
+                        settings(3),
+                        5,
+                        new float[64],
+                        true,
+                        new KbRerankService(rerankSettings(), provider));
+
+        assertEquals("stub", result.diagnostics().get("rerankProvider"));
+        assertEquals(Boolean.FALSE, result.diagnostics().get("rerankDegraded"));
+        assertEquals(2, result.diagnostics().get("rerankCandidates"));
+        assertEquals(81, result.hits().get(0).chunkId());
+        assertEquals(1.0, result.hits().get(0).score(), 1e-9);
+    }
+
     private static KbRetrievalSettings settings(int maxPerDocument) {
         return new KbRetrievalSettings(
                 true,
@@ -276,6 +318,19 @@ class KbRetrievalFusionTest {
             KbRetrievalSettings settings,
             int topK,
             float[] queryVector) {
+        return search(
+                chunks, documents, query, settings, topK, queryVector, false, heuristicReranker());
+    }
+
+    private static RetrievalResult search(
+            List<Chunk> chunks,
+            List<Document> documents,
+            String query,
+            KbRetrievalSettings settings,
+            int topK,
+            float[] queryVector,
+            boolean rerankEnabled,
+            KbRerankService rerankService) {
         KbEmbeddingService embeddings = embeddings(queryVector);
         KbChunkStore chunkStore =
                 new KbChunkStore(null) {
@@ -327,7 +382,9 @@ class KbRetrievalFusionTest {
         KbElasticsearchService elasticsearch =
                 new KbElasticsearchService(
                         MAPPER, embeddings, false, "http://127.0.0.1:1", "", "", "test-kb", 64, 1500);
-        return runSearch(chunkStore, elasticsearch, embeddings, documents, query, settings, topK);
+        return runSearch(
+                chunkStore, elasticsearch, embeddings, documents, query, settings, topK,
+                rerankEnabled, rerankService);
     }
 
     /** ES BM25 分支：候选只给键列，正文由 findContentByIds 回表，关键词命中来自 keywordSearch。 */
@@ -393,7 +450,9 @@ class KbRetrievalFusionTest {
                         return List.of();
                     }
                 };
-        return runSearch(chunkStore, elasticsearch, embeddings, documents, query, settings, topK);
+        return runSearch(
+                chunkStore, elasticsearch, embeddings, documents, query, settings, topK, false,
+                heuristicReranker());
     }
 
     private static RetrievalResult runSearch(
@@ -403,7 +462,9 @@ class KbRetrievalFusionTest {
             List<Document> documents,
             String query,
             KbRetrievalSettings settings,
-            int topK) {
+            int topK,
+            boolean rerankEnabled,
+            KbRerankService rerankService) {
         KbDocumentStore documentStore =
                 new KbDocumentStore(null) {
                     @Override
@@ -418,12 +479,13 @@ class KbRetrievalFusionTest {
                 new KbRetrievalService(
                         chunkStore,
                         documentStore,
-                        configService(),
+                        configService(rerankEnabled),
                         permissions(),
                         embeddings,
                         elasticsearch,
                         answers,
-                        settings);
+                        settings,
+                        rerankService);
         return service.search(
                 SERIES_ID,
                 new RetrievalTestRequest(query, topK, null, false),
@@ -456,7 +518,7 @@ class KbRetrievalFusionTest {
         };
     }
 
-    private static KbConfigService configService() {
+    private static KbConfigService configService(boolean rerankEnabled) {
         return new KbConfigService(null, null, null, null, MAPPER) {
             @Override
             public ConfigVersion requireActiveConfig(long seriesId) {
@@ -467,7 +529,7 @@ class KbRetrievalFusionTest {
             @Override
             public ConfigPayload payload(ConfigVersion version) {
                 RetrievalConfig retrieval = KbConfigModels.defaultRetrieval();
-                retrieval.rerankEnabled = false;
+                retrieval.rerankEnabled = rerankEnabled;
                 retrieval.recallTopK = 20;
                 retrieval.rerankTopN = 5;
                 retrieval.similarityThreshold = 0.1;
@@ -478,6 +540,15 @@ class KbRetrievalFusionTest {
                 return payload;
             }
         };
+    }
+
+    private static KbRerankService heuristicReranker() {
+        return new KbRerankService(rerankSettings(), MAPPER);
+    }
+
+    private static KbRerankSettings rerankSettings() {
+        return new KbRerankSettings(
+                "heuristic", "http://127.0.0.1:1", "local-hash-rerank", 500, 200, 1200, 20, 3, 30);
     }
 
     private static KbPermissionService permissions() {

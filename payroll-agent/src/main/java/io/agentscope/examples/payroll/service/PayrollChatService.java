@@ -21,7 +21,9 @@ import io.agentscope.examples.payroll.agent.KbRoutingPolicy;
 import io.agentscope.examples.payroll.agent.KbSearchBudget;
 import io.agentscope.examples.payroll.agent.KbSearchScope;
 import io.agentscope.examples.payroll.agent.PayrollAgentFactory;
+import io.agentscope.examples.payroll.agent.RouteIntentClassifier;
 import io.agentscope.examples.payroll.agent.SemanticRouteClassifier;
+import io.agentscope.examples.payroll.agent.SemanticShadowRecorder;
 import io.agentscope.examples.payroll.agent.SkillReadBudget;
 import io.agentscope.examples.payroll.agent.ToolSafety;
 import io.agentscope.harness.agent.HarnessAgent;
@@ -123,7 +125,8 @@ public final class PayrollChatService implements PayrollChat {
     private final AnswerCache answerCache;
     private final AgentRouter router;
     private final KbRoutingPolicy.Options kbPolicy;
-    private final SemanticRouteClassifier semantic;
+    private final RouteIntentClassifier semantic;
+    private final SemanticShadowRecorder shadowRecorder;
     private final PayrollRouteAdvisor routeAdvisor;
     private final KbChatSettings kbSettings;
     private final KbContextPrefetcher kbPrefetcher;
@@ -473,7 +476,7 @@ public final class PayrollChatService implements PayrollChat {
             AgentRouter router,
             Set<String> alwaysConfirmTools,
             KbRoutingPolicy.Options kbPolicy,
-            SemanticRouteClassifier semantic,
+            RouteIntentClassifier semantic,
             PayrollRouteAdvisor routeAdvisor) {
         this(
                 engine,
@@ -525,7 +528,7 @@ public final class PayrollChatService implements PayrollChat {
             AgentRouter router,
             Set<String> alwaysConfirmTools,
             KbRoutingPolicy.Options kbPolicy,
-            SemanticRouteClassifier semantic,
+            RouteIntentClassifier semantic,
             PayrollRouteAdvisor routeAdvisor,
             KbChatSettings kbSettings,
             KbContextPrefetcher kbPrefetcher) {
@@ -553,7 +556,8 @@ public final class PayrollChatService implements PayrollChat {
                 routeAdvisor,
                 kbSettings,
                 kbPrefetcher,
-                DEFAULT_CONTEXT_WINDOW);
+                DEFAULT_CONTEXT_WINDOW,
+                SemanticShadowRecorder.disabled());
     }
 
     /**
@@ -579,11 +583,12 @@ public final class PayrollChatService implements PayrollChat {
             AgentRouter router,
             Set<String> alwaysConfirmTools,
             KbRoutingPolicy.Options kbPolicy,
-            SemanticRouteClassifier semantic,
+            RouteIntentClassifier semantic,
             PayrollRouteAdvisor routeAdvisor,
             KbChatSettings kbSettings,
             KbContextPrefetcher kbPrefetcher,
-            int contextWindow) {
+            int contextWindow,
+            SemanticShadowRecorder shadowRecorder) {
         this.engine = engine;
         this.contextStore = contextStore;
         this.sessionId = sessionId;
@@ -605,6 +610,8 @@ public final class PayrollChatService implements PayrollChat {
         this.router = router == null ? AgentRouter.disabled() : router;
         this.kbPolicy = kbPolicy == null ? KbRoutingPolicy.Options.disabled() : kbPolicy;
         this.semantic = semantic == null ? SemanticRouteClassifier.disabled("未配置") : semantic;
+        this.shadowRecorder =
+                shadowRecorder == null ? SemanticShadowRecorder.disabled() : shadowRecorder;
         this.routeAdvisor =
                 routeAdvisor == null ? PayrollRouteAdvisor.disabled() : routeAdvisor;
         this.kbSettings = kbSettings == null ? KbChatSettings.defaults() : kbSettings;
@@ -643,7 +650,7 @@ public final class PayrollChatService implements PayrollChat {
             AgentRouter router,
             Set<String> alwaysConfirmTools,
             KbRoutingPolicy.Options kbPolicy,
-            SemanticRouteClassifier semantic,
+            RouteIntentClassifier semantic,
             PayrollRouteAdvisor routeAdvisor,
             KbChatSettings kbSettings,
             KbContextPrefetcher kbPrefetcher) {
@@ -797,8 +804,35 @@ public final class PayrollChatService implements PayrollChat {
                     resolvedFlow == null || !payroll ? route(question, payroll, prior) : null;
             SemanticRouteClassifier.Decision semanticDecision =
                     semanticDecision(kbRoute, payroll, question);
+            boolean semanticShadow = shadowRecorder.active();
             KbRoutePlanner.Plan kbPlan =
-                    KbRoutePlanner.plan(payroll, kbRoute, semanticDecision, routeDecision);
+                    KbRoutePlanner.plan(
+                            payroll, kbRoute, semanticDecision, semanticShadow, routeDecision);
+            if (semanticShadow && semanticDecision != null) {
+                shadowRecorder.record(
+                        new SemanticShadowRecorder.ShadowEvent(
+                                sessionId + ":" + startedAt,
+                                question,
+                                new SemanticShadowRecorder.L0(
+                                        kbRoute.decision().name(), kbRoute.decision().forced()),
+                                new SemanticShadowRecorder.Semantic(
+                                        semanticDecision.label(),
+                                        semanticDecision.score(),
+                                        semanticDecision.margin(),
+                                        semanticDecision.confident(),
+                                        semanticDecision.reasonCode()),
+                                new SemanticShadowRecorder.Layer(
+                                        routeDecision != null && routeDecision.needKb(),
+                                        routeDecision == null ? "" : routeDecision.kbKind(),
+                                        routeDecision == null ? "" : routeDecision.kbSource()),
+                                new SemanticShadowRecorder.Layer(
+                                        kbPlan.need(), kbPlan.kind(), kbPlan.source()),
+                                new SemanticShadowRecorder.Env(
+                                        semanticDecision.seedFingerprint(),
+                                        semanticDecision.modelDigest(),
+                                        semanticDecision.thresholdVersion()),
+                                semanticDecision.elapsedMs()));
+            }
             boolean needKb = kbPlan.need();
             log.info(
                     "[知识库][路由] 合并决策：need_kb={}，kind={}，source={}，semantic={}，question={}",
@@ -976,7 +1010,13 @@ public final class PayrollChatService implements PayrollChat {
                                     0L,
                                     startedAt,
                                     List.of(),
-                                    kbRouting(kbPlan, kbScope.bound(), false));
+                                    kbRouting(
+                                            kbPlan,
+                                            kbScope.bound(),
+                                            false,
+                                            null,
+                                            List.of(),
+                                            semanticSnapshot(semanticShadow ? null : semanticDecision)));
                     logRouting(routing);
                     log.info(
                             "[语义缓存] 命中答复：persona={}，类型={}，耗时={}ms",
@@ -1007,6 +1047,9 @@ public final class PayrollChatService implements PayrollChat {
             roundGuard = guard;
             sessionContext.put(ActionGuard.class, guard);
             try {
+                PayrollAgentFactory.WindowBudget windowBudget =
+                        PayrollAgentFactory.windowBudget(current.activeAgent());
+                context.applyWindowBudget(windowBudget.windowTokens(), windowBudget.numPredict());
                 prepareContext(context, events, current.summarizer());
                 String memoryBlock = memory.recall(userId, sessionId, question);
                 if (!memoryBlock.isBlank()) {
@@ -1089,7 +1132,13 @@ public final class PayrollChatService implements PayrollChat {
                                         teamAttempt.runId(),
                                         startedAt,
                                         List.of(),
-                                        kbRouting(kbPlan, kbScope.bound(), false));
+                                        kbRouting(
+                                                kbPlan,
+                                                kbScope.bound(),
+                                                false,
+                                                null,
+                                                List.of(),
+                                                semanticSnapshot(semanticShadow ? null : semanticDecision)));
                         logRouting(routing);
                         return new Reply(
                                 teamReply,
@@ -1204,7 +1253,8 @@ public final class PayrollChatService implements PayrollChat {
                                         kbScope.bound(),
                                         kbRerouted && kbAgent != null,
                                         kbContext,
-                                        citations));
+                                        citations,
+                                        semanticSnapshot(semanticShadow ? null : semanticDecision)));
                 logRouting(routing);
                 return new Reply(
                         reply,
@@ -1310,7 +1360,7 @@ public final class PayrollChatService implements PayrollChat {
 
     private static ChatRouting.Kb kbRouting(
             KbRoutePlanner.Plan plan, boolean bound, boolean reroute) {
-        return kbRouting(plan, bound, reroute, null, List.of());
+        return kbRouting(plan, bound, reroute, null, List.of(), null);
     }
 
     private static ChatRouting.Kb kbRouting(
@@ -1319,6 +1369,16 @@ public final class PayrollChatService implements PayrollChat {
             boolean reroute,
             KbContextPrefetcher.Result prefetched,
             List<Citation> citations) {
+        return kbRouting(plan, bound, reroute, prefetched, citations, null);
+    }
+
+    private static ChatRouting.Kb kbRouting(
+            KbRoutePlanner.Plan plan,
+            boolean bound,
+            boolean reroute,
+            KbContextPrefetcher.Result prefetched,
+            List<Citation> citations,
+            ChatRouting.Kb.Semantic semantic) {
         ChatRouting.Kb.Context context = null;
         if (prefetched != null && prefetched.attempted()) {
             List<Integer> cited =
@@ -1341,7 +1401,25 @@ public final class PayrollChatService implements PayrollChat {
                 plan.source(),
                 bound ? "session" : "all",
                 reroute,
-                context);
+                context,
+                semantic);
+    }
+
+    private static ChatRouting.Kb.Semantic semanticSnapshot(
+            SemanticRouteClassifier.Decision decision) {
+        if (decision == null) {
+            return null;
+        }
+        return new ChatRouting.Kb.Semantic(
+                decision.source(),
+                decision.label(),
+                decision.score(),
+                decision.margin(),
+                decision.confident(),
+                decision.reasonCode(),
+                decision.seedFingerprint(),
+                decision.modelDigest(),
+                decision.thresholdVersion());
     }
 
     /**

@@ -3,6 +3,8 @@ package io.agentscope.examples.payroll.agent;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.agentscope.examples.payroll.prompt.PromptLibrary;
+
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -13,6 +15,9 @@ class PromptLibraryTest {
             List.of(
                     "common-rules",
                     "skill-boot-rule",
+                    "skill-ready-rule",
+                    "skill-tools-ready",
+                    "skill-tools-gated",
                     "general-rules",
                     "kb-search-guidance",
                     "kb-config-guidance",
@@ -56,9 +61,11 @@ class PromptLibraryTest {
                         .formatted("payroll:calculator")
                         .contains("load_skill_through_path"));
         String active =
-                PromptLibrary.get("active-agent-responsibility").formatted("诗词助手", "写古诗词");
+                PromptLibrary.get("active-agent-responsibility")
+                        .formatted("诗词助手", "写古诗词", "业务工具已启用");
         assertTrue(active.contains("你是「诗词助手」"));
         assertTrue(active.contains("写古诗词"));
+        assertTrue(active.contains("业务工具已启用"));
     }
 
     @Test

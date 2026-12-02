@@ -68,7 +68,7 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `domain/AgentDefinition.java` | 定义记录；visible=`PUBLIC/PRIVATE`，status=`ONLINE/OFFLINE` |
+| `domain/AgentDefinition.java` | 定义记录；`visibility=PUBLIC/PRIVATE`（见「可见范围与写保护」），`status=ONLINE/OFFLINE` |
 | `skill/NacosAgentRegistry.java` | 读写 Nacos 配置，内置默认回退；`activeAgent()` / `setActiveAgent()` 管理全局核算智能体 |
 | `skill/NacosConfigClient.java` | 新增 `publish` / `remove`，沿用 v1 OpenAPI 与 token 逻辑 |
 | `web/AgentAdminController.java` | `/api/admin/agents` 列表/元信息/技能/CRUD/核算智能体，写操作 `@RequirePermission(AGENT_MANAGE)` |
@@ -79,13 +79,71 @@
 接口：
 
 - `GET /api/admin/agents?keyword=&tag=&skillId=&status=&visibility=`
-- `GET /api/admin/agents/meta` → `{writable, location, tags, activeAgentId}`
+- `GET /api/admin/agents/meta` → `{writable, location, tags, activeAgentId, ownerGuard, viewerAdmin}`
 - `GET /api/admin/agents/active` → `{agentId, name, configured}`
+- `GET /api/admin/agents/mcp-servers` → `{servers:[{name,transport,allowedTools}], scope}`（不返回 URL/headers）
 - `PUT /api/admin/agents/{id}/active` → 设为全局核算智能体（审计 `agent.activate`）
 - `GET /api/admin/agents/skills` → 可绑定技能（来自 CompositeSkillRepository）
 - `POST /api/admin/agents`、`PUT /api/admin/agents/{id}`、`DELETE /api/admin/agents/{id}`
 
-入参校验：名称必填且 ≤30 字；技能必须存在于技能仓库；标签去重且 ≤12 字；头像空则默认 🤖。
+入参校验：名称必填且 ≤30 字；技能必须存在于技能仓库；标签去重且 ≤12 字；头像空则默认 🤖；
+`mcpServers` 必须存在于 `PAYROLL_MCP_SERVERS` 配置（Web 节点未配置该环境变量时只 WARN 并保留声明）。
+
+## 可见范围与写保护
+
+`visibility` 不是管理台的读权限：`agent:manage` 持有者始终能看到全部智能体。它的真实语义是：
+
+- `PUBLIC`：可被团队/流程选角（`TeamCandidateSelector`、`PlanValidator`），可设为全局核算智能体；
+- `PRIVATE`：不进选角候选，也不能设为全局核算智能体；写操作受 `payroll.agent.owner-guard` 约束。
+
+属主写保护（G3，默认 `off`）：
+
+| `payroll.agent.owner-guard` | 行为 |
+| --- | --- |
+| `off`（默认） | 不检查，与改造前一致 |
+| `observe` | 非属主改/删/激活/回滚私有智能体时打 WARN 日志并累加 `payroll.agent.access.denied{mode,action}`，仍放行 |
+| `enforce` | 同上并返回 403（`仅属主或管理员可…该私有智能体`）；`ADMIN` 始终放行 |
+
+属主取 `createdBy`（用户名）；历史数据属主为空时按「仅 ADMIN 可改」处理。管理台在 `enforce` 下把非属主私有智能体的卡片标为「仅属主可改」，编辑抽屉只读、写按钮置灰。
+
+MCP 作用域（G1，默认 `global`）：
+
+| `payroll.mcp.scope` | 行为 |
+| --- | --- |
+| `global`（默认） | 所有 MCP 服务对所有智能体可见，`mcpServers` 声明不生效 |
+| `declared` | 只有 `mcpServers` 里声明的服务对该智能体可见；未声明的智能体不加载任何 MCP 工具，内置流水线同样不加载 |
+
+Web 与 runtime 节点都要注入同一份 `PAYROLL_MCP_SERVERS`：runtime 用它建立连接，Web 用它校验声明并提供 `/mcp-servers` 下拉。两处不一致时按各自配置运行，`declared` 下以 runtime 为准。
+
+## 提示词覆盖（G2，默认关闭）
+
+classpath 的 `payroll-agent/src/main/resources/prompts/*.md` 始终是基线与默认值；覆盖只在显式开启后生效：
+
+| 配置 | 取值 | 默认 | 作用 |
+| --- | --- | --- | --- |
+| `payroll.prompt.override.enabled` | `true` / `false` | `false` | 总开关；关闭时运行期只读 classpath，本页只读 |
+| `payroll.prompt.override.rollout` | `off` / `all` / `percent:<0-100>` | `off` | 本实例是否加载覆盖快照；`percent` 按 `hash(实例标识, key)` 稳定落桶，刷新时判定一次 |
+| `payroll.prompt.override.tunable-keys` | 逗号分隔的提示词键 | 空 | 唯一档位来源；白名单外的键即使库里有覆盖也不生效，也不允许写 |
+| `payroll.prompt.override.instance-id` | 实例标识 | 空（回落主机名） | 灰度落桶输入；多实例部署时每实例应不同 |
+
+数据只存差异：`prompt_definition`（键、基线路径与哈希、当前版本指针、revision）与 `prompt_version`（正文追加、内容哈希、变更备注）。
+回滚只前移 `current_version_id` 指针；`baseline_hash` 只在首次创建覆盖时记录，用于检测「代码侧基线已变、库里覆盖还在」的漂移（只告警）。
+
+覆盖正文是**整篇替换**，但必须保留基线里的安全锚点段落（当前为 `common-rules` 的 `## 绝对规则`），缺失则保存被拒。
+运行期由 `PromptOverrideRefresher` 复用技能目录轮询间隔（`payroll.skill.invalidation.poll-ms`，默认 15s）检测指纹变化并热替换快照，
+提示词指纹同时进入智能体缓存签名，快照变化后无需重启。
+
+接口（均需 `prompt:manage`，写操作审计为 `prompt.save` / `prompt.rollback` / `prompt.clear`）：
+
+- `GET /api/prompts` → 目录、开关、灰度与每键是否覆盖/生效/漂移
+- `GET /api/prompts/{key}` → 基线与覆盖正文、安全锚点、revision
+- `GET /api/prompts/{key}/versions` → 版本时间线
+- `PUT /api/prompts/{key}?revision=` → 保存新版本（body: `{body, changeNote}`）
+- `POST /api/prompts/{key}/rollback?versionNo=&revision=` → 回滚指针
+- `DELETE /api/prompts/{key}?revision=` → 清除覆盖，恢复基线
+
+管理台「平台治理 / 提示词」页：左侧目录（键、覆盖/生效/漂移标记），右侧基线对照、纯文本编辑器与版本时间线；
+入口由 `/api/auth/me` 的 `prompt_enabled` 控制，默认关闭时不显示。revision 冲突返回 409，页面提示刷新。
 
 ## 前端结构
 

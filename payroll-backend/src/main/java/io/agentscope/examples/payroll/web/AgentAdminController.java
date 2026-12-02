@@ -2,10 +2,15 @@ package io.agentscope.examples.payroll.web;
 
 import io.agentscope.core.skill.AgentSkill;
 import io.agentscope.core.skill.repository.AgentSkillRepository;
+import io.agentscope.examples.payroll.agent.AgentEvalRunStore;
+import io.agentscope.examples.payroll.agent.AgentOwnerGuard;
 import io.agentscope.examples.payroll.agent.AgentPublishGate;
 import io.agentscope.examples.payroll.agent.BuiltinToolCatalog;
+import io.agentscope.examples.payroll.agent.McpScopeFilter;
+import io.agentscope.examples.payroll.agent.McpServerConfig;
 import io.agentscope.examples.payroll.domain.AgentDefinition;
 import io.agentscope.examples.payroll.domain.PayrollException;
+import io.agentscope.examples.payroll.domain.PayrollNotFoundException;
 import io.agentscope.examples.payroll.domain.PayrollUnavailableException;
 import io.agentscope.examples.payroll.model.AgentModelSettings;
 import io.agentscope.examples.payroll.model.ModelConfigException;
@@ -28,6 +33,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -55,6 +62,7 @@ public class AgentAdminController {
     private static final int MAX_CAPABILITY_LENGTH = 24;
     private static final java.util.regex.Pattern CAPABILITY_PATTERN =
             java.util.regex.Pattern.compile("[a-z0-9:_-]+");
+    private static final Logger log = LoggerFactory.getLogger(AgentAdminController.class);
 
     private final NacosAgentRegistry registry;
     private final AgentSkillRepository skillRepository;
@@ -62,10 +70,19 @@ public class AgentAdminController {
     private final AuthService authService;
     private final AuditService auditService;
     private final ModelConnectionRegistry modelRegistry;
+    private final AgentEvalRunStore evalRunStore;
 
     /** Nacos 未配置 actionConfirm 时展示的环境默认值（与 runtime 的同名配置保持一致）。 */
     @Value("${payroll.chat.action-confirm.enabled:false}")
     private boolean actionConfirmFallback = false;
+
+    /** MCP 作用域（规格 G1）：只读展示给前端，决定「MCP 服务」多选是否可用。 */
+    @Value("${payroll.mcp.scope:global}")
+    private String mcpScope = "global";
+
+    /** 私有智能体属主写保护（规格 G3）：off / observe / enforce。 */
+    @Value("${payroll.agent.owner-guard:off}")
+    private String ownerGuard = "off";
 
     @Autowired
     public AgentAdminController(
@@ -74,7 +91,8 @@ public class AgentAdminController {
             AuthService authService,
             AuditService auditService,
             ModelConnectionRegistry modelRegistry,
-            ObjectProvider<AgentSkillRepository> skillRepositories) {
+            ObjectProvider<AgentSkillRepository> skillRepositories,
+            ObjectProvider<AgentEvalRunStore> evalRunStores) {
         this(
                 registry,
                 // db 源的仓库是容器 bean（复用 Spring 连接池）；nacos 源没有这个 bean，退回进程内共享槽位。
@@ -83,7 +101,8 @@ public class AgentAdminController {
                 flowRegistry,
                 authService,
                 auditService,
-                modelRegistry);
+                modelRegistry,
+                evalRunStores.getIfAvailable());
     }
 
     AgentAdminController(
@@ -97,7 +116,8 @@ public class AgentAdminController {
                 null,
                 authService,
                 auditService,
-                ModelConnectionRegistry.shared());
+                ModelConnectionRegistry.shared(),
+                null);
     }
 
     AgentAdminController(
@@ -112,7 +132,8 @@ public class AgentAdminController {
                 flowRegistry,
                 authService,
                 auditService,
-                ModelConnectionRegistry.shared());
+                ModelConnectionRegistry.shared(),
+                null);
     }
 
     AgentAdminController(
@@ -122,12 +143,24 @@ public class AgentAdminController {
             AuthService authService,
             AuditService auditService,
             ModelConnectionRegistry modelRegistry) {
+        this(registry, skillRepository, flowRegistry, authService, auditService, modelRegistry, null);
+    }
+
+    AgentAdminController(
+            NacosAgentRegistry registry,
+            AgentSkillRepository skillRepository,
+            NacosFlowRegistry flowRegistry,
+            AuthService authService,
+            AuditService auditService,
+            ModelConnectionRegistry modelRegistry,
+            AgentEvalRunStore evalRunStore) {
         this.registry = registry;
         this.skillRepository = skillRepository;
         this.flowRegistry = flowRegistry;
         this.authService = authService;
         this.auditService = auditService;
         this.modelRegistry = modelRegistry;
+        this.evalRunStore = evalRunStore;
     }
 
     /** 列表支持关键字、标签、技能、状态、可见范围筛选。 */
@@ -170,12 +203,17 @@ public class AgentAdminController {
     /** 存储状态：是否可写（Nacos 启用）、配置位置与当前核算智能体。 */
     @GetMapping("/meta")
     @RequirePermission(Permissions.AGENT_MANAGE)
-    public ApiResponse meta() {
+    public ApiResponse meta(HttpServletRequest request) {
         Map<String, Object> meta = new LinkedHashMap<>();
         meta.put("writable", registry.writable());
         meta.put("location", registry.location());
         meta.put("revision", registry.revision());
         meta.put("settingsRevision", registry.settingsRevision());
+        // 属主保护的前端只读判定：模式与「当前操作者是否 ADMIN」都由后端出具，前端不判角色码。
+        meta.put("ownerGuard", AgentOwnerGuard.mode(ownerGuard).name().toLowerCase(Locale.ROOT));
+        meta.put(
+                "viewerAdmin",
+                Permissions.ROLE_ADMIN.equals(authService.currentUser(request).roleCode()));
         Set<String> tags = registry.list().stream()
                 .flatMap(a -> a.tags().stream())
                 .collect(Collectors.toCollection(java.util.TreeSet::new));
@@ -206,9 +244,12 @@ public class AgentAdminController {
     @RequirePermission(Permissions.AGENT_MANAGE)
     public ApiResponse setActive(
             @PathVariable String id,
-            @RequestParam(name = "revision", required = false) String revision) {
+            @RequestParam(name = "revision", required = false) String revision,
+            HttpServletRequest request) {
         AuditContext.markRevision(revision);
-        find(id);
+        AgentDefinition target = find(id);
+        AgentOwnerGuard.check(
+                AgentOwnerGuard.mode(ownerGuard), target, authService.currentUser(request), "激活");
         String previousFlow = flowRegistry == null ? "" : flowRegistry.activeFlowId();
         String agentId = registry.setActiveAgent(id, revision);
         Map<String, Object> audit = new LinkedHashMap<>();
@@ -283,6 +324,36 @@ public class AgentAdminController {
         return ApiResponse.ok(skills);
     }
 
+    /**
+     * 可声明的外部 MCP 服务（规格 G1）：只回服务名与传输方式，不回地址与请求头，
+     * 避免把内部地址或凭据经管理台回显。
+     */
+    @GetMapping("/mcp-servers")
+    @RequirePermission(Permissions.AGENT_MANAGE)
+    public ApiResponse mcpServers() {
+        List<Map<String, Object>> servers =
+                McpServerConfig.fromEnvironment().stream()
+                        .map(
+                                config -> {
+                                    Map<String, Object> item = new LinkedHashMap<>();
+                                    item.put("name", config.name());
+                                    item.put("transport", config.transport());
+                                    item.put(
+                                            "allowedTools",
+                                            config.allowedTools().stream().sorted().toList());
+                                    return item;
+                                })
+                        .toList();
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("servers", servers);
+        result.put(
+                "scope",
+                McpScopeFilter.SCOPE_DECLARED.equalsIgnoreCase(mcpScope)
+                        ? McpScopeFilter.SCOPE_DECLARED
+                        : McpScopeFilter.SCOPE_GLOBAL);
+        return ApiResponse.ok(result);
+    }
+
     @PostMapping
     @RequirePermission(Permissions.AGENT_MANAGE)
     public ApiResponse create(
@@ -307,6 +378,8 @@ public class AgentAdminController {
             HttpServletRequest request) {
         AuditContext.markRevision(revision);
         AgentDefinition before = find(id);
+        AgentOwnerGuard.check(
+                AgentOwnerGuard.mode(ownerGuard), before, authService.currentUser(request), "修改");
         AgentDefinition validated = validate(input, id);
         AgentDefinition saved =
                 registry.save(
@@ -327,9 +400,12 @@ public class AgentAdminController {
     @RequirePermission(Permissions.AGENT_MANAGE)
     public ApiResponse delete(
             @PathVariable String id,
-            @RequestParam(name = "revision", required = false) String revision) {
+            @RequestParam(name = "revision", required = false) String revision,
+            HttpServletRequest request) {
         AuditContext.markRevision(revision);
         AgentDefinition before = find(id);
+        AgentOwnerGuard.check(
+                AgentOwnerGuard.mode(ownerGuard), before, authService.currentUser(request), "删除");
         if (!registry.delete(id, revision)) {
             throw new PayrollException("智能体不存在：" + id);
         }
@@ -356,9 +432,65 @@ public class AgentAdminController {
             HttpServletRequest request) {
         AuditContext.markRevision(revision);
         AgentDefinition before = find(id);
+        AgentOwnerGuard.check(
+                AgentOwnerGuard.mode(ownerGuard), before, authService.currentUser(request), "回滚");
         AgentDefinition restored = registry.rollback(id, versionNo, revision, operator(request));
         auditService.record("agent.rollback", "agent_definition", id, before, restored);
         return ApiResponse.ok(restored);
+    }
+
+    /**
+     * 评测记录（规格 G5）：只读最近 10 次，不含 {@code report_json}。
+     * 评测只由 {@code @Tag("eval")} 用例写入，本接口不触发任何模型调用。
+     */
+    @GetMapping("/{id}/eval-runs")
+    @RequirePermission(Permissions.AGENT_MANAGE)
+    public ApiResponse evalRuns(@PathVariable String id) {
+        find(id);
+        List<Map<String, Object>> runs =
+                store().recent(id, 10).stream().map(this::evalRunView).toList();
+        return ApiResponse.ok(Map.of("runs", runs));
+    }
+
+    /** 单次评测详情：带 {@code report_json}（指标、提示词版本与 baseline delta）。 */
+    @GetMapping("/{id}/eval-runs/{runId}")
+    @RequirePermission(Permissions.AGENT_MANAGE)
+    public ApiResponse evalRun(@PathVariable String id, @PathVariable long runId) {
+        find(id);
+        AgentEvalRunStore.Run run =
+                store()
+                        .find(runId)
+                        .filter(row -> row.agentId().equals(id))
+                        .orElseThrow(
+                                () -> new PayrollNotFoundException("评测记录不存在：" + runId));
+        Map<String, Object> result = evalRunView(run);
+        result.put("reportJson", run.reportJson());
+        return ApiResponse.ok(result);
+    }
+
+    private AgentEvalRunStore store() {
+        if (evalRunStore == null) {
+            throw new PayrollException("评测记录存储未装配");
+        }
+        return evalRunStore;
+    }
+
+    private Map<String, Object> evalRunView(AgentEvalRunStore.Run run) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("runId", run.runId());
+        item.put("agentId", run.agentId());
+        item.put("agentVersionNo", run.agentVersionNo());
+        item.put("promptVersions", run.promptVersions());
+        item.put("suite", run.suite());
+        item.put("caseCount", run.caseCount());
+        item.put("passCount", run.passCount());
+        item.put("tokenIn", run.tokenIn());
+        item.put("tokenOut", run.tokenOut());
+        item.put("durationMs", run.durationMs());
+        item.put("status", run.status());
+        item.put("createdBy", run.createdBy());
+        item.put("createdAt", run.createdAt());
+        return item;
     }
 
     private AgentDefinition find(String id) {
@@ -417,6 +549,7 @@ public class AgentAdminController {
         }
         List<String> capabilities = normalizeCapabilities(input.capabilities());
         List<String> tools = BuiltinToolCatalog.normalize(input.tools());
+        List<String> mcpServers = normalizeMcpServers(input.mcpServers());
         AgentModelSettings model = validateModel(input.model());
         AgentDefinition definition =
                 new AgentDefinition(
@@ -433,7 +566,8 @@ public class AgentAdminController {
                         input.updatedAt(),
                         capabilities,
                         tools,
-                        model);
+                        model,
+                        mcpServers);
         AgentPublishGate.check(definition);
         return definition;
     }
@@ -493,6 +627,42 @@ public class AgentAdminController {
             }
         }
         return capabilities;
+    }
+
+    /**
+     * MCP 服务声明归一：去空白去重；backend 也注入了 {@code PAYROLL_MCP_SERVERS} 时硬校验
+     * 未知服务名（D1 方案 A），未注入时只告警并保留声明，避免因部署差异挡住保存。
+     */
+    static List<String> normalizeMcpServers(List<String> declared) {
+        return normalizeMcpServers(
+                declared,
+                McpServerConfig.fromEnvironment().stream()
+                        .map(McpServerConfig::name)
+                        .collect(Collectors.toUnmodifiableSet()));
+    }
+
+    /** @param known 环境里已声明的服务名；为空时无法硬校验，只告警 */
+    static List<String> normalizeMcpServers(List<String> declared, Set<String> known) {
+        List<String> names = declared == null
+                ? List.of()
+                : declared.stream()
+                        .map(name -> name == null ? "" : name.trim())
+                        .filter(name -> !name.isBlank())
+                        .distinct()
+                        .toList();
+        if (names.isEmpty()) {
+            return List.of();
+        }
+        if (known == null || known.isEmpty()) {
+            log.warn("[MCP] 声明的服务在 backend 未见环境配置，保存后仅 runtime 生效：{}", names);
+            return names;
+        }
+        for (String name : names) {
+            if (!known.contains(name)) {
+                throw new PayrollException("未知 MCP 服务：" + name);
+            }
+        }
+        return names;
     }
 
     private String normalizeEnum(

@@ -19,6 +19,7 @@ import io.agentscope.core.skill.repository.AgentSkillRepository;
 import io.agentscope.examples.payroll.domain.AgentDefinition;
 import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.domain.PayrollException;
+import io.agentscope.examples.payroll.domain.PayrollForbiddenException;
 import io.agentscope.examples.payroll.model.AgentModelSettings;
 import io.agentscope.examples.payroll.repository.AgentDefinitionRepository;
 import io.agentscope.examples.payroll.service.AuditService;
@@ -26,15 +27,18 @@ import io.agentscope.examples.payroll.service.AuthService;
 import io.agentscope.examples.payroll.skill.NacosAgentRegistry;
 import io.agentscope.examples.payroll.skill.NacosFlowRegistry;
 import io.agentscope.examples.payroll.skill.RoleSkills;
+import io.agentscope.examples.payroll.support.Permissions;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class AgentAdminControllerTest {
 
@@ -366,7 +370,7 @@ class AgentAdminControllerTest {
         when(registry.list()).thenReturn(List.of(before));
         when(registry.delete(eq("agent-1"), any())).thenReturn(true);
 
-        controller.delete("agent-1", null);
+        controller.delete("agent-1", null, request);
 
         verify(auditService)
                 .record(
@@ -377,7 +381,7 @@ class AgentAdminControllerTest {
                         Map.of("deleted", "agent-1"));
 
         when(registry.delete(eq("agent-1"), any())).thenReturn(false);
-        assertThrows(PayrollException.class, () -> controller.delete("agent-1", null));
+        assertThrows(PayrollException.class, () -> controller.delete("agent-1", null, request));
     }
 
     @Test
@@ -389,11 +393,13 @@ class AgentAdminControllerTest {
         when(registry.activeAgentId()).thenReturn("agent-1");
         when(registry.list()).thenReturn(List.of(agent));
 
-        Map<?, ?> meta = (Map<?, ?>) controller.meta().data();
+        Map<?, ?> meta = (Map<?, ?>) controller.meta(request).data();
 
         assertEquals(true, meta.get("writable"));
         assertEquals("http://nacos/payroll-agent", meta.get("location"));
         assertEquals("agent-1", meta.get("activeAgentId"));
+        assertEquals("off", meta.get("ownerGuard"), "未配置时属主保护为 off");
+        assertEquals(true, meta.get("viewerAdmin"), "system 用户是 ADMIN");
         assertTrue(meta.get("tags").toString().contains("税务"), meta.toString());
         assertEquals(
                 io.agentscope.examples.payroll.agent.BuiltinToolCatalog.TOOL_NAMES.stream()
@@ -410,7 +416,7 @@ class AgentAdminControllerTest {
         when(registry.list()).thenReturn(List.of(before));
         when(registry.setActiveAgent(eq("agent-1"), any())).thenReturn("agent-1");
 
-        ApiResponse response = controller.setActive("agent-1", null);
+        ApiResponse response = controller.setActive("agent-1", null, request);
 
         Map<?, ?> data = (Map<?, ?>) response.data();
         assertEquals("agent-1", data.get("activeAgentId"));
@@ -514,7 +520,7 @@ class AgentAdminControllerTest {
         when(registry.list()).thenReturn(List.of(target));
         when(registry.setActiveAgent(eq("agent-1"), isNull())).thenReturn("agent-1");
 
-        Map<?, ?> data = (Map<?, ?>) withFlow.setActive("agent-1", null).data();
+        Map<?, ?> data = (Map<?, ?>) withFlow.setActive("agent-1", null, request).data();
 
         assertEquals("agent-1", data.get("activeAgentId"));
         assertEquals("flow-1", data.get("clearedFlowId"));
@@ -535,11 +541,98 @@ class AgentAdminControllerTest {
         when(registry.setActiveAgent(any(), any())).thenThrow(new PayrollException("写智能体失败"));
 
         PayrollException error =
-                assertThrows(PayrollException.class, () -> withFlow.setActive("agent-1", null));
+                assertThrows(PayrollException.class, () -> withFlow.setActive("agent-1", null, request));
 
         assertTrue(error.getMessage().contains("写智能体失败"), error.getMessage());
         verify(flowRegistry, never()).setActiveFlow(anyString());
         verify(flowRegistry, never()).clearActiveFlow();
+    }
+
+    @Test
+    @DisplayName("MCP 服务声明去空白去重；backend 有环境清单时拒绝未知服务")
+    void normalizesMcpServers() {
+        assertEquals(
+                List.of("hr"),
+                AgentAdminController.normalizeMcpServers(List.of(" hr ", "hr", ""), Set.of("hr")));
+        PayrollException error =
+                assertThrows(
+                        PayrollException.class,
+                        () ->
+                                AgentAdminController.normalizeMcpServers(
+                                        List.of("ghost"), Set.of("hr")));
+        assertTrue(error.getMessage().contains("未知 MCP 服务"), error.getMessage());
+        // backend 未注入服务清单时保留声明，交由 runtime 生效。
+        assertEquals(
+                List.of("hr"), AgentAdminController.normalizeMcpServers(List.of("hr"), Set.of()));
+        assertEquals(List.of(), AgentAdminController.normalizeMcpServers(null, Set.of("hr")));
+    }
+
+    @Test
+    @DisplayName("owner-guard=enforce 时非属主改私有智能体返回 403 且不落库")
+    void updateRejectsNonOwnerWhenEnforced() {
+        AgentAdminController guarded =
+                new AgentAdminController(registry, skillRepository, authService, auditService);
+        ReflectionTestUtils.setField(guarded, "ownerGuard", "enforce");
+        AgentDefinition before = privateAgent("agent-1", "alice");
+        when(registry.list()).thenReturn(List.of(before));
+        when(authService.currentUser(request))
+                .thenReturn(
+                        new AuthUser(
+                                2L,
+                                "bob",
+                                "Bob",
+                                Permissions.ROLE_HR,
+                                "HR",
+                                null,
+                                null,
+                                Set.of()));
+
+        assertThrows(
+                PayrollForbiddenException.class,
+                () -> guarded.update("agent-1", before, false, false, null, request));
+        verify(registry, never()).save(any(), any(), any(), anyBoolean());
+    }
+
+    @Test
+    @DisplayName("owner-guard=observe 时放行非属主但记录审计")
+    void updateAllowsNonOwnerWhenObserving() {
+        AgentAdminController guarded =
+                new AgentAdminController(registry, skillRepository, authService, auditService);
+        ReflectionTestUtils.setField(guarded, "ownerGuard", "observe");
+        AgentDefinition before = privateAgent("agent-1", "alice");
+        when(registry.list()).thenReturn(List.of(before));
+        when(authService.currentUser(request))
+                .thenReturn(
+                        new AuthUser(
+                                2L,
+                                "bob",
+                                "Bob",
+                                Permissions.ROLE_HR,
+                                "HR",
+                                null,
+                                null,
+                                Set.of()));
+        when(registry.save(any(), any(), any(), anyBoolean(), anyBoolean()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        guarded.update("agent-1", before, false, false, null, request);
+
+        verify(registry).save(any(), eq("bob"), isNull(), eq(true), eq(true));
+    }
+
+    private static AgentDefinition privateAgent(String id, String createdBy) {
+        return new AgentDefinition(
+                id,
+                "私有顾问",
+                "🧾",
+                "仅属主可写",
+                List.of("税务"),
+                List.of(RoleSkills.CALCULATOR),
+                AgentDefinition.VISIBILITY_PRIVATE,
+                AgentDefinition.STATUS_ONLINE,
+                createdBy,
+                LocalDateTime.of(2026, 11, 1, 9, 0),
+                LocalDateTime.of(2026, 11, 1, 9, 0));
     }
 
     private static List<AgentDefinition> ids(ApiResponse response) {

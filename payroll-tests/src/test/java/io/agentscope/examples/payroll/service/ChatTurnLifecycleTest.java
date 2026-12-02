@@ -6,12 +6,17 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import io.agentscope.examples.payroll.db.H2ChatStore;
 import io.agentscope.examples.payroll.db.H2ChatTurnStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
 import io.agentscope.examples.payroll.domain.ChatTurn;
 import io.agentscope.examples.payroll.domain.PayrollException;
+import io.agentscope.examples.payroll.domain.PayrollUnavailableException;
 import io.agentscope.examples.payroll.memory.VectorMemoryService;
 import io.agentscope.examples.payroll.team.ActiveTeamService;
 import io.agentscope.examples.payroll.team.ShadowTeamService;
@@ -23,7 +28,9 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -78,6 +85,14 @@ class ChatTurnLifecycleTest {
 
     private ChatSessionManager build(
             PayrollChatFactory factory, String node, int heartbeatSeconds) {
+        return build(factory, node, heartbeatSeconds, sharedLeases);
+    }
+
+    private ChatSessionManager build(
+            PayrollChatFactory factory,
+            String node,
+            int heartbeatSeconds,
+            TurnLeaseService leases) {
         return new ChatSessionManager(
                 chatStore,
                 factory,
@@ -89,7 +104,7 @@ class ChatTurnLifecycleTest {
                 60,
                 null,
                 turnStore,
-                sharedLeases,
+                leases,
                 sharedBus,
                 node,
                 heartbeatSeconds);
@@ -380,5 +395,82 @@ class ChatTurnLifecycleTest {
                                         message.id() == saved.userMessageId()
                                                 && "USER".equals(message.role())
                                                 && "事务检查".equals(message.content())));
+    }
+
+    @Test
+    @DisplayName("租约申请抛异常后不残留本地占用，会话仍可再次开启轮次")
+    void beginTurnRecoversAfterLeaseFailure() {
+        TurnLeaseService flaky = mock(TurnLeaseService.class);
+        when(flaky.acquire(anyLong(), anyString(), anyLong()))
+                .thenThrow(new PayrollUnavailableException("集群租约服务不可用", new RuntimeException("down")))
+                .thenReturn(Optional.of("lease-ok"));
+        ChatSessionManager web = build(null, "node-x", 10, flaky);
+
+        assertThrows(
+                PayrollUnavailableException.class,
+                () -> web.beginTurn(USER_ID, sessionId, "第一次"));
+
+        ChatSessionManager.TurnContext turn = web.beginTurn(USER_ID, sessionId, "第二次");
+        assertNotNull(turn);
+        assertEquals(ChatTurn.RUNNING, web.turn(USER_ID, sessionId, turn.turnId()).status());
+        web.releaseTurn(turn, "测试结束");
+    }
+
+    @Test
+    @DisplayName("相同幂等键重复开启复用同一轮次且只落一条用户消息")
+    void repeatedIdempotencyKeyReplaysTurn() {
+        ChatSessionManager.TurnStart first =
+                manager.beginIdempotentTurn(USER_ID, sessionId, "算一下工资", "req-abc");
+        assertFalse(first.resumed());
+
+        ChatSessionManager.TurnStart second =
+                manager.beginIdempotentTurn(USER_ID, sessionId, "算一下工资", "req-abc");
+
+        assertTrue(second.resumed());
+        assertEquals(first.turn().turnId(), second.turn().turnId());
+        assertEquals(first.turn().userMessageId(), second.turn().userMessageId());
+        long userMessages =
+                chatStore.messages(sessionId).stream()
+                        .filter(message -> "USER".equals(message.role()))
+                        .count();
+        assertEquals(1L, userMessages);
+        assertEquals(1, turnStore.recent(sessionId, 10).size());
+    }
+
+    @Test
+    @DisplayName("并发相同幂等键最多创建一个轮次，成功者共享同一 turnId")
+    void concurrentSameKeyCreatesSingleTurn() throws Exception {
+        ChatSessionManager web = webManager("web-1");
+        int threads = 6;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<ChatSessionManager.TurnStart>> futures = new ArrayList<>();
+            for (int i = 0; i < threads; i++) {
+                futures.add(
+                        pool.submit(
+                                () -> {
+                                    start.await();
+                                    try {
+                                        return web.beginIdempotentTurn(
+                                                USER_ID, sessionId, "同一问题", "req-concurrent");
+                                    } catch (PayrollException busy) {
+                                        return null;
+                                    }
+                                }));
+            }
+            start.countDown();
+            Set<String> turnIds = new HashSet<>();
+            for (Future<ChatSessionManager.TurnStart> future : futures) {
+                ChatSessionManager.TurnStart result = future.get(30, TimeUnit.SECONDS);
+                if (result != null) {
+                    turnIds.add(result.turn().turnId());
+                }
+            }
+            assertEquals(1, turnIds.size());
+            assertEquals(1, turnStore.recent(sessionId, 10).size());
+        } finally {
+            pool.shutdownNow();
+        }
     }
 }

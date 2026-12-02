@@ -51,13 +51,13 @@ export function landingPath(user) {
   return '/chat';
 }
 
-/** 从路由记录生成按工作台分组、按权限过滤的菜单。 */
-export function menuFromRoutes(routes, hasPermission, profileEnabled) {
+/** 从路由记录生成按工作台分组、按权限与功能开关过滤的菜单。 */
+export function menuFromRoutes(routes, hasPermission, features = {}) {
   const items = routes
     .filter((route) => route.meta && route.meta.menu)
     .map((route) => ({ path: route.path, ...route.meta.menu }))
     .filter((item) => !item.permission || hasPermission(item.permission))
-    .filter((item) => item.feature !== 'profile' || profileEnabled)
+    .filter((item) => !item.feature || features[item.feature])
     .sort((a, b) => (a.order || 0) - (b.order || 0));
   return WORKSPACE_ORDER.map((key) => ({
     ...WORKSPACES[key],
@@ -69,13 +69,13 @@ export function menuFromRoutes(routes, hasPermission, profileEnabled) {
 export const PERMISSION_GROUPS = [
   { key: 'platform', title: '平台能力', codes: ['agent:manage', 'flow:manage', 'skill:manage', 'kb:read', 'kb:create', 'kb:manage'] },
   { key: 'payroll', title: '薪酬业务', codes: ['employee:read', 'employee:write', 'review:read', 'review:write', 'attendance:read', 'attendance:write', 'payroll:read', 'payroll:write', 'payroll:approve', 'approval:manage', 'import:use', 'policy:read', 'policy:write'] },
-  { key: 'governance', title: '平台治理', codes: ['user:manage', 'role:read', 'role:manage', 'department:read', 'department:manage', 'audit:read', 'usage:read', 'profile:read', 'profile:write', 'profile:manage'] },
+  { key: 'governance', title: '平台治理', codes: ['user:manage', 'role:read', 'role:manage', 'department:read', 'department:manage', 'audit:read', 'usage:read', 'prompt:manage', 'profile:read', 'profile:write', 'profile:manage'] },
   { key: 'common', title: '通用', codes: ['chat:use'] },
 ];
 
 const PLATFORM_PREFIXES = ['agent', 'flow', 'skill', 'kb', 'vector', 'team', 'model', 'usage'];
 const PAYROLL_PREFIXES = ['employee', 'review', 'attendance', 'policy', 'payroll', 'batch', 'approval', 'import'];
-const GOVERNANCE_PREFIXES = ['user', 'role', 'department', 'audit', 'settings', 'login', 'logout', 'password'];
+const GOVERNANCE_PREFIXES = ['user', 'role', 'department', 'audit', 'settings', 'login', 'logout', 'password', 'prompt'];
 
 function matchesPrefix(key, prefixes) {
   return prefixes.some((prefix) => key === prefix || key.startsWith(`${prefix}.`) || key.startsWith(`${prefix}_`));

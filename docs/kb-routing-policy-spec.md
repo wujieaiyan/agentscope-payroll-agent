@@ -1,7 +1,7 @@
 # 知识库路由策略规格（P0–P3）
 
 - 状态：**P0 已实施（2026-11-15，默认 `enabled=false`，行为与旧关键词判定逐条一致）**；P0-0 已完成（第一轮现状 FLOW×50；清空默认流程后真实金标 PIPELINE 16 / AGENT 31，47/50 成功，3 条 3B 空回复，见 4.5.1）；**P1 已实施（2026-11-15，need_kb 进入路由与链路选择，见 5.7）**；**P2-3 语义路由已实施（2026-11-15，默认 `payroll.router.semantic.enabled=false`；qwen3-embedding:0.6b 已装，confident 口径门槛通过，见 6.1）**；P2 其余子项与 P2.5 起范围收窄
-- 日期：2026-11-15（初稿）、2026-11-15（二轮评审修订）、2026-11-15（P0 实施）、2026-11-15（P1 实施）、2026-11-15（P2-3 实施 + 语义门槛实测）、2026-11-15（阈值定档 0.50 + 运行时实测）、2026-11-16（种子扩充 2026-11-16.1 + 门槛复测）
+- 日期：2026-11-15（初稿）、2026-11-15（二轮评审修订）、2026-11-15（P0 实施）、2026-11-15（P1 实施）、2026-11-15（P2-3 实施 + 语义门槛实测）、2026-11-15（阈值定档 0.50 + 运行时实测）、2026-11-16（种子扩充 2026-11-16.1 + 门槛复测）、2026-11-28（语义路由加固 S0–S5 实施，默认仍关闭）
 - 关联：`docs/kb-chat-integration-design.md`、`docs/three-module-split-spec.md`、`docs/chat-resume-design.md`
 - 硬约束：**薪酬类问题的路由、链路、工具集与缓存行为保持现状，一行不变**
 
@@ -318,6 +318,16 @@ L3 工具决策（kb_search）            ← 回答智能体在链路内自行�
 - 语义层只决定 `need_kb`，不选目标智能体/流程；目标仍由 L2 或静态链路给出；
 - 薪酬判定仍由 `PAYROLL_MARKERS` 先行拦截，语义层不参与、不可覆盖；
 - 目标：在线判定 P50 < 100ms、P95 < 300ms；实测查询嵌入 qwen3 p50/p95=22/42ms（90 条确定性检索；nomic 为 23/28ms），超时上限 150ms，超时或异常一律交回 L2。
+
+**加固修订（2026-11-28，详见 `docs/semantic-routing-remediation-spec.md`）**
+
+- 索引改按内容指纹隔离：`payroll-route-intents-{dim}-{digest8}-{seed8}`；种子/label/模型 digest/维度任一变化只触发一次重建，旧索引不自动删除（规避蓝绿互删），固定名仅作单实例回滚路径。
+- 检索默认 `top-mode=collapse`（服务端按 `label` collapse 取 top1），`full` 保留作回滚；两条路径已对拍一致。
+- 阈值支持 classpath `/routing/semantic-thresholds.json` 并绑定模型 digest/维度/种子指纹，不匹配启动即失败；**真实校准数据与双人 κ 未到位前该文件不落库**，继续使用 `min-score=0.50`+全局 margin。
+- 新增生命周期 `SemanticRouteLifecycle`（DISABLED/READY/DEGRADED、单飞重建、退避探测自动恢复，`auto-recover` 默认 true、`probe-interval-ms` 默认 30000）；ES/Ollama 抖动期间旧实例继续服务。
+- 新增影子模式（`shadow` 默认 false）：开启后只记录问题哈希与 L0/语义/L2/最终四层决策到按日 JSONL，不落原文，确定性 10% 采样；影子期决策不进入线上链路。
+- 配置 fail-fast：`min-score∈(0,1)`、`margin∈[0,1)`、`top-mode∈{collapse,full}`、采样率 `[0,1]` 越界直接启动失败；索引 mapping 维度不匹配亦启动失败。`ChatRouting.Kb` 新增可选 `semantic` 快照，旧 `routing_json` 反序列化保持兼容。
+- `enabled` 仍默认 false；影子观测与真实环境恢复演练尚未执行，开量门槛不变。
 
 **离线门槛实测（2026-11-15，`scripts/route-intents-eval.mjs`，留一法）**
 

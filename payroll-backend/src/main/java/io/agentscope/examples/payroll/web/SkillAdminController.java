@@ -27,6 +27,7 @@ import io.agentscope.examples.payroll.skill.SkillInitRequirements;
 import io.agentscope.examples.payroll.skill.SkillManifests;
 import io.agentscope.examples.payroll.skill.SkillMetrics;
 import io.agentscope.examples.payroll.skill.SkillProjectParser;
+import io.agentscope.examples.payroll.skill.SkillPublishRequest;
 import io.agentscope.examples.payroll.skill.SkillQuality;
 import io.agentscope.examples.payroll.skill.SkillStore;
 import io.agentscope.examples.payroll.skill.SkillSummary;
@@ -58,6 +59,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -81,7 +83,8 @@ public class SkillAdminController {
     static final int MAX_PAGE_SIZE = 200;
 
     /** 管理台路由已占用的段名，技能再叫这些名字会与管理页冲突。 */
-    private static final Set<String> RESERVED_IDS = Set.of("new", "import", "templates", "edit");
+    private static final Set<String> RESERVED_IDS =
+            Set.of("new", "import", "templates", "edit", "publish-requests");
 
     private static final Logger log = LoggerFactory.getLogger(SkillAdminController.class);
 
@@ -94,6 +97,8 @@ public class SkillAdminController {
     private final SkillTemplates templates;
     private final H2AdminRepository adminRepository;
     private final SandboxGateway gateway;
+    /** G4 发布复核开关：默认 off，保存路径与今天一致（提交即生效）。 */
+    private final boolean publishApproval;
     /** 已提交但尚未观测到终态的初始化，用于异步补记 skill.init.finish。 */
     private final Map<String, Long> pendingInit = new ConcurrentHashMap<>();
 
@@ -107,7 +112,8 @@ public class SkillAdminController {
             SkillCreationOriginStore originStore,
             SkillTemplates templates,
             H2AdminRepository adminRepository,
-            SandboxGateway gateway) {
+            SandboxGateway gateway,
+            @Value("${payroll.skill.publish.approval:off}") String publishApproval) {
         this.store = store;
         this.agentRegistry = agentRegistry;
         this.auditService = auditService;
@@ -120,6 +126,7 @@ public class SkillAdminController {
                 gateway == null
                         ? new SandboxClient(SkillExecutionSettings.fromEnvironment())
                         : gateway;
+        this.publishApproval = "on".equalsIgnoreCase(publishApproval == null ? "" : publishApproval.trim());
     }
 
     /** 单元测试与旧调用点：不接数据状态/模板/用户展示名，行为退化为「未知」。 */
@@ -138,7 +145,8 @@ public class SkillAdminController {
                 SkillCreationOriginStore.none(),
                 new SkillTemplates(),
                 null,
-                gateway);
+                gateway,
+                "off");
     }
 
     /**
@@ -183,6 +191,7 @@ public class SkillAdminController {
         result.put("writable", store.writable());
         result.put("location", store.location());
         result.put("sandboxEnabled", sandboxEnabled);
+        result.put("publishApproval", publishApproval);
         result.put("total", matched.size());
         result.put("page", pageNo);
         result.put("size", pageSize);
@@ -557,6 +566,9 @@ public class SkillAdminController {
             @RequestBody SkillInput input,
             @RequestParam(name = "revision", required = false) String revision) {
         AuditContext.markRevision(revision);
+        if (publishApproval) {
+            return stageOrUpdate(id, input, revision);
+        }
         SkillDetail before = store.detail(id);
         SkillSummary saved =
                 store.update(
@@ -571,6 +583,114 @@ public class SkillAdminController {
         putVersion(after, persisted(saved.id()));
         auditService.record("skill.update", "skill", saved.id(), meta(before), after);
         return ApiResponse.ok(saved);
+    }
+
+    /**
+     * G4：复核开启时保存只暂存，指针不前移；关闭时退化为今天的「提交即生效」。
+     * 响应形状不同（{@code pendingApproval=true} + {@code request}），前端据此切换提示文案。
+     */
+    private ApiResponse stageOrUpdate(String id, SkillInput input, String revision) {
+        if (input == null) {
+            throw new PayrollException("请求体不能为空");
+        }
+        SkillDetail before = store.detail(id);
+        SkillPublishRequest request =
+                store.stagePublish(
+                        id,
+                        input.description(),
+                        input.content(),
+                        Boolean.TRUE.equals(input.executionEnabled()),
+                        revision,
+                        input.changeNote(),
+                        operator());
+        auditService.record(
+                "skill.publish.submit", "skill", request.skillId(), meta(before), publishMeta(request));
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("pendingApproval", true);
+        payload.put("request", request);
+        return ApiResponse.ok(payload);
+    }
+
+    /** 显式提交发布（与 PUT 等价，供专门的「提交待审」按钮调用）。 */
+    @PostMapping("/{id}/publish-requests")
+    @RequirePermission(Permissions.SKILL_MANAGE)
+    public ApiResponse submitPublish(
+            @PathVariable String id,
+            @RequestBody SkillInput input,
+            @RequestParam(name = "revision", required = false) String revision) {
+        if (!publishApproval) {
+            return update(id, input, revision);
+        }
+        AuditContext.markRevision(revision);
+        return stageOrUpdate(id, input, revision);
+    }
+
+    /** 待审列表；复核关闭时返回空列表并把 {@code enabled} 置 false，前端据此隐藏页签。 */
+    @GetMapping("/publish-requests")
+    @RequirePermission(Permissions.SKILL_APPROVE)
+    public ApiResponse publishRequests() {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("enabled", publishApproval);
+        payload.put("requests", publishApproval ? store.publishRequests() : List.of());
+        return ApiResponse.ok(payload);
+    }
+
+    @PostMapping("/publish-requests/{requestId}/approve")
+    @RequirePermission(Permissions.SKILL_APPROVE)
+    public ApiResponse approvePublish(
+            @PathVariable long requestId,
+            @RequestParam(name = "revision", required = false) String revision) {
+        requirePublishApproval();
+        AuditContext.markRevision(revision);
+        SkillPublishRequest approved = store.approvePublish(requestId, revision, operator());
+        auditService.record(
+                "skill.publish.approve", "skill", approved.skillId(), null, publishMeta(approved));
+        return ApiResponse.ok(approved);
+    }
+
+    @PostMapping("/publish-requests/{requestId}/reject")
+    @RequirePermission(Permissions.SKILL_APPROVE)
+    public ApiResponse rejectPublish(
+            @PathVariable long requestId,
+            @RequestBody(required = false) ReviewInput input) {
+        requirePublishApproval();
+        SkillPublishRequest rejected =
+                store.rejectPublish(requestId, operator(), input == null ? null : input.note());
+        auditService.record(
+                "skill.publish.reject", "skill", rejected.skillId(), null, publishMeta(rejected));
+        return ApiResponse.ok(rejected);
+    }
+
+    @DeleteMapping("/publish-requests/{requestId}")
+    @RequirePermission(Permissions.SKILL_MANAGE)
+    public ApiResponse withdrawPublish(@PathVariable long requestId) {
+        requirePublishApproval();
+        SkillPublishRequest withdrawn = store.withdrawPublish(requestId, operator());
+        auditService.record(
+                "skill.publish.withdraw",
+                "skill",
+                withdrawn.skillId(),
+                null,
+                publishMeta(withdrawn));
+        return ApiResponse.ok(withdrawn);
+    }
+
+    private void requirePublishApproval() {
+        if (!publishApproval) {
+            throw new PayrollException("发布复核未启用（payroll.skill.publish.approval=off）");
+        }
+    }
+
+    private static Map<String, Object> publishMeta(SkillPublishRequest request) {
+        Map<String, Object> meta = new LinkedHashMap<>();
+        meta.put("targetVersionNo", request.targetVersionNo());
+        meta.put("currentVersionNo", request.currentVersionNo());
+        meta.put("contentHash", request.contentHash());
+        meta.put("changeNote", request.changeNote());
+        meta.put("submittedBy", request.submittedBy());
+        meta.put("state", request.state());
+        putVersion(meta, request.revision(), request.targetVersionNo());
+        return meta;
     }
 
     /**
@@ -1984,5 +2104,9 @@ public class SkillAdminController {
     /** 技能数据初始化请求体；overwrite=true 表示清空现有数据重建。 */
     @JsonNaming(PropertyNamingStrategies.LowerCamelCaseStrategy.class)
     public record DataInitInput(Boolean overwrite) {
+    }
+
+    /** 驳回发布的请求体：原因必填，写进 {@code skill_publish_request.review_note}。 */
+    public record ReviewInput(String note) {
     }
 }

@@ -329,6 +329,7 @@ public class ChatSessionController {
     public ApiResponse send(
             @PathVariable long sessionId,
             @RequestBody(required = false) ChatMessageRequest body,
+            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
             HttpServletRequest request) {
         long userId = userId(request);
         String message = requireMessage(body == null ? null : body.message());
@@ -343,19 +344,23 @@ public class ChatSessionController {
             SemanticCacheContext.set(cacheScope(request));
             ChatAttachmentService.PreparedAttachments attachments =
                     attachmentService.prepare(userId, sessionId, attachmentIds);
-            turn = manager.beginTurn(userId, sessionId, message);
-            attachmentService.bind(userId, sessionId, attachments.ids(), turn.userMessageId());
-            try {
-                runtimeClient.submit(turn, message, attachments.text());
-            } catch (RuntimeException e) {
-                if (manager.turnEvents(userId, sessionId, turn.turnId(), 0L, 1).isEmpty()) {
-                    manager.failTurn(turn, rootMessage(e));
-                    throw new PayrollException("智能体运行期不可达，请稍后再试");
+            ChatSessionManager.TurnStart start =
+                    manager.beginIdempotentTurn(userId, sessionId, message, idempotencyKey);
+            turn = start.turn();
+            if (!start.resumed()) {
+                attachmentService.bind(userId, sessionId, attachments.ids(), turn.userMessageId());
+                try {
+                    runtimeClient.submit(turn, message, attachments.text());
+                } catch (RuntimeException e) {
+                    if (manager.turnEvents(userId, sessionId, turn.turnId(), 0L, 1).isEmpty()) {
+                        manager.failTurn(turn, rootMessage(e));
+                        throw new PayrollException("智能体运行期不可达，请稍后再试");
+                    }
+                    log.warn(
+                            "[运行期] 提交响应异常但事件已产生，转为等待终态：turnId={}，原因={}",
+                            turn.turnId(),
+                            e.getMessage());
                 }
-                log.warn(
-                        "[运行期] 提交响应异常但事件已产生，转为等待终态：turnId={}，原因={}",
-                        turn.turnId(),
-                        e.getMessage());
             }
             ChatTurn finished = awaitTurn(userId, sessionId, turn.turnId());
             if (!ChatTurn.SUCCEEDED.equals(finished.status())) {
@@ -431,6 +436,7 @@ public class ChatSessionController {
     public SseEmitter stream(
             @PathVariable long sessionId,
             @RequestBody(required = false) ChatMessageRequest body,
+            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
             HttpServletRequest request) {
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
         ChatSse.Channel channel = ChatSse.attach(emitter);
@@ -461,6 +467,7 @@ public class ChatSessionController {
                                     message,
                                     attachmentIds,
                                     cacheScope,
+                                    idempotencyKey,
                                     channel));
         } catch (RejectedExecutionException e) {
             chatQuotaService.release(userId);
@@ -495,6 +502,7 @@ public class ChatSessionController {
             String message,
             List<Long> attachmentIds,
             String cacheScope,
+            String idempotencyKey,
             ChatSse.Channel channel) {
         ChatSessionManager.TurnContext turn = null;
         AtomicBoolean finished = new AtomicBoolean(false);
@@ -503,63 +511,72 @@ public class ChatSessionController {
             SemanticCacheContext.set(cacheScope);
             ChatAttachmentService.PreparedAttachments attachments =
                     attachmentService.prepare(userId, sessionId, attachmentIds);
-            turn = manager.beginTurn(userId, sessionId, message);
-            attachmentService.bind(userId, sessionId, attachments.ids(), turn.userMessageId());
+            ChatSessionManager.TurnStart start =
+                    manager.beginIdempotentTurn(userId, sessionId, message, idempotencyKey);
+            turn = start.turn();
+            if (start.resumed()) {
+                // 续流已有轮次：后续任何异常都不得把它标记失败，也不重复提交运行期。
+                finished.set(true);
+            } else {
+                attachmentService.bind(userId, sessionId, attachments.ids(), turn.userMessageId());
+            }
             channel.send(
                     "turn",
                     ChatSse.payload(
                             "turn_id", turn.turnId(),
                             "user_message_id", turn.userMessageId(),
                             "owner_node", turn.ownerNode()));
-            if (!runtimeClient.enabled()) {
-                manager.failTurn(turn, "智能体运行期未配置");
-                finished.set(true);
-                channel.send(
-                        "error",
-                        ChatSse.payload("message", "智能体运行期未配置，暂时无法回答问题"));
-                channel.complete();
-                chatQuotaService.release(userId);
-                quotaReleased.set(true);
-                return;
-            }
-            try {
-                runtimeClient.submit(turn, message, attachments.text());
-                finished.set(true);
-                log.info(
-                        "[运行期] 轮次已提交：sessionId={}，turnId={}",
-                        sessionId,
-                        turn.turnId());
-            } catch (RuntimeException e) {
-                if (!manager.turnEvents(userId, sessionId, turn.turnId(), 0L, 1).isEmpty()) {
-                    log.warn(
-                            "[运行期] 提交响应异常但事件已产生，转为续流：turnId={}，原因={}",
-                            turn.turnId(),
-                            e.getMessage());
+            if (!start.resumed()) {
+                if (!runtimeClient.enabled()) {
+                    manager.failTurn(turn, "智能体运行期未配置");
                     finished.set(true);
-                } else {
-                    log.warn(
-                            "[运行期] 提交失败，不做本机兜底：turnId={}，原因={}",
-                            turn.turnId(),
-                            e.getMessage());
-                    String failure;
-                    String errorText;
-                    if (e instanceof TooManyRequestsException) {
-                        failure = "运行时繁忙";
-                        errorText = "运行时繁忙，请稍后重试";
-                    } else if (e instanceof PayrollUnavailableException) {
-                        failure = "运行时不可用";
-                        errorText = "运行时暂不可用，请稍后再试";
-                    } else {
-                        failure = "智能体运行期不可达";
-                        errorText = "智能体运行期不可达，请稍后再试";
-                    }
-                    manager.failTurn(turn, failure);
-                    finished.set(true);
-                    channel.send("error", ChatSse.payload("message", errorText));
+                    channel.send(
+                            "error",
+                            ChatSse.payload("message", "智能体运行期未配置，暂时无法回答问题"));
                     channel.complete();
                     chatQuotaService.release(userId);
                     quotaReleased.set(true);
                     return;
+                }
+                try {
+                    runtimeClient.submit(turn, message, attachments.text());
+                    finished.set(true);
+                    log.info(
+                            "[运行期] 轮次已提交：sessionId={}，turnId={}",
+                            sessionId,
+                            turn.turnId());
+                } catch (RuntimeException e) {
+                    if (!manager.turnEvents(userId, sessionId, turn.turnId(), 0L, 1).isEmpty()) {
+                        log.warn(
+                                "[运行期] 提交响应异常但事件已产生，转为续流：turnId={}，原因={}",
+                                turn.turnId(),
+                                e.getMessage());
+                        finished.set(true);
+                    } else {
+                        log.warn(
+                                "[运行期] 提交失败，不做本机兜底：turnId={}，原因={}",
+                                turn.turnId(),
+                                e.getMessage());
+                        String failure;
+                        String errorText;
+                        if (e instanceof TooManyRequestsException) {
+                            failure = "运行时繁忙";
+                            errorText = "运行时繁忙，请稍后重试";
+                        } else if (e instanceof PayrollUnavailableException) {
+                            failure = "运行时不可用";
+                            errorText = "运行时暂不可用，请稍后再试";
+                        } else {
+                            failure = "智能体运行期不可达";
+                            errorText = "智能体运行期不可达，请稍后再试";
+                        }
+                        manager.failTurn(turn, failure);
+                        finished.set(true);
+                        channel.send("error", ChatSse.payload("message", errorText));
+                        channel.complete();
+                        chatQuotaService.release(userId);
+                        quotaReleased.set(true);
+                        return;
+                    }
                 }
             }
             // 轮次已交给运行期，尾随被拒也不能回滚轮次状态；客户端可稍后用续流接口恢复。

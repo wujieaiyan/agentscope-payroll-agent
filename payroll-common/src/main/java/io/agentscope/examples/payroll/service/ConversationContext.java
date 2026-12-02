@@ -19,8 +19,14 @@ import java.util.stream.Collectors;
 final class ConversationContext {
 
     static final int KEEP_RECENT_TURNS = 4;
-    static final int COMPRESS_AFTER_TURNS = 6;
-    static final int MAX_CONTEXT_CHARS = 3000;
+    /** 历史预算占「窗口 − 生成预留」的比例；其余留给系统提示、技能正文、工具结果与本轮生成。 */
+    static final double HISTORY_BUDGET_RATIO = 0.30;
+    static final int MIN_HISTORY_BUDGET_TOKENS = 1_200;
+    /** 未注入模型窗口时的回退阈值，保持原有「超过 6 轮或 3000 字」口径。 */
+    static final int LEGACY_HISTORY_BUDGET_TOKENS = 3_000;
+    static final int DEFAULT_COMPRESS_AFTER_TURNS = 6;
+    /** 渲染与压缩保留轮数的上限，避免大窗口把历史段落撑成噪声源。 */
+    static final int MAX_RENDER_TURNS = 12;
     private static final int MAX_COMPRESS_BATCH = 12;
     private static final int SUMMARY_LIMIT = 900;
     private static final int QUESTION_LIMIT = 240;
@@ -38,6 +44,8 @@ final class ConversationContext {
     private int summarizedTurns;
     /** 上下文水位：不大于该 id 的消息已折叠进摘要或按规则省略，之后只按水位往后读取。 */
     private long throughMessageId;
+    private int historyBudgetTokens = LEGACY_HISTORY_BUDGET_TOKENS;
+    private int compressAfterTurns = DEFAULT_COMPRESS_AFTER_TURNS;
     private final List<Turn> turns = new ArrayList<>();
 
     ConversationContext(String summary, int summarizedTurns) {
@@ -156,7 +164,51 @@ final class ConversationContext {
     }
 
     boolean needsCompression() {
-        return turns.size() > COMPRESS_AFTER_TURNS || render().length() > MAX_CONTEXT_CHARS;
+        return turns.size() > compressAfterTurns
+                || renderedQuestionTokens() > historyBudgetTokens;
+    }
+
+    /**
+     * 只估算会进入提示词的最近问题；摘要另有 {@link #SUMMARY_LIMIT} 上限且压缩后依然存在，
+     * 计入预算会让摘要本身反复触发压缩。
+     */
+    private int renderedQuestionTokens() {
+        int start = Math.max(0, turns.size() - compressAfterTurns);
+        int tokens = 0;
+        for (int i = start; i < turns.size(); i++) {
+            tokens += estimateTokens(flatten(turns.get(i).question(), QUESTION_LIMIT));
+        }
+        return tokens;
+    }
+
+    /**
+     * 按模型窗口设置压缩阈值：历史预算取「窗口 − 生成预留」的固定比例，
+     * 可保留轮数由预算除以单轮问题上限得出，窗口越大越晚压缩。
+     *
+     * <p>未配置窗口（≤ 0）时保持 {@link #LEGACY_HISTORY_BUDGET_TOKENS} 与
+     * {@link #DEFAULT_COMPRESS_AFTER_TURNS} 的原有口径。
+     */
+    void applyWindowBudget(int windowTokens, int numPredict) {
+        if (windowTokens <= 0) {
+            return;
+        }
+        int usable = Math.max(0, windowTokens - Math.max(0, numPredict));
+        historyBudgetTokens =
+                Math.max(
+                        MIN_HISTORY_BUDGET_TOKENS,
+                        (int) Math.round(usable * HISTORY_BUDGET_RATIO));
+        compressAfterTurns =
+                Math.max(
+                        KEEP_RECENT_TURNS + 2,
+                        Math.min(MAX_RENDER_TURNS, historyBudgetTokens / QUESTION_LIMIT));
+    }
+
+    int historyBudgetTokens() {
+        return historyBudgetTokens;
+    }
+
+    int compressAfterTurns() {
+        return compressAfterTurns;
     }
 
     /** 需要折叠的较早轮次；最近 {@link #KEEP_RECENT_TURNS} 轮必须保留原文。 */
@@ -283,7 +335,7 @@ final class ConversationContext {
             builder.append("无\n");
         } else {
             // 即使摘要暂时落后，也只渲染最近几轮，保证单轮提示词有界。
-            int start = Math.max(0, turns.size() - COMPRESS_AFTER_TURNS);
+            int start = Math.max(0, turns.size() - compressAfterTurns);
             for (int i = start; i < turns.size(); i++) {
                 builder.append("- ")
                         .append(flatten(turns.get(i).question(), QUESTION_LIMIT))
@@ -325,6 +377,21 @@ final class ConversationContext {
             return "";
         }
         return truncate(text.replaceAll("\\s+", " ").trim(), limit);
+    }
+
+    /** 中文按 1 字符 1 token，其余按 4 字符 1 token 估算，与技能预算口径一致。 */
+    private static int estimateTokens(String text) {
+        if (text == null || text.isEmpty()) {
+            return 0;
+        }
+        int wide = 0;
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) >= 0x2E80) {
+                wide++;
+            }
+        }
+        int narrow = text.length() - wide;
+        return wide + (narrow + 3) / 4;
     }
 
     /** 摘要由小模型生成，必须在代码层兜底删掉含金额或比例的整句，避免模型复述过期数值。 */

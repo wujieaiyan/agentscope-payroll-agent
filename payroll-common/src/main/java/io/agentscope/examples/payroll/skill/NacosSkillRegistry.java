@@ -4,6 +4,7 @@ import io.agentscope.core.skill.AgentSkill;
 import io.agentscope.core.skill.util.MarkdownSkillParser;
 import io.agentscope.examples.payroll.domain.PayrollConflictException;
 import io.agentscope.examples.payroll.domain.PayrollException;
+import io.agentscope.examples.payroll.service.AdminWriteLock;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -103,6 +104,7 @@ public final class NacosSkillRegistry implements SkillStore {
     private final SkillFileSettings fileSettings;
     private final NacosConfigClient client;
     private final long ttlMillis;
+    private final AdminWriteLock writeLock;
 
     private volatile Snapshot snapshot;
     private volatile long lastSuccessfulListAt;
@@ -118,11 +120,18 @@ public final class NacosSkillRegistry implements SkillStore {
 
     /** Spring 装配入口：file-cache 上限来自 application-common.yml，便于统一调参与回滚。 */
     public NacosSkillRegistry(int fileCacheMaxEntries, long fileCacheMaxBytes) {
+        this(fileCacheMaxEntries, fileCacheMaxBytes, AdminWriteLock.disabled());
+    }
+
+    /** Spring 装配入口：管理面写锁跨副本互斥，读路径不受影响。 */
+    public NacosSkillRegistry(
+            int fileCacheMaxEntries, long fileCacheMaxBytes, AdminWriteLock writeLock) {
         this(
                 NacosSkillSettings.fromEnvironment(),
                 SkillFileSettings.fromEnvironment(),
                 fileCacheMaxEntries,
-                fileCacheMaxBytes);
+                fileCacheMaxBytes,
+                writeLock);
     }
 
     public NacosSkillRegistry(NacosSkillSettings settings) {
@@ -130,7 +139,12 @@ public final class NacosSkillRegistry implements SkillStore {
     }
 
     NacosSkillRegistry(NacosSkillSettings settings, SkillFileSettings fileSettings) {
-        this(settings, fileSettings, DEFAULT_FILE_CACHE_MAX_ENTRIES, DEFAULT_FILE_CACHE_MAX_BYTES);
+        this(
+                settings,
+                fileSettings,
+                DEFAULT_FILE_CACHE_MAX_ENTRIES,
+                DEFAULT_FILE_CACHE_MAX_BYTES,
+                AdminWriteLock.disabled());
     }
 
     NacosSkillRegistry(
@@ -138,11 +152,21 @@ public final class NacosSkillRegistry implements SkillStore {
             SkillFileSettings fileSettings,
             int fileCacheMaxEntries,
             long fileCacheMaxBytes) {
+        this(settings, fileSettings, fileCacheMaxEntries, fileCacheMaxBytes, AdminWriteLock.disabled());
+    }
+
+    NacosSkillRegistry(
+            NacosSkillSettings settings,
+            SkillFileSettings fileSettings,
+            int fileCacheMaxEntries,
+            long fileCacheMaxBytes,
+            AdminWriteLock writeLock) {
         this.settings = settings;
         this.fileSettings = fileSettings == null ? SkillFileSettings.defaults() : fileSettings;
         this.client = new NacosConfigClient(settings);
         this.ttlMillis = settings.ttl().toMillis();
         this.fileCache = new FileCache(fileCacheMaxEntries, fileCacheMaxBytes);
+        this.writeLock = writeLock == null ? AdminWriteLock.disabled() : writeLock;
     }
 
     private static int envInt(String key, int defaultValue) {
@@ -290,6 +314,11 @@ public final class NacosSkillRegistry implements SkillStore {
     @Override
     public synchronized List<SkillFilePackage.Summary> replaceFiles(
             String id, List<SkillFilePackage.SkillFile> files) {
+        return writeLock.call(skillLockKey(id), () -> replaceFilesLocked(id, files));
+    }
+
+    private List<SkillFilePackage.Summary> replaceFilesLocked(
+            String id, List<SkillFilePackage.SkillFile> files) {
         requireWritable();
         String skillId = normalizeId(id);
         RemoteSkill remote = snapshot().byId().get(skillId);
@@ -329,6 +358,10 @@ public final class NacosSkillRegistry implements SkillStore {
 
     @Override
     public synchronized boolean deleteFile(String id, String path) {
+        return writeLock.call(skillLockKey(id), () -> deleteFileLocked(id, path));
+    }
+
+    private boolean deleteFileLocked(String id, String path) {
         requireWritable();
         String skillId = normalizeId(id);
         String normalized = SkillFilePackage.normalizePath(path);
@@ -354,6 +387,13 @@ public final class NacosSkillRegistry implements SkillStore {
     @Override
     public synchronized SkillSummary create(
             String id, String description, String content, boolean executionEnabled) {
+        return writeLock.call(
+                skillLockKey(id),
+                () -> createLocked(id, description, content, executionEnabled));
+    }
+
+    private SkillSummary createLocked(
+            String id, String description, String content, boolean executionEnabled) {
         requireWritable();
         String skillId = normalizeId(id);
         if (exists(skillId)) {
@@ -364,6 +404,13 @@ public final class NacosSkillRegistry implements SkillStore {
 
     @Override
     public synchronized SkillSummary update(
+            String id, String description, String content, boolean executionEnabled) {
+        return writeLock.call(
+                skillLockKey(id),
+                () -> updateLocked(id, description, content, executionEnabled));
+    }
+
+    private SkillSummary updateLocked(
             String id, String description, String content, boolean executionEnabled) {
         requireWritable();
         String skillId = normalizeId(id);
@@ -382,10 +429,16 @@ public final class NacosSkillRegistry implements SkillStore {
     @Override
     public synchronized SkillSummary importProject(
             SkillProjectParser.ParsedProject project, boolean overwrite) {
-        requireWritable();
         if (project == null) {
             throw new PayrollException("技能项目不能为空");
         }
+        return writeLock.call(
+                skillLockKey(project.id()), () -> importProjectLocked(project, overwrite));
+    }
+
+    private SkillSummary importProjectLocked(
+            SkillProjectParser.ParsedProject project, boolean overwrite) {
+        requireWritable();
         String skillId = normalizeId(project.id());
         RemoteSkill existing = snapshot().byId().get(skillId);
         boolean builtin = RoleSkills.ids().contains(skillId);
@@ -459,6 +512,10 @@ public final class NacosSkillRegistry implements SkillStore {
 
     @Override
     public synchronized boolean delete(String id) {
+        return writeLock.call(skillLockKey(id), () -> deleteLocked(id));
+    }
+
+    private boolean deleteLocked(String id) {
         requireWritable();
         String skillId = normalizeId(id);
         RemoteSkill remote = snapshot().byId().get(skillId);
@@ -496,6 +553,11 @@ public final class NacosSkillRegistry implements SkillStore {
     private void dropSnapshot() {
         snapshot = null;
         SkillRepositories.invalidateShared();
+    }
+
+    /** 按技能 ID 互斥：同一技能正文与文件包的写操作在副本间串行。 */
+    private static String skillLockKey(String id) {
+        return "skill:" + normalizeId(id);
     }
 
     private SkillSummary save(

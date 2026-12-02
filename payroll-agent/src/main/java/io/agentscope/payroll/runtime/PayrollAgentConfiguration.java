@@ -2,13 +2,17 @@ package io.agentscope.payroll.runtime;
 
 import io.agentscope.examples.payroll.agent.DevLlmTaskRunner;
 import io.agentscope.examples.payroll.agent.KbRoutingPolicy;
+import io.agentscope.examples.payroll.agent.McpScopeFilter;
 import io.agentscope.examples.payroll.agent.McpServerConfig;
 import io.agentscope.examples.payroll.agent.PayrollAgentFactory;
 import io.agentscope.examples.payroll.agent.PayrollRouteBucket;
 import io.agentscope.examples.payroll.agent.PayrollRouteCache;
 import io.agentscope.examples.payroll.agent.PayrollRouteMode;
+import io.agentscope.examples.payroll.agent.RouteIntentClassifier;
 import io.agentscope.examples.payroll.agent.SemanticRouteClassifier;
+import io.agentscope.examples.payroll.agent.SemanticRouteLifecycle;
 import io.agentscope.examples.payroll.agent.SemanticRouteSettings;
+import io.agentscope.examples.payroll.agent.SemanticShadowRecorder;
 import io.agentscope.examples.payroll.agent.ToolSafety;
 import io.agentscope.examples.payroll.db.DevArtifactStore;
 import io.agentscope.examples.payroll.db.DevTaskStore;
@@ -32,7 +36,11 @@ import io.agentscope.examples.payroll.profile.UserProfileModelClient;
 import io.agentscope.examples.payroll.profile.UserProfileRecorder;
 import io.agentscope.examples.payroll.profile.UserProfileService;
 import io.agentscope.examples.payroll.profile.UserProfileStore;
+import io.agentscope.examples.payroll.prompt.PromptOverridePolicy;
+import io.agentscope.examples.payroll.prompt.PromptOverrideStore;
 import io.agentscope.examples.payroll.router.AgentRouter;
+import io.agentscope.examples.payroll.router.AgentRouterSettings;
+import io.agentscope.examples.payroll.router.FallbackRoutingRules;
 import io.agentscope.examples.payroll.router.PayrollRouteAdvisor;
 import io.agentscope.examples.payroll.service.AgentStatsService;
 import io.agentscope.examples.payroll.service.AuditService;
@@ -99,6 +107,13 @@ public class PayrollAgentConfiguration {
         return new ToolSafety(properties.safetyOverrides(), trustReadOnlyHints, mcpReadOnly);
     }
 
+    /** MCP 作用域（G1）：global 保持「环境声明即全体可见」；declared 仅注册智能体声明过的服务。 */
+    @Bean
+    public ApplicationRunner mcpScopeConfigurer(
+            @Value("${payroll.mcp.scope:global}") String scope) {
+        return args -> McpScopeFilter.configure(scope);
+    }
+
     /** 模型连接注册表与凭证服务注入静态工厂；本节点所有会话共用同一解析结果。 */
     @Bean
     public ApplicationRunner modelFactoryConfigurer(
@@ -118,6 +133,26 @@ public class PayrollAgentConfiguration {
      * 用量记录器接线：本节点所有模型调用经 {@code onModelCall} 中间件落 {@code llm_usage}，
      * 异步写入避免 JDBC 阻塞模型流；Web 端读取同一张表出看板。
      */
+    /**
+     * 提示词覆盖刷新（G2）：开关关闭时只清空快照、不查库不起线程；开启后按技能失效同一间隔轮询，
+     * 指纹变化才重建快照，失败保留旧快照。
+     */
+    @Bean(destroyMethod = "close")
+    public PromptOverrideRefresher promptOverrideRefresher(
+            PromptOverrideStore store,
+            @Value("${payroll.prompt.override.enabled:false}") boolean enabled,
+            @Value("${payroll.prompt.override.rollout:off}") String rollout,
+            @Value("${payroll.prompt.override.tunable-keys:}") String tunableKeys,
+            @Value("${payroll.prompt.override.instance-id:}") String instanceId,
+            @Value("${payroll.skill.invalidation.poll-ms:15000}") long pollMillis) {
+        PromptOverridePolicy policy =
+                PromptOverridePolicy.of(enabled, rollout, tunableKeys, instanceId);
+        PromptOverrideRefresher refresher =
+                new PromptOverrideRefresher(store, policy, pollMillis);
+        refresher.start();
+        return refresher;
+    }
+
     @Bean
     public ApplicationRunner llmUsageRecorderConfigurer(LlmUsageStore usageStore) {
         return args -> {
@@ -399,7 +434,7 @@ public class PayrollAgentConfiguration {
                 PayrollAgentFactory::utilityVersionKey,
                 () ->
                         PayrollAgentFactory.createUtilityAgent(
-                                TeamLlmClient.AGENT_NAME, TeamLlmClient.SYSTEM_PROMPT, 1),
+                                TeamLlmClient.AGENT_NAME, TeamLlmClient.systemPrompt(), 1),
                 maxConcurrent);
     }
 
@@ -487,17 +522,20 @@ public class PayrollAgentConfiguration {
             @Value("${payroll.chat.kb-context.creative-no-kb:false}") boolean creativeNoKb,
             @Value("${payroll.router.cache.enabled:true}") boolean cacheEnabled,
             @Value("${payroll.router.cache.ttl-seconds:300}") long cacheTtlSeconds,
-            @Value("${payroll.router.cache.max-entries:512}") int cacheMaxEntries) {
+            @Value("${payroll.router.cache.max-entries:512}") int cacheMaxEntries,
+            @Value("${payroll.router.fallback.rules-file:}") String fallbackRulesFile) {
+        FallbackRoutingRules.configure(fallbackRulesFile);
         AgentRouter router =
                 new AgentRouter(
                         teamLlmClient,
-                        enabled,
-                        minConfidence,
                         java.time.Duration.ofMillis(Math.max(500L, timeoutMs)),
-                        creativeNoKb,
-                        cacheEnabled,
-                        cacheTtlSeconds,
-                        cacheMaxEntries);
+                        new AgentRouterSettings(
+                                enabled,
+                                minConfidence,
+                                creativeNoKb,
+                                cacheEnabled,
+                                cacheTtlSeconds,
+                                cacheMaxEntries));
         log.info(
                 "[智能体路由] {}，超时={}ms，置信度阈值={}，创作类不检索={}，路由缓存={}（ttl={}s，max={}）",
                 router.enabled() ? "已启用" : "未启用",
@@ -569,7 +607,7 @@ public class PayrollAgentConfiguration {
             @Value("${payroll.router.semantic.enabled:false}") boolean enabled,
             @Value("${payroll.router.semantic.min-score:0.55}") double minScore,
             @Value("${payroll.router.semantic.margin:0.05}") double margin,
-            @Value("${payroll.router.semantic.index:payroll-route-intents}") String index,
+            @Value("${payroll.router.semantic.index:}") String index,
             @Value("${payroll.router.semantic.timeout-ms:150}") int timeoutMs,
             @Value("${payroll.router.semantic.seed-timeout-seconds:60}") int seedTimeoutSeconds,
             @Value("${payroll.router.semantic.es-url:http://localhost:9200}") String esUrl,
@@ -579,7 +617,15 @@ public class PayrollAgentConfiguration {
                     String embeddingBaseUrl,
             @Value("${payroll.router.semantic.embedding-model:qwen3-embedding:0.6b}")
                     String embeddingModel,
-            @Value("${payroll.router.semantic.embedding-dim:1024}") int embeddingDim) {
+            @Value("${payroll.router.semantic.embedding-dim:1024}") int embeddingDim,
+            @Value("${payroll.router.semantic.top-mode:collapse}") String topMode,
+            @Value("${payroll.router.semantic.shadow:false}") boolean shadow,
+            @Value("${payroll.router.semantic.shadow-sample-rate:0.1}") double shadowSampleRate,
+            @Value("${payroll.router.semantic.shadow-dir:logs/semantic-shadow}") String shadowDir,
+            @Value("${payroll.router.semantic.shadow-salt:payroll-semantic-shadow}") String shadowSalt,
+            @Value("${payroll.router.semantic.shadow-retention-days:30}") int shadowRetentionDays,
+            @Value("${payroll.router.semantic.auto-recover:true}") boolean autoRecover,
+            @Value("${payroll.router.semantic.probe-interval-ms:30000}") int probeIntervalMs) {
         return new SemanticRouteSettings(
                 enabled,
                 minScore,
@@ -592,46 +638,68 @@ public class PayrollAgentConfiguration {
                 esPassword,
                 embeddingBaseUrl,
                 embeddingModel,
-                embeddingDim);
+                embeddingDim,
+                topMode,
+                shadow,
+                shadowSampleRate,
+                shadowDir,
+                shadowSalt,
+                shadowRetentionDays,
+                autoRecover,
+                probeIntervalMs);
     }
 
-    /** L1 语义路由：关闭或初始化失败时返回禁用实例，调用方按 L0 + L2 继续。 */
+    /** 影子事件记录器：仅在 enabled && shadow 时创建线程；关闭时零副作用。 */
     @Bean(destroyMethod = "close")
-    public SemanticRouteClassifier routeSemanticClassifier(SemanticRouteSettings settings) {
-        return SemanticRouteClassifier.start(settings);
+    public SemanticShadowRecorder semanticShadowRecorder(SemanticRouteSettings settings) {
+        if (!settings.enabled() || !settings.shadow()) {
+            return SemanticShadowRecorder.disabled();
+        }
+        log.info(
+                "[知识库][语义][影子] 已开启：目录={}，采样率={}，保留 {} 天",
+                settings.shadowDir(),
+                settings.shadowSampleRate(),
+                settings.shadowRetentionDays());
+        return SemanticShadowRecorder.start(
+                Path.of(settings.shadowDir()),
+                settings.shadowSampleRate(),
+                settings.shadowSalt(),
+                settings.shadowRetentionDays());
+    }
+
+    /** L1 语义路由：生命周期持有可替换实例，启动失败按退避自愈，重建期间旧实例继续服务。 */
+    @Bean(destroyMethod = "close")
+    public SemanticRouteLifecycle routeSemanticClassifier(SemanticRouteSettings settings) {
+        return new SemanticRouteLifecycle(
+                () -> SemanticRouteClassifier.start(settings),
+                settings.autoRecover(),
+                settings.probeIntervalMs());
     }
 
     /** 规格 7：薪酬语义桶独立索引；off 档不初始化，避免无谓的嵌入与 ES 连接。 */
     @Bean(destroyMethod = "close")
-    public SemanticRouteClassifier payrollRouteSemanticClassifier(
+    public SemanticRouteLifecycle payrollRouteSemanticClassifier(
             SemanticRouteSettings settings,
             @Value("${payroll.router.semantic.payroll-mode:off}") String payrollMode,
-            @Value("${payroll.router.semantic.payroll-index:payroll-route-intents-payroll}")
-                    String payrollIndex) {
+            @Value("${payroll.router.semantic.payroll-index:}") String payrollIndex) {
         PayrollRouteMode mode = PayrollRouteMode.parse(payrollMode);
         if (!mode.semanticEnabled()) {
             log.info("[薪酬语义] 未启用（payroll.router.semantic.payroll-mode=off）");
-            return SemanticRouteClassifier.disabled("薪酬语义未启用");
+            return new SemanticRouteLifecycle(
+                    () -> SemanticRouteClassifier.disabled("薪酬语义未启用"),
+                    false,
+                    settings.probeIntervalMs());
         }
-        SemanticRouteSettings payrollSettings =
-                new SemanticRouteSettings(
-                        settings.enabled(),
-                        settings.minScore(),
-                        settings.margin(),
-                        payrollIndex,
-                        settings.timeoutMs(),
-                        settings.seedTimeoutSeconds(),
-                        settings.esUrl(),
-                        settings.esUsername(),
-                        settings.esPassword(),
-                        settings.embeddingBaseUrl(),
-                        settings.embeddingModel(),
-                        settings.embeddingDim());
-        return SemanticRouteClassifier.start(
-                payrollSettings,
-                "/routing/payroll-route-intents.json",
-                payrollIndex,
-                PayrollRouteBucket.ALL);
+        SemanticRouteSettings payrollSettings = settings.withIndex(payrollIndex);
+        return new SemanticRouteLifecycle(
+                () ->
+                        SemanticRouteClassifier.start(
+                                payrollSettings,
+                                "/routing/payroll-route-intents.json",
+                                payrollSettings.index(),
+                                PayrollRouteBucket.ALL),
+                settings.autoRecover(),
+                settings.probeIntervalMs());
     }
 
     /** 规格 7.3：多实例部署必须共享 Redis；无 Redis 时 cache 档自动退化为每次调用模型。 */
@@ -651,7 +719,7 @@ public class PayrollAgentConfiguration {
     public PayrollRouteAdvisor payrollRouteAdvisor(
             @Value("${payroll.router.semantic.payroll-mode:off}") String payrollMode,
             @Value("${payroll.chat.kb-policy.follow-up-max-chars:20}") int cacheUnsafeMaxChars,
-            @Qualifier("payrollRouteSemanticClassifier") SemanticRouteClassifier payrollSemantic,
+            @Qualifier("payrollRouteSemanticClassifier") RouteIntentClassifier payrollSemantic,
             PayrollRouteCache payrollRouteCache) {
         PayrollRouteMode mode = PayrollRouteMode.parse(payrollMode);
         log.info(
@@ -680,8 +748,9 @@ public class PayrollAgentConfiguration {
             ActiveTeamService activeTeamService,
             ToolSafety toolSafety,
             AgentRouter router,
-            @Qualifier("routeSemanticClassifier") SemanticRouteClassifier semantic,
+            @Qualifier("routeSemanticClassifier") RouteIntentClassifier semantic,
             @Qualifier("payrollRouteAdvisor") PayrollRouteAdvisor payrollRouteAdvisor,
+            SemanticShadowRecorder semanticShadowRecorder,
             KbChatSettings kbChatSettings,
             KbContextPrefetcher kbContextPrefetcher,
             @Value("${payroll.orchestrator:legacy}") String orchestrator,
@@ -752,7 +821,8 @@ public class PayrollAgentConfiguration {
                         payrollRouteAdvisor,
                         kbChatSettings,
                         kbContextPrefetcher,
-                        contextWindow);
+                        contextWindow,
+                        semanticShadowRecorder);
     }
 
     /** 逗号分隔的工具名；空值表示不强制，默认值由 application-common.yml 提供。 */

@@ -30,6 +30,16 @@
 
     <build>
         <finalName>payroll-backend</finalName>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <!-- 基线提示词只在 payroll-agent 里维护；Web 端读取基线做漂移比对与编辑回显，因此复制一份。 -->
+            <resource>
+                <directory>../payroll-agent/src/main/resources/prompts</directory>
+                <targetPath>prompts</targetPath>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>

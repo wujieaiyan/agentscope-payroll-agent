@@ -18,6 +18,7 @@ import WorkbenchBody from './tabs/WorkbenchBody.vue';
 import WorkbenchFiles from './tabs/WorkbenchFiles.vue';
 import WorkbenchData from './tabs/WorkbenchData.vue';
 import WorkbenchVersions from './tabs/WorkbenchVersions.vue';
+import WorkbenchApproval from './tabs/WorkbenchApproval.vue';
 import WorkbenchBindings from './tabs/WorkbenchBindings.vue';
 import { dataStatusMeta, displayUser } from './rules';
 
@@ -25,7 +26,7 @@ const route = useRoute();
 const router = useRouter();
 const env = useSkillEnv();
 
-const TAB_KEYS = ['overview', 'body', 'files', 'data', 'versions', 'bindings'];
+const BASE_TAB_KEYS = ['overview', 'body', 'files', 'data', 'versions', 'bindings'];
 const TAB_ALIASES = { references: 'files', scripts: 'files' };
 
 const detail = ref(null);
@@ -43,10 +44,15 @@ let loadSeq = 0;
 
 const skillId = computed(() => String(route.params.id || ''));
 
+// G4 发布复核开启时才出现「待审」页签；关闭态保持落地前的六页签。
+const tabKeys = computed(() =>
+  env.value?.publishApproval ? [...BASE_TAB_KEYS, 'approval'] : BASE_TAB_KEYS
+);
+
 const activeTab = computed(() => {
   const raw = String(route.params.tab || 'overview');
   const requested = TAB_ALIASES[raw] || raw;
-  return TAB_KEYS.includes(requested) ? requested : 'overview';
+  return tabKeys.value.includes(requested) ? requested : 'overview';
 });
 
 const users = computed(() => overview.value?.users || {});
@@ -115,14 +121,18 @@ const versionLabel = computed(() =>
   isDb.value && versionNo.value > 0 ? `v${versionNo.value}` : '—'
 );
 
-const tabs = computed(() => [
-  { key: 'overview', label: '概览' },
-  { key: 'body', label: '正文' },
-  { key: 'files', label: '文件', count: filesBadge.value },
-  { key: 'data', label: '数据', dot: dataMeta.value.key === 'attention' },
-  { key: 'versions', label: '版本', count: versionsBadge.value },
-  { key: 'bindings', label: '绑定', count: bindings.value.length },
-]);
+const tabs = computed(() => {
+  const list = [
+    { key: 'overview', label: '概览' },
+    { key: 'body', label: '正文' },
+    { key: 'files', label: '文件', count: filesBadge.value },
+    { key: 'data', label: '数据', dot: dataMeta.value.key === 'attention' },
+    { key: 'versions', label: '版本', count: versionsBadge.value },
+  ];
+  if (env.value?.publishApproval) list.push({ key: 'approval', label: '待审' });
+  list.push({ key: 'bindings', label: '绑定', count: bindings.value.length });
+  return list;
+});
 
 const canEdit = computed(
   () => writable.value && detail.value?.source !== 'builtin'
@@ -207,7 +217,7 @@ async function fetchAll(initial = false) {
 
 function goTab(key) {
   menuOpen.value = false;
-  if (!TAB_KEYS.includes(key) || key === activeTab.value) return;
+  if (!tabKeys.value.includes(key) || key === activeTab.value) return;
   router.replace({ name: 'skill-workbench', params: { id: skillId.value, tab: key } });
 }
 
@@ -442,6 +452,16 @@ onUnmounted(() => {
             :writable="writable"
             :users="users"
             :current-version-no="versionNo"
+            @changed="fetchAll(false)"
+          />
+          <WorkbenchApproval
+            v-else-if="activeTab === 'approval'"
+            :skill-id="detail.id"
+            :source="detail.source"
+            :users="users"
+            :current-version-no="versionNo"
+            :current-description="detail.description || ''"
+            :current-execution-enabled="Boolean(detail.executionEnabled)"
             @changed="fetchAll(false)"
           />
           <WorkbenchBindings

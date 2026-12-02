@@ -8,6 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.domain.AgentDefinition;
 import io.agentscope.examples.payroll.skill.RoleSkills;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -72,14 +75,71 @@ class AgentRouterTest {
     }
 
     @Test
+    void fallbackPrefersSpecificDomainOverGenericCreation() {
+        AgentDefinition video = tagged("video-001", "视频编辑", "视频剪辑与特效", "视频");
+        AgentDefinition picked =
+                AgentRouter.fallbackAgent("创作一个视频", List.of(POETRY_AGENT, video), null);
+        assertNotNull(picked);
+        assertEquals("video-001", picked.id(), "具体域应压过泛创作桶");
+    }
+
+    @Test
+    void fallbackMatchesAsciiTriggersOnWordBoundaryOnly() {
+        AgentDefinition chat = tagged("chat-001", "情感专家", "闲聊与情感陪伴", "情感");
+        assertNull(
+                AgentRouter.fallbackAgent("which report should I send", List.of(chat), null),
+                "which 里的 hi 不算问候");
+        AgentDefinition picked = AgentRouter.fallbackAgent("hi", List.of(chat), null);
+        assertNotNull(picked);
+        assertEquals("chat-001", picked.id());
+    }
+
+    @Test
+    void externalRulesFileOverridesBaseline() throws Exception {
+        Path file = Files.createTempFile("router-fallback-", ".json");
+        Files.writeString(
+                file,
+                "{\"buckets\":[{\"name\":\"astro\",\"priority\":80,"
+                        + "\"triggers\":[\"星空\"],\"domains\":[\"天文\"]}]}",
+                StandardCharsets.UTF_8);
+        try {
+            FallbackRoutingRules.configure(file.toString());
+            AgentDefinition astro = tagged("astro-001", "天文专家", "星空与天文科普", "天文");
+            AgentDefinition chat = tagged("chat-001", "情感专家", "闲聊", "情感");
+            AgentDefinition picked =
+                    AgentRouter.fallbackAgent("给我讲讲星空", List.of(chat, astro), null);
+            assertNotNull(picked);
+            assertEquals("astro-001", picked.id());
+        } finally {
+            FallbackRoutingRules.configure(null);
+            Files.deleteIfExists(file);
+        }
+    }
+
+    @Test
+    void invalidExternalRulesKeepBaseline() throws Exception {
+        Path file = Files.createTempFile("router-fallback-bad-", ".json");
+        Files.writeString(file, "{\"buckets\":[", StandardCharsets.UTF_8);
+        try {
+            FallbackRoutingRules.configure(file.toString());
+            AgentDefinition chat = tagged("chat-001", "情感专家", "闲聊与情感陪伴", "情感");
+            AgentDefinition picked = AgentRouter.fallbackAgent("你好", List.of(chat), null);
+            assertNotNull(picked);
+            assertEquals("chat-001", picked.id(), "外部规则损坏时回落 classpath 基线");
+        } finally {
+            FallbackRoutingRules.configure(null);
+            Files.deleteIfExists(file);
+        }
+    }
+
+    @Test
     void routesToCandidateAgent() {
         AgentRouter router =
                 new AgentRouter(
                         (instruction, question, key) ->
                                 "{\"target\":\"agent\",\"agent_id\":\"policy-001\","
                                         + "\"reason\":\"制度问答\",\"confidence\":0.86}",
-                        true,
-                        0.55D);
+                        AgentRouterSettings.base(true, 0.55D));
         RouteDecision decision =
                 router.decide("年假政策是什么？", List.of(POLICY_AGENT), false, "1:1");
         assertNotNull(decision);
@@ -100,8 +160,7 @@ class AgentRouterTest {
                             return "{\"target\":\"pipeline\",\"agent_id\":\"\","
                                     + "\"reason\":\"需要核算\",\"confidence\":0.9}";
                         },
-                        true,
-                        0.55D);
+                        AgentRouterSettings.base(true, 0.55D));
         router.decide("算一下 11 月工资", List.of(POLICY_AGENT), true, "1:1");
         assertTrue(prompt.get().contains("policy-001 | 制度专家"));
         assertTrue(prompt.get().contains("团队可用：是"));
@@ -159,7 +218,10 @@ class AgentRouterTest {
 
     @Test
     void fallsBackWhenModelReturnsNull() {
-        AgentRouter router = new AgentRouter((instruction, question, key) -> null, true, 0.55D);
+        AgentRouter router =
+                new AgentRouter(
+                        (instruction, question, key) -> null,
+                        AgentRouterSettings.base(true, 0.55D));
         RouteDecision decision =
                 router.decide("问题", List.of(POLICY_AGENT), false, "1:1");
         assertFalse(decision.routed());
@@ -173,8 +235,7 @@ class AgentRouterTest {
                         (instruction, question, key) -> {
                             throw new IllegalStateException("模型超时");
                         },
-                        true,
-                        0.55D);
+                        AgentRouterSettings.base(true, 0.55D));
         RouteDecision decision =
                 router.decide("问题", List.of(POLICY_AGENT), false, "1:1");
         assertFalse(decision.routed());
@@ -295,38 +356,62 @@ class AgentRouterTest {
                 - （无可用单智能体）
                 团队可用：是
                 """;
-        assertEquals(expected, AgentRouter.instruction(List.of(), true, true));
-        assertTrue(AgentRouter.instruction(List.of(), true, false).contains("need_kb"));
-        assertTrue(AgentRouter.instruction(List.of(), true, false).contains("kb_kind"));
+        assertEquals(
+                expected,
+                RoutePromptBuilder.build(List.of(), true, RoutePromptContext.basic(true)));
+        assertTrue(
+                RoutePromptBuilder.build(List.of(), true, RoutePromptContext.basic(false))
+                        .contains("need_kb"));
+        assertTrue(
+                RoutePromptBuilder.build(List.of(), true, RoutePromptContext.basic(false))
+                        .contains("kb_kind"));
     }
 
     @Test
     void nonPayrollInstructionCoversCreativeWriting() {
-        String prompt = AgentRouter.instruction(List.of(POLICY_AGENT), false, false);
+        String prompt =
+                RoutePromptBuilder.build(
+                        List.of(POLICY_AGENT), false, RoutePromptContext.basic(false));
         assertTrue(prompt.contains("创作类判定"));
         assertTrue(prompt.contains("不要因为句中出现“写”“创作”等字样就选办公文书专家"));
     }
 
     @Test
     void nonPayrollInstructionKeepsExecutorIndependentOfKbNeed() {
-        String prompt = AgentRouter.instruction(List.of(POLICY_AGENT), false, false);
+        String prompt =
+                RoutePromptBuilder.build(
+                        List.of(POLICY_AGENT), false, RoutePromptContext.basic(false));
         assertTrue(prompt.contains("need_kb 只决定是否给执行者补充资料，不决定由谁回答"));
         assertTrue(prompt.contains("不要因为需要检索就改选 \"pipeline\""));
 
-        String payroll = AgentRouter.instruction(List.of(POLICY_AGENT), true, true);
+        String payroll =
+                RoutePromptBuilder.build(
+                        List.of(POLICY_AGENT), true, RoutePromptContext.basic(true));
         assertFalse(payroll.contains("need_kb 只决定是否给执行者补充资料"));
     }
 
     @Test
     void creativeNoKbSectionOnlyWhenEnabledAndNonPayroll() {
-        String enabled = AgentRouter.instruction(List.of(POLICY_AGENT), false, false, null, true);
+        String enabled =
+                RoutePromptBuilder.build(
+                        List.of(POLICY_AGENT),
+                        false,
+                        RoutePromptContext.withCreativeNoKb(false, true));
         assertTrue(enabled.contains("创作类检索判定"));
         assertTrue(enabled.contains("need_kb=false"));
 
-        String disabled = AgentRouter.instruction(List.of(POLICY_AGENT), false, false, null, false);
+        String disabled =
+                RoutePromptBuilder.build(
+                        List.of(POLICY_AGENT),
+                        false,
+                        RoutePromptContext.withCreativeNoKb(false, false));
         assertFalse(disabled.contains("创作类检索判定"));
 
-        String payroll = AgentRouter.instruction(List.of(POLICY_AGENT), true, true, null, true);
+        String payroll =
+                RoutePromptBuilder.build(
+                        List.of(POLICY_AGENT),
+                        true,
+                        RoutePromptContext.withCreativeNoKb(true, true));
         assertFalse(payroll.contains("创作类检索判定"));
     }
 
@@ -341,9 +426,7 @@ class AgentRouterTest {
                             return "{\"target\":\"pipeline\",\"agent_id\":\"\","
                                     + "\"reason\":\"创作\",\"confidence\":0.9}";
                         },
-                        true,
-                        0.55D,
-                        true);
+                        AgentRouterSettings.base(true, 0.55D).withCreativeNoKb(true));
         router.decide("写一首关于饺子的诗", List.of(POETRY_AGENT), false, "1:1");
         assertTrue(prompt.get().contains("创作类检索判定"));
     }
@@ -351,23 +434,32 @@ class AgentRouterTest {
     @Test
     void activeAgentIsPreferredInNonPayrollInstruction() {
         String prompt =
-                AgentRouter.instruction(
-                        List.of(POLICY_AGENT, POETRY_AGENT), false, false, POETRY_AGENT);
+                RoutePromptBuilder.build(
+                        List.of(POLICY_AGENT, POETRY_AGENT),
+                        false,
+                        RoutePromptContext.withPreferred(false, POETRY_AGENT));
         assertTrue(prompt.contains("当前活跃智能体（默认首选）：poetry-001 | 诗词专家"));
         assertTrue(prompt.contains("默认保留当前活跃智能体"));
     }
 
     @Test
     void instructionOmitsPreferenceWithoutActiveAgent() {
-        String prompt = AgentRouter.instruction(List.of(POLICY_AGENT), false, false);
+        String prompt =
+                RoutePromptBuilder.build(
+                        List.of(POLICY_AGENT), false, RoutePromptContext.basic(false));
         assertFalse(prompt.contains("当前活跃智能体（默认首选）"));
     }
 
     @Test
     void payrollInstructionIgnoresActiveAgentPreference() {
-        String plain = AgentRouter.instruction(List.of(POLICY_AGENT), true, true);
+        String plain =
+                RoutePromptBuilder.build(
+                        List.of(POLICY_AGENT), true, RoutePromptContext.basic(true));
         String withPreference =
-                AgentRouter.instruction(List.of(POLICY_AGENT), true, true, POETRY_AGENT);
+                RoutePromptBuilder.build(
+                        List.of(POLICY_AGENT),
+                        true,
+                        RoutePromptContext.withPreferred(true, POETRY_AGENT));
         assertEquals(plain, withPreference);
     }
 
@@ -381,8 +473,7 @@ class AgentRouterTest {
                             return "{\"target\":\"agent\",\"agent_id\":\"poetry-001\","
                                     + "\"reason\":\"文学创作\",\"confidence\":0.92}";
                         },
-                        true,
-                        0.55D);
+                        AgentRouterSettings.base(true, 0.55D));
         RouteDecision decision =
                 router.decide(
                         "写一首成长的诗",
@@ -390,7 +481,8 @@ class AgentRouterTest {
                         false,
                         "1:1",
                         false,
-                        POETRY_AGENT);
+                        POETRY_AGENT,
+                        null);
         assertTrue(decision.routed());
         assertEquals("poetry-001", decision.agent().id());
         assertTrue(prompt.get().contains("当前活跃智能体（默认首选）：poetry-001"));
@@ -406,8 +498,7 @@ class AgentRouterTest {
                             return "{\"target\":\"agent\",\"agent_id\":\"poetry-001\","
                                     + "\"reason\":\"延续上一轮诗作\",\"confidence\":0.9}";
                         },
-                        true,
-                        0.55D);
+                        AgentRouterSettings.base(true, 0.55D));
         RouteDecision decision =
                 router.decide(
                         "不能为公司，只为苟活。",
@@ -436,8 +527,7 @@ class AgentRouterTest {
                             return "{\"target\":\"agent\",\"agent_id\":\"poetry-001\","
                                     + "\"reason\":\"续写\",\"confidence\":0.9}";
                         },
-                        true,
-                        0.55D);
+                        AgentRouterSettings.base(true, 0.55D));
         router.decide(
                 "再改一句，把重点放到家人身上",
                 List.of(POLICY_AGENT, POETRY_AGENT),
@@ -459,8 +549,7 @@ class AgentRouterTest {
                             return "{\"target\":\"pipeline\",\"agent_id\":\"\","
                                     + "\"reason\":\"需要核算\",\"confidence\":0.9}";
                         },
-                        true,
-                        0.55D);
+                        AgentRouterSettings.base(true, 0.55D));
         router.decide(
                 "算一下 11 月工资",
                 List.of(POLICY_AGENT),
@@ -476,13 +565,14 @@ class AgentRouterTest {
     @Test
     void payrollInstructionIgnoresPriorTurn() {
         String prompt =
-                AgentRouter.instruction(
+                RoutePromptBuilder.build(
                         List.of(POLICY_AGENT),
                         false,
-                        true,
-                        null,
-                        false,
-                        new AgentRouter.Prior("poetry-001", "写一首诗", "灯火通明夜未央"));
+                        RoutePromptContext.withPrior(
+                                true,
+                                null,
+                                new AgentRouter.Prior(
+                                        "poetry-001", "写一首诗", "灯火通明夜未央")));
         assertFalse(prompt.contains("多轮延续"));
     }
 
@@ -512,12 +602,7 @@ class AgentRouterTest {
                             calls.incrementAndGet();
                             return routedPolicyJson();
                         },
-                        true,
-                        0.55D,
-                        false,
-                        false,
-                        300L,
-                        512);
+                        AgentRouterSettings.base(true, 0.55D).withCache(false, 300L, 512));
 
         router.decide("年假政策是什么？", List.of(POLICY_AGENT), false, "1:1");
         router.decide("年假政策是什么？", List.of(POLICY_AGENT), false, "1:1");
@@ -584,12 +669,7 @@ class AgentRouterTest {
                             calls.incrementAndGet();
                             return "我不知道";
                         },
-                        true,
-                        0.55D,
-                        false,
-                        true,
-                        300L,
-                        512);
+                        AgentRouterSettings.base(true, 0.55D));
 
         RouteDecision first =
                 router.decide("年假政策是什么？", List.of(POLICY_AGENT), false, "1:1");
@@ -611,12 +691,7 @@ class AgentRouterTest {
                             return "{\"target\":\"team\",\"agent_id\":\"\","
                                     + "\"reason\":\"协作\",\"confidence\":0.9}";
                         },
-                        true,
-                        0.55D,
-                        false,
-                        true,
-                        300L,
-                        512);
+                        AgentRouterSettings.base(true, 0.55D));
 
         router.decide("问题", List.of(POLICY_AGENT), true, "1:1");
         router.decide("问题", List.of(POLICY_AGENT), true, "1:1");
@@ -631,12 +706,7 @@ class AgentRouterTest {
                     calls.incrementAndGet();
                     return routedPolicyJson();
                 },
-                true,
-                0.55D,
-                false,
-                true,
-                ttlSeconds,
-                maxEntries);
+                AgentRouterSettings.base(true, 0.55D).withCache(true, ttlSeconds, maxEntries));
     }
 
     private static String routedPolicyJson() {
@@ -645,7 +715,8 @@ class AgentRouterTest {
     }
 
     private static AgentRouter routerReturning(String json) {
-        return new AgentRouter((instruction, question, key) -> json, true, 0.55D);
+        return new AgentRouter(
+                (instruction, question, key) -> json, AgentRouterSettings.base(true, 0.55D));
     }
 
     private static AgentDefinition agent(String id, String name, String status, String skillId) {

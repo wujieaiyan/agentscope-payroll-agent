@@ -4,19 +4,27 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
 /**
- * 语义路由种子：类路径上的 3×30 条标注问句，随应用打包，运行期按内容版本自举索引。
+ * 语义路由种子：类路径上的 3×30 条标注问句，随应用打包，运行期按内容指纹自举索引。
  *
- * <p>版本号参与 ES 文档过滤与 ID，改动问句时同步递增，旧版本文档会在重建时清理。
+ * <p>{@code version} 只作人可读日志；是否重建由 {@link Catalog#fingerprint(int, String)}
+ * 决定——种子内容、标签集合、维度与打分脚本任一变化都会换指纹。
  */
 public final class RouteIntentSeeds {
 
     public static final String RESOURCE = "/routing/route-intents.json";
+
+    /** 打分脚本版本：cosineSimilarity + 1.0；脚本语义变化必须改这里以触发重建。 */
+    public static final String SCORE_VERSION = "cosine+1.0/v1";
 
     /** 非薪酬语义层固定要求的三个标签；薪酬桶使用独立资源与标签集。 */
     public static final List<String> KB_LABELS =
@@ -42,6 +50,32 @@ public final class RouteIntentSeeds {
 
         public long count(String label) {
             return samples.stream().filter(sample -> sample.label().equals(label)).count();
+        }
+
+        /**
+         * 内容指纹：种子（标签+问句，排序后）、标签集合、维度与打分脚本的 SHA-256 前 16 位。
+         *
+         * <p>与 {@code version} 无关，避免人工版本号漂移；排序保证种子文件重排不触发重建。
+         */
+        public String fingerprint(int dim, String scoreVersion) {
+            StringBuilder canonical = new StringBuilder();
+            canonical.append("dim=").append(dim).append('\n');
+            canonical.append("score=").append(scoreVersion == null ? "" : scoreVersion).append('\n');
+            List<String> sortedLabels = new ArrayList<>(labels);
+            sortedLabels.sort(Comparator.naturalOrder());
+            canonical.append("labels=").append(String.join(",", sortedLabels)).append('\n');
+            samples.stream()
+                    .sorted(
+                            Comparator.comparing(Sample::label)
+                                    .thenComparing(Sample::question))
+                    .forEach(
+                            sample ->
+                                    canonical
+                                            .append(sample.label())
+                                            .append('\t')
+                                            .append(sample.question())
+                                            .append('\n'));
+            return sha256Hex(canonical.toString()).substring(0, 16);
         }
     }
 
@@ -102,5 +136,19 @@ public final class RouteIntentSeeds {
             }
         }
         return new Catalog(version, labels, samples);
+    }
+
+    static String sha256Hex(String value) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] bytes = digest.digest(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(bytes.length * 2);
+            for (byte item : bytes) {
+                hex.append(String.format("%02x", item));
+            }
+            return hex.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 不可用", e);
+        }
     }
 }

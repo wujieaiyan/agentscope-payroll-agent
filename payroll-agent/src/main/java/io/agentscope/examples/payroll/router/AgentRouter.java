@@ -3,7 +3,6 @@ package io.agentscope.examples.payroll.router;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.examples.payroll.agent.PayrollAgentFactory;
-import io.agentscope.examples.payroll.agent.PromptLibrary;
 import io.agentscope.examples.payroll.domain.AgentDefinition;
 import io.agentscope.examples.payroll.team.TeamLlmClient;
 import java.nio.charset.StandardCharsets;
@@ -30,23 +29,6 @@ public final class AgentRouter {
     private static final Logger log = LoggerFactory.getLogger(AgentRouter.class);
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final int REASON_LIMIT = 200;
-    private static final int DESCRIPTION_LIMIT = 120;
-    private static final int PRIOR_QUESTION_LIMIT = 200;
-    private static final int PRIOR_ANSWER_LIMIT = 300;
-    private static final long DEFAULT_CACHE_TTL_SECONDS = 300L;
-    private static final int DEFAULT_CACHE_MAX_ENTRIES = 512;
-
-    private static final String INSTRUCTION = PromptLibrary.get("router-instruction");
-
-    /** 仅追加在非薪酬问题上；薪酬问题继续使用 {@link #INSTRUCTION} 原文，保证 prompt 可比。 */
-    private static final String KB_SECTION = PromptLibrary.get("router-kb-section");
-
-    /** 非薪酬问题的创作类判定：小模型容易把带“写”字的请求一律当办公文书。 */
-    private static final String CREATIVE_SECTION = PromptLibrary.get("router-creative-section");
-
-    /** 单独开关：创作类问题不再顺带检索知识库，避免诗词答复引用制度资料。 */
-    private static final String CREATIVE_NO_KB_SECTION =
-            PromptLibrary.get("router-creative-no-kb-section");
 
     /** 上一轮执行记录：只用于多轮延续判定，不作为数据来源。 */
     public record Prior(String agentId, String question, String answer) {
@@ -66,10 +48,6 @@ public final class AgentRouter {
         }
     }
 
-    /** 多轮延续：上一轮由某智能体作答后，追问默认留在该智能体。 */
-    private static final String CONTINUATION_SECTION =
-            PromptLibrary.get("router-continuation-section");
-
     /** 模型调用抽象，便于单测注入固定输出。 */
     @FunctionalInterface
     public interface RouteModel {
@@ -88,79 +66,31 @@ public final class AgentRouter {
     private final long cacheTtlMillis;
     private final Map<String, CachedRoute> routeCache;
 
-    public AgentRouter(
-            TeamLlmClient llm, boolean enabled, double minConfidence, Duration timeout) {
-        this(llm, enabled, minConfidence, timeout, false);
-    }
-
     /**
-     * @param creativeNoKb 创作类问题提示词：开启后非薪酬问题追加 {@code need_kb=false} 约束
+     * 生产装配：把 {@link TeamLlmClient} 适配成 {@link RouteModel}，其余开关见
+     * {@link AgentRouterSettings}。
+     *
+     * @param timeout 单次路由调用超时；{@code null} 时沿用 {@link TeamLlmClient} 默认超时
      */
-    public AgentRouter(
-            TeamLlmClient llm,
-            boolean enabled,
-            double minConfidence,
-            Duration timeout,
-            boolean creativeNoKb) {
-        this(llm, enabled, minConfidence, timeout, creativeNoKb, true,
-                DEFAULT_CACHE_TTL_SECONDS, DEFAULT_CACHE_MAX_ENTRIES);
-    }
-
-    public AgentRouter(
-            TeamLlmClient llm,
-            boolean enabled,
-            double minConfidence,
-            Duration timeout,
-            boolean creativeNoKb,
-            boolean cacheEnabled,
-            long cacheTtlSeconds,
-            int cacheMaxEntries) {
+    public AgentRouter(TeamLlmClient llm, Duration timeout, AgentRouterSettings settings) {
         this(
                 llm == null
                         ? RouteModel.disabled()
                         : (instruction, question, sessionKey) ->
                                 llm.completeJson(instruction, question, sessionKey, timeout),
-                enabled,
-                minConfidence,
-                creativeNoKb,
-                cacheEnabled,
-                cacheTtlSeconds,
-                cacheMaxEntries);
+                settings);
     }
 
-    AgentRouter(RouteModel model, boolean enabled, double minConfidence) {
-        this(model, enabled, minConfidence, false);
-    }
-
-    AgentRouter(RouteModel model, boolean enabled, double minConfidence, boolean creativeNoKb) {
-        this(
-                model,
-                enabled,
-                minConfidence,
-                creativeNoKb,
-                true,
-                DEFAULT_CACHE_TTL_SECONDS,
-                DEFAULT_CACHE_MAX_ENTRIES);
-    }
-
-    AgentRouter(
-            RouteModel model,
-            boolean enabled,
-            double minConfidence,
-            boolean creativeNoKb,
-            boolean cacheEnabled,
-            long cacheTtlSeconds,
-            int cacheMaxEntries) {
+    /** 测试注入点：直接给定 {@link RouteModel}，避免依赖真实模型。 */
+    AgentRouter(RouteModel model, AgentRouterSettings settings) {
         this.model = model == null ? RouteModel.disabled() : model;
-        this.enabled = enabled;
-        this.minConfidence = Math.max(0D, Math.min(1D, minConfidence));
-        this.creativeNoKb = creativeNoKb;
-        this.cacheEnabled = cacheEnabled;
-        this.cacheTtlMillis = Math.max(1L, cacheTtlSeconds) * 1000L;
+        this.enabled = settings.enabled();
+        this.minConfidence = settings.minConfidence();
+        this.creativeNoKb = settings.creativeNoKb();
+        this.cacheEnabled = settings.cacheEnabled();
+        this.cacheTtlMillis = settings.cacheTtlSeconds() * 1000L;
         this.routeCache =
-                cacheEnabled
-                        ? new LruRouteCache(Math.max(1, cacheMaxEntries))
-                        : null;
+                cacheEnabled ? new LruRouteCache(settings.cacheMaxEntries()) : null;
     }
 
     /** 访问序 LRU：容量满时淘汰最久未使用的条目。 */
@@ -182,7 +112,7 @@ public final class AgentRouter {
     private record CachedRoute(RouteDecision decision, long insertedAt) {}
 
     public static AgentRouter disabled() {
-        return new AgentRouter(RouteModel.disabled(), false, 0.55D);
+        return new AgentRouter(RouteModel.disabled(), AgentRouterSettings.base(false, 0.55D));
     }
 
     public boolean enabled() {
@@ -200,39 +130,15 @@ public final class AgentRouter {
                 .toList();
     }
 
-    /** 非薪酬兜底分桶：问题特征词 → 候选智能体的领域特征词。 */
-    private record FallbackBucket(List<String> triggers, List<String> domains) {}
-
-    private static final List<FallbackBucket> FALLBACK_BUCKETS =
-            List.of(
-                    new FallbackBucket(
-                            List.of("诗", "歌词", "散文", "小说", "剧本", "创作", "续写"),
-                            List.of("诗词", "文学", "创作")),
-                    new FallbackBucket(
-                            List.of("通知", "报告", "纪要", "邮件", "公文", "汇报", "总结", "方案"),
-                            List.of("办公", "写作")),
-                    new FallbackBucket(
-                            List.of("数据", "指标", "分析", "报表", "趋势", "统计", "图表"),
-                            List.of("数据", "分析")),
-                    new FallbackBucket(
-                            List.of("代码", "编程", "java", "python", "前端", "后端", "接口", "编译"),
-                            List.of("编程", "研发")),
-                    new FallbackBucket(
-                            List.of("运维", "排障", "故障", "部署", "服务器", "日志", "报错"),
-                            List.of("运维", "排障")),
-                    new FallbackBucket(List.of("视频", "剪辑", "特效", "字幕"), List.of("视频")),
-                    new FallbackBucket(
-                            List.of(
-                                    "你好", "您好", "hi", "hello", "在吗", "谢谢", "你是谁",
-                                    "你能做什么", "闲聊", "聊天", "心情", "情感"),
-                            List.of("情感", "闲聊", "通用", "助理")));
-
     /**
      * 路由不可用（模型超时/失败/低置信度）时的确定性兜底。
      *
      * <p>非薪酬问题不能一律落回薪酬流水线，否则问候和闲聊都会由薪酬计算智能体作答：
      * 优先沿用管理员配置/上一轮执行者，其次按问题特征选择领域最接近的候选；
      * 没有匹配时才返回 null，由调用方保留原回退链路。
+     *
+     * <p>分桶表见 {@link FallbackRoutingRules}（classpath 基线 + 可选外部文件覆盖）；
+     * 命中数相同时按桶优先级决胜，避免「创作一个视频」被泛创作桶抢走。
      */
     public static AgentDefinition fallbackAgent(
             String question, List<AgentDefinition> agents, AgentDefinition preferred) {
@@ -243,6 +149,7 @@ public final class AgentRouter {
                                 .filter(agent -> agent != null && !PayrollAgentFactory.isPipeline(agent))
                                 .toList();
         if (usable.isEmpty()) {
+            FallbackRoutingRules.recordOutcome("no_candidate");
             return null;
         }
         if (preferred != null) {
@@ -252,32 +159,38 @@ public final class AgentRouter {
                             .findFirst()
                             .orElse(null);
             if (kept != null) {
+                FallbackRoutingRules.recordOutcome("preferred");
                 return kept;
             }
         }
         String text = question == null ? "" : question.trim().toLowerCase(Locale.ROOT);
         if (text.isEmpty()) {
+            FallbackRoutingRules.recordOutcome("none");
             return null;
         }
-        FallbackBucket best = null;
+        FallbackRoutingRules.Bucket best = null;
         int bestHits = 0;
-        for (FallbackBucket bucket : FALLBACK_BUCKETS) {
-            int hits = (int) bucket.triggers().stream().filter(text::contains).count();
-            if (hits > bestHits) {
+        for (FallbackRoutingRules.Bucket bucket : FallbackRoutingRules.current()) {
+            int hits = bucket.hits(text);
+            if (hits > bestHits
+                    || (hits > 0 && hits == bestHits && bucket.priority() > best.priority())) {
                 best = bucket;
                 bestHits = hits;
             }
         }
         if (best == null) {
+            FallbackRoutingRules.recordOutcome("none");
             return null;
         }
         for (String domain : best.domains()) {
             for (AgentDefinition agent : usable) {
                 if (haystack(agent).contains(domain)) {
+                    FallbackRoutingRules.recordOutcome(best.name());
                     return agent;
                 }
             }
         }
+        FallbackRoutingRules.recordOutcome("none");
         return null;
     }
 
@@ -319,24 +232,12 @@ public final class AgentRouter {
             boolean teamAvailable,
             String sessionKey,
             boolean payroll) {
-        return decide(question, candidates, teamAvailable, sessionKey, payroll, null);
+        return decide(question, candidates, teamAvailable, sessionKey, payroll, null, null);
     }
 
     /**
      * @param preferred 管理员配置的当前活跃智能体，作为默认首选写进提示词；
-     *     只有问题明显属于其他候选的专长时才允许模型切换，避免小模型按单字误判换人。
-     */
-    public RouteDecision decide(
-            String question,
-            List<AgentDefinition> candidates,
-            boolean teamAvailable,
-            String sessionKey,
-            boolean payroll,
-            AgentDefinition preferred) {
-        return decide(question, candidates, teamAvailable, sessionKey, payroll, preferred, null);
-    }
-
-    /**
+     *     只有问题明显属于其他候选的专长时才允许模型切换，避免小模型按单字误判换人
      * @param prior 上一轮执行记录；追问、续写类问题沿用上一轮执行者，优先于管理员活跃智能体
      */
     public RouteDecision decide(
@@ -357,13 +258,10 @@ public final class AgentRouter {
         // 上一轮执行者已下架或不属于候选时，不再要求模型延续，按新任务处理。
         Prior instructionPrior = priorAgent == null ? Prior.none() : priorTurn;
         String instruction =
-                instruction(
+                RoutePromptBuilder.build(
                         agents,
                         teamAvailable,
-                        payroll,
-                        preferredAgent,
-                        creativeNoKb,
-                        instructionPrior);
+                        new RoutePromptContext(payroll, preferredAgent, creativeNoKb, instructionPrior));
         String cacheKey =
                 cacheEnabled
                         ? cacheKey(
@@ -609,85 +507,6 @@ public final class AgentRouter {
                 System.currentTimeMillis() - startedAt,
                 reason);
         return RouteDecision.fallback(reason);
-    }
-
-    static String instruction(
-            List<AgentDefinition> agents, boolean teamAvailable, boolean payroll) {
-        return instruction(agents, teamAvailable, payroll, null);
-    }
-
-    static String instruction(
-            List<AgentDefinition> agents,
-            boolean teamAvailable,
-            boolean payroll,
-            AgentDefinition preferred) {
-        return instruction(agents, teamAvailable, payroll, preferred, false);
-    }
-
-    static String instruction(
-            List<AgentDefinition> agents,
-            boolean teamAvailable,
-            boolean payroll,
-            AgentDefinition preferred,
-            boolean creativeNoKb) {
-        return instruction(agents, teamAvailable, payroll, preferred, creativeNoKb, null);
-    }
-
-    static String instruction(
-            List<AgentDefinition> agents,
-            boolean teamAvailable,
-            boolean payroll,
-            AgentDefinition preferred,
-            boolean creativeNoKb,
-            Prior prior) {
-        StringBuilder text = new StringBuilder(INSTRUCTION);
-        if (!payroll) {
-            text.append(KB_SECTION);
-            text.append(CREATIVE_SECTION);
-            if (creativeNoKb) {
-                text.append(CREATIVE_NO_KB_SECTION);
-            }
-        }
-        text.append("\n候选智能体：\n");
-        if (agents.isEmpty()) {
-            text.append("- （无可用单智能体）\n");
-        } else {
-            for (AgentDefinition agent : agents) {
-                text.append("- ")
-                        .append(agent.id())
-                        .append(" | ")
-                        .append(nullSafe(agent.name()))
-                        .append(" | ")
-                        .append(limit(nullSafe(agent.description()), DESCRIPTION_LIMIT))
-                        .append(" | tags=")
-                        .append(agent.tags())
-                        .append('\n');
-            }
-        }
-        text.append("团队可用：").append(teamAvailable ? "是" : "否").append('\n');
-        // 薪酬问题必须优先走核算链路，不注入活跃智能体偏好，保持 prompt 与改造前一致。
-        if (!payroll && preferred != null) {
-            text.append("当前活跃智能体（默认首选）：")
-                    .append(preferred.id())
-                    .append(" | ")
-                    .append(nullSafe(preferred.name()))
-                    .append(" | ")
-                    .append(limit(nullSafe(preferred.description()), DESCRIPTION_LIMIT))
-                    .append(" | tags=")
-                    .append(preferred.tags())
-                    .append('\n');
-            text.append("默认保留当前活跃智能体；只有用户问题明显属于其他候选的专长")
-                    .append("（工资核算、政策制度、数据查询、知识库管理等）时才切换。\n");
-        }
-        if (!payroll && prior != null && prior.present()) {
-            text.append(
-                    CONTINUATION_SECTION.formatted(
-                            limit(prior.question(), PRIOR_QUESTION_LIMIT),
-                            prior.agentId(),
-                            limit(prior.answer(), PRIOR_ANSWER_LIMIT),
-                            prior.agentId()));
-        }
-        return text.toString();
     }
 
     private static boolean isTarget(String value) {

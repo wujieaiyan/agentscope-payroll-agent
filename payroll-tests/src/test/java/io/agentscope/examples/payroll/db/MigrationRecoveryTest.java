@@ -88,6 +88,10 @@ class MigrationRecoveryTest {
             assertEquals(1, historyRows(connection, "23"), "V23 应记录为成功");
             assertEquals(1, historyRows(connection, "24"), "V24 应随重跑补记");
             assertEquals(1, historyRows(connection, "25"), "V25 应随重跑补记");
+            assertEquals(1, historyRows(connection, "26"), "V26 应随重跑补记");
+            assertEquals(1, historyRows(connection, "27"), "V27 应随重跑补记");
+            assertEquals(1, historyRows(connection, "28"), "V28 应随重跑补记");
+            assertEquals(1, historyRows(connection, "29"), "V29 应随重跑补记");
         }
     }
 
@@ -98,10 +102,11 @@ class MigrationRecoveryTest {
             statement.execute("DROP TABLE job_lease");
             statement.execute("DROP INDEX idx_chat_messages_created");
             statement.execute("ALTER TABLE chat_sessions DROP COLUMN context_through_message_id");
-            // V24/V25 排在 V23 之后：半成品现场必须连同后续版本记录一起回退，
-            // 否则 Flyway 会先报「23 未应用但后续版本已应用」的 out-of-order，测不到重跑。
-            // 后续版本的表保留不删，正好顺带验证它们的 IF NOT EXISTS 可重放。
-            statement.execute("DELETE FROM " + HISTORY + " WHERE \"version\" IN ('23', '24', '25')");
+            // 排在 V23 之后的版本记录必须一起回退，否则 Flyway 会先报「23 未应用但后续版本已应用」
+            // 的 out-of-order，测不到重跑。非幂等版本（V29）的对象在 dropV23Objects 中一并清理。
+            statement.execute(
+                    "DELETE FROM " + HISTORY
+                            + " WHERE \"version\" IN ('23', '24', '25', '26', '27', '28', '29')");
         }
     }
 
@@ -114,6 +119,10 @@ class MigrationRecoveryTest {
             }
             statement.execute("DROP TABLE IF EXISTS job_lease");
             statement.execute("ALTER TABLE chat_sessions DROP COLUMN IF EXISTS context_through_message_id");
+            // V29 不是幂等 DDL（MySQL 不支持 ADD COLUMN / CREATE INDEX IF NOT EXISTS），
+            // 重跑前必须清掉它建出的列与唯一索引。
+            statement.execute("DROP INDEX IF EXISTS uk_chat_turns_request");
+            statement.execute("ALTER TABLE chat_turns DROP COLUMN IF EXISTS client_request_id");
         }
     }
 

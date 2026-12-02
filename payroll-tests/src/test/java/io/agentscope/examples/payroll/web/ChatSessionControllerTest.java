@@ -93,7 +93,9 @@ class ChatSessionControllerTest {
         TooManyRequestsException error =
                 assertThrows(
                         TooManyRequestsException.class,
-                        () -> controller.stream(SESSION_ID, message("帮我查一下上个月工资"), request));
+                        () ->
+                                controller.stream(
+                                        SESSION_ID, message("帮我查一下上个月工资"), null, request));
 
         assertTrue(error.getMessage().contains("请求过多"));
         verify(chatQuotaService).release(USER_ID);
@@ -110,7 +112,7 @@ class ChatSessionControllerTest {
 
         assertThrows(
                 TooManyRequestsException.class,
-                () -> controller.stream(SESSION_ID, message("你好"), request));
+                () -> controller.stream(SESSION_ID, message("你好"), null, request));
 
         verifyNoInteractions(unused);
         verify(chatQuotaService, never()).release(anyLong());
@@ -129,7 +131,7 @@ class ChatSessionControllerTest {
         IllegalStateException error =
                 assertThrows(
                         IllegalStateException.class,
-                        () -> controller.stream(SESSION_ID, message("你好"), request));
+                        () -> controller.stream(SESSION_ID, message("你好"), null, request));
 
         assertSame(boom, error);
         verify(chatQuotaService).release(USER_ID);
@@ -143,7 +145,8 @@ class ChatSessionControllerTest {
         when(chatQuotaService.tryAcquire(USER_ID)).thenReturn(true);
         when(attachmentService.prepare(USER_ID, SESSION_ID, List.of()))
                 .thenReturn(new ChatAttachmentService.PreparedAttachments(List.of(), ""));
-        when(manager.beginTurn(USER_ID, SESSION_ID, "帮我查一下上个月工资")).thenReturn(turn);
+        when(manager.beginIdempotentTurn(USER_ID, SESSION_ID, "帮我查一下上个月工资", null))
+                .thenReturn(turnStart(turn));
         when(manager.turnEvents(USER_ID, SESSION_ID, turn.turnId(), 0L, 1)).thenReturn(List.of());
         when(runtimeClient.enabled()).thenReturn(true);
         doThrow(new PayrollUnavailableException("运行时不可用"))
@@ -151,7 +154,7 @@ class ChatSessionControllerTest {
                 .submit(turn, "帮我查一下上个月工资", "");
 
         SseEmitter emitter =
-                controller.stream(SESSION_ID, message("帮我查一下上个月工资"), request);
+                controller.stream(SESSION_ID, message("帮我查一下上个月工资"), null, request);
 
         assertNotNull(emitter);
         verify(manager).failTurn(turn, "运行时不可用");
@@ -162,7 +165,7 @@ class ChatSessionControllerTest {
     void blankMessageDoesNotAcquireQuota() {
         ChatSessionController controller = controller(Runnable::run);
 
-        SseEmitter emitter = controller.stream(SESSION_ID, message("  "), request);
+        SseEmitter emitter = controller.stream(SESSION_ID, message("  "), null, request);
 
         assertNotNull(emitter);
         verifyNoInteractions(chatQuotaService);
@@ -175,7 +178,8 @@ class ChatSessionControllerTest {
         when(chatQuotaService.tryAcquire(USER_ID)).thenReturn(true);
         when(attachmentService.prepare(USER_ID, SESSION_ID, List.of()))
                 .thenReturn(new ChatAttachmentService.PreparedAttachments(List.of(), ""));
-        when(manager.beginTurn(USER_ID, SESSION_ID, "查一下工资")).thenReturn(turn);
+        when(manager.beginIdempotentTurn(USER_ID, SESSION_ID, "查一下工资", null))
+                .thenReturn(turnStart(turn));
         when(manager.turn(USER_ID, SESSION_ID, turn.turnId())).thenReturn(null);
         when(runtimeClient.enabled()).thenReturn(true);
         ChatSseSubscription subscription = mock(ChatSseSubscription.class);
@@ -190,7 +194,7 @@ class ChatSessionControllerTest {
                 .thenReturn(subscription);
 
         ChatSessionController controller = controller(Runnable::run, "push");
-        controller.stream(SESSION_ID, message("查一下工资"), request);
+        controller.stream(SESSION_ID, message("查一下工资"), null, request);
 
         verify(chatQuotaService, never()).release(USER_ID);
         captured.getValue().onTerminal().run();
@@ -205,7 +209,8 @@ class ChatSessionControllerTest {
         when(chatQuotaService.tryAcquire(USER_ID)).thenReturn(true);
         when(attachmentService.prepare(USER_ID, SESSION_ID, List.of()))
                 .thenReturn(new ChatAttachmentService.PreparedAttachments(List.of(), ""));
-        when(manager.beginTurn(USER_ID, SESSION_ID, "查一下工资")).thenReturn(turn);
+        when(manager.beginIdempotentTurn(USER_ID, SESSION_ID, "查一下工资", null))
+                .thenReturn(turnStart(turn));
         when(manager.turn(USER_ID, SESSION_ID, turn.turnId())).thenReturn(null);
         when(runtimeClient.enabled()).thenReturn(true);
         when(manager.subscribe(
@@ -218,9 +223,36 @@ class ChatSessionControllerTest {
                 .thenThrow(new IllegalStateException("订阅失败"));
 
         ChatSessionController controller = controller(Runnable::run, "push");
-        controller.stream(SESSION_ID, message("查一下工资"), request);
+        controller.stream(SESSION_ID, message("查一下工资"), null, request);
 
         verify(chatQuotaService, times(1)).release(USER_ID);
+    }
+
+    @Test
+    @DisplayName("幂等命中续流时不重复提交运行期、不重复绑定附件、不标记失败")
+    void resumedTurnSkipsResubmitAndBind() {
+        ChatSessionManager.TurnContext turn = turnContext();
+        when(chatQuotaService.tryAcquire(USER_ID)).thenReturn(true);
+        when(attachmentService.prepare(USER_ID, SESSION_ID, List.of()))
+                .thenReturn(new ChatAttachmentService.PreparedAttachments(List.of(), ""));
+        when(manager.beginIdempotentTurn(USER_ID, SESSION_ID, "查一下工资", "key-1"))
+                .thenReturn(new ChatSessionManager.TurnStart(turn, true));
+        when(manager.turn(USER_ID, SESSION_ID, turn.turnId())).thenReturn(null);
+        when(manager.subscribe(
+                        eq(USER_ID),
+                        eq(SESSION_ID),
+                        eq(turn.turnId()),
+                        eq(0L),
+                        anyLong(),
+                        any(SseCallbacks.class)))
+                .thenReturn(mock(ChatSseSubscription.class));
+
+        ChatSessionController controller = controller(Runnable::run, "push");
+        controller.stream(SESSION_ID, message("查一下工资"), "key-1", request);
+
+        verify(runtimeClient, never()).submit(any(), any(), any());
+        verify(attachmentService, never()).bind(anyLong(), anyLong(), any(), anyLong());
+        verify(manager, never()).failTurn(any(), any());
     }
 
     @Test
@@ -290,6 +322,10 @@ class ChatSessionControllerTest {
     private static ChatSessionManager.TurnContext turnContext() {
         return new ChatSessionManager.TurnContext(
                 "turn-1", USER_ID, SESSION_ID, 21L, 1L, "token", "node-a", null);
+    }
+
+    private static ChatSessionManager.TurnStart turnStart(ChatSessionManager.TurnContext turn) {
+        return new ChatSessionManager.TurnStart(turn, false);
     }
 
     private static double sseConnections() {
