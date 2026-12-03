@@ -12,31 +12,17 @@ import java.util.Locale;
  */
 public final class KbRoutingPolicy {
 
-    private static final List<String> ACTION_MARKERS =
-            List.of(
-                    "执行", "开始", "生成", "导出", "取消", "重跑", "提交", "确认", "上传", "下载",
-                    "创建", "新建", "删除", "修改", "保存", "导入", "发布", "停止", "重新");
-
-    private static final List<String> EXPLICIT_MARKERS =
-            List.of(
-                    "按知识库", "根据知识库", "按照知识库", "知识库里", "查知识库", "检索知识库",
-                    "按资料", "根据资料", "按照资料", "查资料", "参考资料",
-                    "按文档", "根据文档", "按照文档", "查文档", "参考文档",
-                    "搜索资料", "搜一下资料");
-
+    /** 安全边界：追问词表同时决定薪酬路由缓存是否可复用，不可被外部词表覆盖。 */
     private static final List<String> FOLLOW_UP_MARKERS =
             List.of(
                     "再", "继续", "接着", "还有", "它", "其", "这个", "那个", "上述", "上面", "刚才",
                     "该", "前者", "后者");
 
-    /** 短问句若带这些特征，不按追问处理，避免引用后的闲聊或新任务被改道检索。 */
-    private static final List<String> STRONG_OTHER_MARKERS =
-            List.of(
-                    "视频", "写作", "文案", "翻译", "代码", "天气", "笑话", "计算", "导出", "下载",
-                    "生成", "作图", "画图", "你好", "您好", "谢谢", "多谢", "好的", "再见", "在吗",
-                    "哈哈");
-
     private KbRoutingPolicy() {
+    }
+
+    static List<String> followUpMarkers() {
+        return FOLLOW_UP_MARKERS;
     }
 
     public enum Decision {
@@ -110,11 +96,12 @@ public final class KbRoutingPolicy {
         if (KbChatIntent.isPayroll(text)) {
             return new Result(Decision.SKIP_PAYROLL, Source.PAYROLL, false);
         }
-        boolean guard = opts.actionGuard() && containsAny(text, ACTION_MARKERS);
-        if (containsAny(text, EXPLICIT_MARKERS)) {
+        KbLexicon.Snapshot lexicon = KbLexicon.snapshot();
+        boolean guard = opts.actionGuard() && containsAny(text, lexicon.actionMarkers());
+        if (containsAny(text, lexicon.explicitMarkers())) {
             return new Result(Decision.FORCE_EXPLICIT, Source.EXPLICIT, guard);
         }
-        boolean followUp = isFollowUp(text, opts.followUpMaxChars());
+        boolean followUp = isFollowUp(text, opts.followUpMaxChars(), lexicon);
         if (opts.followUp() && lastCited && !guard && followUp) {
             return new Result(Decision.FORCE_FOLLOW_UP, Source.FOLLOW_UP, guard);
         }
@@ -142,11 +129,12 @@ public final class KbRoutingPolicy {
     }
 
     /** 追问延续或短问句（且无强 OTHER 特征）才视为延续上一轮话题。 */
-    private static boolean isFollowUp(String text, int maxChars) {
+    private static boolean isFollowUp(String text, int maxChars, KbLexicon.Snapshot lexicon) {
         if (containsAny(text, FOLLOW_UP_MARKERS)) {
             return true;
         }
-        return text.length() <= maxChars && !containsAny(text, STRONG_OTHER_MARKERS);
+        return text.length() <= maxChars
+                && !containsAny(text, lexicon.strongOtherMarkers());
     }
 
     private static boolean containsAny(String text, List<String> keywords) {

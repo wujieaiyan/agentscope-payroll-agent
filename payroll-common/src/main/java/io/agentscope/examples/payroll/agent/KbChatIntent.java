@@ -11,27 +11,17 @@ import java.util.Locale;
  */
 public final class KbChatIntent {
 
+    /** 安全边界：薪酬词表不可被外部词表覆盖，与基线 JSON 逐项绑定校验。 */
     private static final List<String> PAYROLL_MARKERS =
             List.of(
                     "工资", "薪资", "薪酬", "核算", "个税", "社保", "公积金", "计算", "应发", "实发",
                     "扣款", "工资条", "发薪", "发放", "打款", "入账");
 
-    private static final List<String> KB_MARKERS =
-            List.of(
-                    "知识库", "制度", "规定", "条款", "手册", "指南", "流程", "政策", "年假", "请假",
-                    "休假", "报销", "差旅", "考勤", "加班", "调休", "入职", "离职", "转正", "培训",
-                    "福利", "权限", "目录", "分块", "检索", "召回", "topk", "top k", "rerank",
-                    "重建索引", "解析任务", "入库任务");
-
-    /** 文学创作请求：其中的“加班”“考勤”等词只是在描述主题，不应触发制度检索。 */
-    private static final List<String> CREATIVE_MARKERS =
-            List.of("诗", "歌词", "散文", "小说", "剧本", "创作", "续写", "文案", "故事");
-
-    /** 明确要求查阅制度/资料时，创作类问题仍可检索。 */
-    private static final List<String> KB_EXPLICIT_MARKERS =
-            List.of("知识库", "制度", "规定", "条款", "手册", "指南", "文件", "资料", "检索", "引用");
-
     private KbChatIntent() {
+    }
+
+    static List<String> payrollMarkers() {
+        return PAYROLL_MARKERS;
     }
 
     public static boolean matches(String question) {
@@ -42,10 +32,12 @@ public final class KbChatIntent {
         if (containsAny(text, PAYROLL_MARKERS)) {
             return false;
         }
-        if (containsAny(text, CREATIVE_MARKERS) && !containsAny(text, KB_EXPLICIT_MARKERS)) {
+        KbLexicon.Snapshot lexicon = KbLexicon.snapshot();
+        if (containsAny(text, lexicon.creativeMarkers())
+                && !containsAny(text, lexicon.kbExplicitMarkers())) {
             return false;
         }
-        return containsAny(text, KB_MARKERS);
+        return containsAny(text, lexicon.kbMarkers());
     }
 
     /** 薪酬类判定供 L0 路由复用；词表与 {@link #matches} 保持同一份，避免两处漂移。 */

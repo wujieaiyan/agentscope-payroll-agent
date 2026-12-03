@@ -563,6 +563,8 @@ scripts/route-eval.sh --web http://localhost:8080
 | `payroll.chat.kb-policy.bound-candidate` | **false** | P0 观测 / P1 生效 | 绑定作为候选（A6）；P0 只记录日志 |
 | `payroll.chat.kb-policy.action-guard` | true | P0 | 行动类压制（A2，只压制 A4） |
 | `payroll.chat.kb-policy.follow-up-max-chars` | 20 | P0 | 4.1.1 短问句长度阈值，P3 校准 |
+| `payroll.chat.kb-policy.rules-file` | 空 | P0 | 运营词表外部文件（`PAYROLL_KB_POLICY_RULES_FILE`）；空 = 只用 jar 内基线；见 `kb-routing-operability-spec.md` §4.2 |
+| `payroll.chat.kb-policy.rules-check-ms` | 1000 | P0 | 外部词表 mtime 检查间隔（`PAYROLL_KB_POLICY_RULES_CHECK_MS`）；整份替换，失败保留上一版 |
 | `payroll.router.need-kb-enabled` | false | P1 | 灰度开关；开启后使用 KB_SECTION 与 `need_kb` |
 | `payroll.router.semantic.enabled` | **false** | P2 | 语义路由总开关；qwen3 confident 门槛已通过（6.1），默认仍关闭，开启前复跑门槛 |
 | `payroll.router.semantic.min-score` | 0.50 | P2 | top1 阈值（≤0 或 ≥1 回落默认）；定档依据见 D12 |
@@ -586,6 +588,8 @@ scripts/route-eval.sh --web http://localhost:8080
 - 指标：`kb_route_total{source}`、`kb_route_override_total{type}`、`kb_route_fallback_total`、`kb_route_action_guard_total`、`kb_route_candidate_total{outcome=hit|miss|flow}`、`router_semantic_seconds`；
 - P2.5 指标：`router_semantic_total{label,mode}`、`router_semantic_agree_total` / `router_semantic_disagree_total`、`router_cache_hit_total{bucket}`、`router_cache_invalid_total{reason}`；
 - 落库：`chat_messages.routing_json` 增加 `kb` 块（P1），导出 Markdown 同步展示判定来源；
+- 词表：日志 `[知识库][词典] 已加载：source=baseline|file，version=…，fingerprint=…`；指标 `payroll.kb.lexicon.reload{result=ok|invalid|missing}`、`payroll.kb.lexicon.info{version,fingerprint}=1`（多实例核对指纹一致）；
+- 影子：`scripts/semantic-shadow-report.mjs` 聚合 `<date>.jsonl` 的标签分布、L0/L1 重叠率与延迟分位，只含哈希不落原文；
 - 追溯：`kb_search` 工具 trace 不变；路由判定与工具调用可按 messageId 关联排查。
 
 ## 十一、数据兼容与回滚
@@ -593,6 +597,7 @@ scripts/route-eval.sh --web http://localhost:8080
 - `routing_json` 只增字段，旧消息 `kb=null`，读写双向兼容；
 - `ChatContextStore.lastAssistantCited` 为 default 方法，其他实现（CLI/noop）无需改动；
 - 每阶段独立开关，按 P3→P0 反向关闭即可回退，不需要数据迁移；
+- 外部词表回滚：删除外部文件或置空 `rules-file`，下次 mtime 检查即回到 jar 内基线，无需重启；坏文件自动保留上一版；
 - P2 删除的代码（仅流程置空补丁）随开关保留一个版本周期后再移除；关键词白名单不删除。
 
 ## 十二、风险与非目标

@@ -1,6 +1,7 @@
 package io.agentscope.payroll.runtime;
 
 import io.agentscope.examples.payroll.agent.DevLlmTaskRunner;
+import io.agentscope.examples.payroll.agent.KbLexicon;
 import io.agentscope.examples.payroll.agent.KbRoutingPolicy;
 import io.agentscope.examples.payroll.agent.McpScopeFilter;
 import io.agentscope.examples.payroll.agent.McpServerConfig;
@@ -523,8 +524,11 @@ public class PayrollAgentConfiguration {
             @Value("${payroll.router.cache.enabled:true}") boolean cacheEnabled,
             @Value("${payroll.router.cache.ttl-seconds:300}") long cacheTtlSeconds,
             @Value("${payroll.router.cache.max-entries:512}") int cacheMaxEntries,
-            @Value("${payroll.router.fallback.rules-file:}") String fallbackRulesFile) {
+            @Value("${payroll.router.fallback.rules-file:}") String fallbackRulesFile,
+            @Value("${payroll.chat.kb-policy.rules-file:}") String kbRulesFile,
+            @Value("${payroll.chat.kb-policy.rules-check-ms:1000}") long kbRulesCheckMs) {
         FallbackRoutingRules.configure(fallbackRulesFile);
+        KbLexicon.configure(kbRulesFile, kbRulesCheckMs);
         AgentRouter router =
                 new AgentRouter(
                         teamLlmClient,

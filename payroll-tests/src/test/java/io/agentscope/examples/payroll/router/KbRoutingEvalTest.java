@@ -5,26 +5,32 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.agentscope.examples.payroll.agent.KbChatIntent;
+import io.agentscope.examples.payroll.agent.KbLexicon;
 import io.agentscope.examples.payroll.agent.KbRoutingPolicy;
 import io.agentscope.examples.payroll.agent.SemanticRouteClassifier;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
- * P3 路由回归评测：默认跳过，{@code -Dpayroll.eval.routing=true} 执行。
+ * P3 路由回归评测：纯确定性，随每次 PR 执行，不访问网络。
  *
  * <p>只覆盖确定性层：L0 规则 + 可选的语义桩（{@code fixture.semantic_label}）。
- * L2 模型路由与全链路指标由 {@code scripts/route-eval.sh} 对运行期实例测量。
+ * L2 模型路由与全链路指标由 {@code scripts/route-eval.sh} 对运行期实例测量；
+ * 需要 Ollama/ES 的实机评测见 {@code SemanticThresholdEvalTest}（tag {@code eval}）。
  */
-@Tag("eval")
 class KbRoutingEvalTest {
 
     private static final String CASES = "/routing/kb-routing-cases.json";
@@ -36,9 +42,7 @@ class KbRoutingEvalTest {
 
     @BeforeAll
     static void loadCases() throws IOException {
-        Assumptions.assumeTrue(
-                Boolean.getBoolean("payroll.eval.routing"),
-                "评测集默认跳过：加 -Dpayroll.eval.routing=true 执行");
+        KbLexicon.configure("", 1000);
         try (InputStream in = KbRoutingEvalTest.class.getResourceAsStream(CASES)) {
             assertTrue(in != null, "缺少评测集 " + CASES);
             cases = JSON.readTree(in).path("cases");
@@ -64,6 +68,37 @@ class KbRoutingEvalTest {
     @Test
     @DisplayName("逐条 L0 决策与 need_kb 与期望一致")
     void layerZeroMatchesExpectations() {
+        assertEquals("", layerZeroFailures(), "存在与期望不一致的用例");
+    }
+
+    @Test
+    @DisplayName("外部文件镜像基线时 150 题结果完全相同")
+    void baselineOverrideIsEquivalent(@TempDir Path dir) throws IOException {
+        KbLexicon.Snapshot base = KbLexicon.snapshot();
+        ObjectNode root = JSON.createObjectNode();
+        root.put("version", "mirror-baseline");
+        ArrayNode locked = root.putArray("locked");
+        locked.add("payroll_markers").add("follow_up_markers");
+        ObjectNode sections = root.putObject("sections");
+        put(sections, "kb_markers", base.kbMarkers());
+        put(sections, "creative_markers", base.creativeMarkers());
+        put(sections, "kb_explicit_markers", base.kbExplicitMarkers());
+        put(sections, "action_markers", base.actionMarkers());
+        put(sections, "explicit_markers", base.explicitMarkers());
+        put(sections, "strong_other_markers", base.strongOtherMarkers());
+        Path file = dir.resolve("kb-policy.json");
+        Files.writeString(file, JSON.writeValueAsString(root), StandardCharsets.UTF_8);
+
+        try {
+            KbLexicon.configure(file.toString(), 1000);
+            assertEquals(base.fingerprint(), KbLexicon.snapshot().fingerprint());
+            assertEquals("", layerZeroFailures(), "外部文件镜像基线后结果不一致");
+        } finally {
+            KbLexicon.configure("", 1000);
+        }
+    }
+
+    private static String layerZeroFailures() {
         StringBuilder failures = new StringBuilder();
         for (JsonNode node : cases) {
             String id = node.path("id").asText();
@@ -97,7 +132,12 @@ class KbRoutingEvalTest {
                         .append('\n');
             }
         }
-        assertEquals("", failures.toString(), "存在与期望不一致的用例：\n" + failures);
+        return failures.toString();
+    }
+
+    private static void put(ObjectNode sections, String name, List<String> values) {
+        ArrayNode array = sections.putArray(name);
+        values.forEach(array::add);
     }
 
     @Test

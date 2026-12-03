@@ -223,6 +223,9 @@ payroll:
       bound-candidate: "${PAYROLL_KB_POLICY_BOUND_CANDIDATE:false}"
       action-guard: "${PAYROLL_KB_POLICY_ACTION_GUARD:true}"
       follow-up-max-chars: "${PAYROLL_KB_POLICY_FOLLOW_UP_MAX_CHARS:20}"
+      # 可运营词表覆盖：整份替换 6 组词表；薪酬/追问词表锁定，不可通过此文件修改。
+      rules-file: "${PAYROLL_KB_POLICY_RULES_FILE:}"
+      rules-check-ms: "${PAYROLL_KB_POLICY_RULES_CHECK_MS:1000}"
     # 方案 B（docs/kb-retrieval-as-context-spec.md）：need_kb 只决定是否提供材料，
     # 不再把执行者改成 PayrollKbAgent；置 false 即回到改造前行为。
     kb-executor:
