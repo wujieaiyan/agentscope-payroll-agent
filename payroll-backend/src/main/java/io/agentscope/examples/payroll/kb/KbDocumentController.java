@@ -4,6 +4,7 @@ import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.kb.KbDtos.BatchDocumentRequest;
 import io.agentscope.examples.payroll.kb.KbDtos.SetDocumentTagsRequest;
 import io.agentscope.examples.payroll.kb.KbDtos.UpdateDocumentRequest;
+import io.agentscope.examples.payroll.kb.KbDtos.UpdateEffectivityRequest;
 import io.agentscope.examples.payroll.service.AuthService;
 import io.agentscope.examples.payroll.support.Permissions;
 import io.agentscope.examples.payroll.web.ApiResponse;
@@ -114,6 +115,16 @@ public class KbDocumentController {
         return ResponseEntity.ok(
                 ApiResponse.ok(
                         documentService.upload(seriesId, files, directoryId, dedupeAction, user)));
+    }
+
+    @PutMapping("/{documentId}/effectivity")
+    public ApiResponse updateEffectivity(
+            @PathVariable long seriesId,
+            @PathVariable long documentId,
+            @RequestBody UpdateEffectivityRequest body,
+            HttpServletRequest request) {
+        AuthUser user = authService.currentUser(request);
+        return ApiResponse.ok(documentService.updateEffectivity(seriesId, documentId, body, user));
     }
 
     @GetMapping("/{documentId}")

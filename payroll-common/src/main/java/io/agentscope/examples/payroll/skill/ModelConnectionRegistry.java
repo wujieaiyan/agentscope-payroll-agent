@@ -12,6 +12,7 @@ import io.agentscope.examples.payroll.model.ModelConnection;
 import io.agentscope.examples.payroll.model.ModelConnections;
 import io.agentscope.examples.payroll.model.ModelDefaults;
 import io.agentscope.examples.payroll.service.AdminWriteLock;
+import io.agentscope.examples.payroll.service.ConfigChangeBus;
 import io.agentscope.examples.payroll.devteam.DevModelSettings;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -47,6 +48,7 @@ public final class ModelConnectionRegistry {
                     .build();
     private final long ttlMillis;
     private final AdminWriteLock writeLock;
+    private final ConfigChangeBus changeBus;
 
     private volatile ModelCatalog cache;
     private volatile long fetchedAt;
@@ -60,10 +62,18 @@ public final class ModelConnectionRegistry {
     }
 
     public ModelConnectionRegistry(NacosSkillSettings settings, AdminWriteLock writeLock) {
+        this(settings, writeLock, ConfigChangeBus.noop());
+    }
+
+    /** 跨节点失效：其它节点写入连接后立即丢弃本地 TTL 快照。 */
+    public ModelConnectionRegistry(
+            NacosSkillSettings settings, AdminWriteLock writeLock, ConfigChangeBus changeBus) {
         this.settings = settings;
         this.client = new NacosConfigClient(settings);
         this.ttlMillis = longEnv("PAYROLL_MODELS_TTL_SECONDS", 30L) * 1000L;
         this.writeLock = writeLock == null ? AdminWriteLock.disabled() : writeLock;
+        this.changeBus = changeBus == null ? ConfigChangeBus.noop() : changeBus;
+        this.changeBus.subscribe(DATA_ID, this::invalidate);
     }
 
     public boolean writable() {
@@ -429,9 +439,16 @@ public final class ModelConnectionRegistry {
         }
         cache = next;
         fetchedAt = System.currentTimeMillis();
+        changeBus.publish(DATA_ID);
         log.info("[Model] 已保存模型连接配置（共 {} 个，revision {}）",
                 next.connections().size(), next.revision());
         return next;
+    }
+
+    /** 收到其它节点的写入通知：丢弃本地快照，下次读取按当前文档重建。 */
+    private void invalidate() {
+        cache = null;
+        fetchedAt = 0L;
     }
 
     private void requireRevision(ModelCatalog current, long expected) {

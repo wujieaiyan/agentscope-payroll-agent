@@ -346,6 +346,7 @@ public class KbSkillService {
             hitsBySeries.put(library.seriesId(), new ArrayList<>());
         }
         int index = 0;
+        int suspiciousCount = 0;
         for (RankedHit ranked : selected) {
             RetrievalHit hit = ranked.hit();
             String content = hit.content();
@@ -364,11 +365,17 @@ public class KbSkillService {
             payload.put("page_no", hit.pageNo());
             payload.put("title_path", hit.titlePath());
             payload.put("score", hit.score());
+            payload.put("relevance", hit.relevance());
+            payload.put("version_label", hit.versionLabel());
             payload.put("point_id", "K" + (++index));
             payload.put("routes", hit.routes());
             payload.put("route_ranks", hit.routeRanks());
             payload.put("merged_chunks", hit.mergedChunks());
             payload.put("content", content);
+            if (hit.suspicious()) {
+                payload.put("suspicious", true);
+                suspiciousCount++;
+            }
             hitsBySeries.get(ranked.seriesId()).add(payload);
         }
 
@@ -390,6 +397,16 @@ public class KbSkillService {
         data.put("denied_series", denied);
         data.put("truncated", truncated);
         data.put("degraded", degraded);
+        data.put(
+                "abstained",
+                results.isEmpty()
+                        && libraries.stream()
+                                .anyMatch(
+                                        library ->
+                                                Boolean.TRUE.equals(
+                                                        library.result()
+                                                                .diagnostics()
+                                                                .get("abstained"))));
         if (results.isEmpty()) {
             boolean topicMissing =
                     libraries.stream()
@@ -414,6 +431,7 @@ public class KbSkillService {
         diagnostics.put("scope", narrowed ? "SELECTED" : "ALL");
         diagnostics.put("series_count", seriesIds.size());
         diagnostics.put("parallel", parallelSearch);
+        diagnostics.put("suspicious", suspiciousCount);
         if (degraded) {
             diagnostics.put("degraded_series", degradedSeries);
         }

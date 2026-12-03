@@ -25,7 +25,7 @@ public record ChatRouting(
      * 本轮知识库判定：{@code source} 为 router / force / semantic / fallback，{@code scope} 为
      * session / all，{@code reroute} 表示模型选中了不具备检索能力的智能体、被显式改道到检索智能体；
      * {@code context} 只在服务端预取轮次出现，旧快照为 null；{@code semantic} 记录 L1 语义判定，
-     * 旧快照为 null，读取端按空处理。
+     * 旧快照为 null，读取端按空处理；{@code citationInvalid} 为正文越界引用数，旧快照缺省为 0。
      */
     public record Kb(
             boolean need,
@@ -34,12 +34,25 @@ public record ChatRouting(
             String scope,
             boolean reroute,
             Context context,
-            Semantic semantic) {
+            Semantic semantic,
+            int citationInvalid) {
 
         public Kb {
             kind = kind == null || kind.isBlank() ? "none" : kind;
             source = source == null ? "" : source;
             scope = scope == null ? "" : scope;
+            citationInvalid = Math.max(0, citationInvalid);
+        }
+
+        public Kb(
+                boolean need,
+                String kind,
+                String source,
+                String scope,
+                boolean reroute,
+                Context context,
+                Semantic semantic) {
+            this(need, kind, source, scope, reroute, context, semantic, 0);
         }
 
         public Kb(
@@ -49,11 +62,11 @@ public record ChatRouting(
                 String scope,
                 boolean reroute,
                 Context context) {
-            this(need, kind, source, scope, reroute, context, null);
+            this(need, kind, source, scope, reroute, context, null, 0);
         }
 
         public Kb(boolean need, String kind, String source, String scope, boolean reroute) {
-            this(need, kind, source, scope, reroute, null, null);
+            this(need, kind, source, scope, reroute, null, null, 0);
         }
 
         /**

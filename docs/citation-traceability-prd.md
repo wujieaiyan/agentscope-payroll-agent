@@ -284,7 +284,8 @@
 | `query` | String | 否 | 触发该引用的 `kb_search` 查询词 | 缺失→`""` |
 | `retrieved_at` | String | 否 | 检索完成时间，ISO-8601 | 缺失→`""` |
 | `chunk_seq` | Integer | 否 | 文档内分块序号 | 缺失→null |
-| `document_version` | Long | 否 | 命中文档的 `config_version_id` | 缺失→null |
+| `document_version` | Long | 否 | 命中文档的**内容版本**（首次入库=1，每次成功重解析+1；不再是 `config_version_id`） | 缺失→null |
+| `version_label` | String | 否 | 命中文档的版本标签（如“2026版”）；为空时前端回退展示内容版本 | 缺失→`""`（显示“版本未知”） |
 | `content_snapshot` | String | 否 | 命中分块全文快照（截断上限见 D5） | 缺失→`""` |
 | `low_confidence` | boolean | 否 | 关键词重叠护栏结果 | 缺失→false |
 

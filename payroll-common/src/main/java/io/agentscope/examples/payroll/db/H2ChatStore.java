@@ -701,6 +701,39 @@ public final class H2ChatStore implements ChatContextStore {
         return new H2ActionProposalStore(database).cancelPendingForSession(sessionId);
     }
 
+    @Override
+    public String agentDefinitionSig(long sessionId) {
+        try (Connection connection = database.connection();
+                PreparedStatement statement =
+                        connection.prepareStatement(
+                                "SELECT agent_definition_sig FROM chat_sessions WHERE session_id = ?")) {
+            statement.setLong(1, sessionId);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) {
+                    return "";
+                }
+                String value = rs.getString(1);
+                return value == null ? "" : value;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("读取会话定义签名失败：" + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public void saveAgentDefinitionSig(long sessionId, String signature) {
+        try (Connection connection = database.connection();
+                PreparedStatement statement =
+                        connection.prepareStatement(
+                                "UPDATE chat_sessions SET agent_definition_sig = ? WHERE session_id = ?")) {
+            statement.setString(1, signature == null || signature.isBlank() ? null : signature);
+            statement.setLong(2, sessionId);
+            statement.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("保存会话定义签名失败：" + e.getMessage(), e);
+        }
+    }
+
     /** 会话显式绑定的知识库 ID；空表示未收窄，检索时默认使用当前账号可读的全部已启用库。 */
     @Override
     public List<Long> kbSeriesIds(long sessionId) {

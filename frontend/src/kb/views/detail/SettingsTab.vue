@@ -148,8 +148,24 @@
                   :disabled="!config.retrieval.hybridEnabled"
                 />
               </el-form-item>
-              <el-form-item :label="`相似度阈值：${Number(config.retrieval.similarityThreshold).toFixed(2)}`">
+              <el-form-item :label="`向量召回阈值：${Number(config.retrieval.similarityThreshold).toFixed(2)}`">
                 <el-slider v-model="config.retrieval.similarityThreshold" :min="0" :max="1" :step="0.01" />
+              </el-form-item>
+            </div>
+
+            <div class="field-row">
+              <el-form-item label="绝对准入">
+                <el-switch v-model="config.retrieval.admissionEnabled" />
+                <span class="field-hint">按相关性过滤低置信命中，无命中时直接弃答</span>
+              </el-form-item>
+              <el-form-item :label="`准入阈值：${Number(config.retrieval.admissionThreshold).toFixed(2)}`">
+                <el-slider
+                  v-model="config.retrieval.admissionThreshold"
+                  :min="0"
+                  :max="1"
+                  :step="0.01"
+                  :disabled="!config.retrieval.admissionEnabled"
+                />
               </el-form-item>
             </div>
 
@@ -290,7 +306,8 @@ function blankConfig() {
       recallTopK: 20,
       rerankTopN: 5,
       similarityThreshold: 0.3,
-      noAnswerStrategy: 'EMPTY'
+      admissionEnabled: true,
+      admissionThreshold: 0.35
     }
   }
 }
@@ -484,6 +501,12 @@ onMounted(() => {
 <style scoped>
 .settings-tab {
   max-width: 1280px;
+}
+
+.field-hint {
+  margin-left: 8px;
+  font-size: 12px;
+  color: var(--kb-ink-soft);
 }
 
 .settings-grid {

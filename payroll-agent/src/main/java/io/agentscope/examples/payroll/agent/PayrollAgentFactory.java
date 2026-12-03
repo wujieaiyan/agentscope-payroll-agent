@@ -486,6 +486,17 @@ public final class PayrollAgentFactory {
     }
 
     /**
+     * 运行期身份签名：定义 + 解析后的模型版本，与智能体缓存键的「定义 + 模型」段一致。
+     * 用于会话绑定智能体的定义漂移检测，任一变化都会让已存签名失配。
+     */
+    public static String agentSignature(AgentDefinition agent) {
+        if (agent == null) {
+            return "";
+        }
+        return definitionSignature(agent) + "|" + modelKey(agent);
+    }
+
+    /**
      * 智能体缓存键里的模型段：解析后的连接版本，而不是原始设置。
      * 页面改动连接地址/参数会让版本号变化，从而让旧智能体与其模型实例一起失效。
      */

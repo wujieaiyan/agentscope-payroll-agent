@@ -73,6 +73,10 @@
 | `PAYROLL_PROMPT_OVERRIDE_TUNABLE_KEYS` | 否 | 逗号分隔的可覆盖提示词键；为空时全部不可覆盖（唯一白名单来源） |
 | `PAYROLL_PROMPT_OVERRIDE_INSTANCE_ID` | 否 | 灰度落桶用的实例标识；留空回落主机名，多实例部署应显式设置 |
 | `PAYROLL_SKILL_PUBLISH_APPROVAL` | 否 | `on` 时技能保存先暂存待审、复核通过才生效；默认 `off`（提交即生效） |
+| `PAYROLL_CONFIG_INVALIDATION_ENABLED` | 否 | `true`（默认）多节点经 Redis 频道广播配置变更即时失效本地快照；无 Redis 时自动退化为空实现 |
+| `PAYROLL_CHAT_DEFINITION_DRIFT` | 否 | 绑定智能体定义变更后的处理：`notice`（默认，保留上下文并提示）/ `reset`（重置会话上下文）/ `off`（不检测） |
+| `PAYROLL_AGENT_WARMUP_ENABLED` | 否 | `true` 时启动后异步为在线单兵智能体预建共享 Team；默认 `false` |
+| `PAYROLL_AGENT_WARMUP_MAX` | 否 | 预热数量上限，默认 `8`，代码硬顶 `32`（避免占满 64 项智能体缓存） |
 
 ### 3.1 可选：OTel 链路上报（G5）
 

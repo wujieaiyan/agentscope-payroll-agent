@@ -19,6 +19,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -182,7 +183,12 @@ public final class KbDtos {
             String uploadedByName,
             List<TagView> tags,
             Instant createdAt,
-            Instant updatedAt) {
+            Instant updatedAt,
+            long rowVersion,
+            LocalDate effectiveFrom,
+            LocalDate effectiveTo,
+            String versionLabel,
+            long contentVersion) {
     }
 
     @KbCamel
@@ -199,6 +205,12 @@ public final class KbDtos {
 
     @KbCamel
     public record UpdateDocumentRequest(String name, Long directoryId) {
+    }
+
+    /** 全量替换时效字段：null 表示清空；rowVersion 缺失按最新处理（兼容旧客户端）。 */
+    @KbCamel
+    public record UpdateEffectivityRequest(
+            LocalDate effectiveFrom, LocalDate effectiveTo, String versionLabel, Long rowVersion) {
     }
 
     @KbCamel
@@ -267,7 +279,17 @@ public final class KbDtos {
 
     @KbCamel
     public record RetrievalTestRequest(
-            String query, Integer topK, Double threshold, Boolean withAnswer) {
+            String query,
+            Integer topK,
+            Double threshold,
+            Boolean withAnswer,
+            Double admissionThreshold,
+            LocalDate asOf) {
+
+        public RetrievalTestRequest(
+                String query, Integer topK, Double threshold, Boolean withAnswer) {
+            this(query, topK, threshold, withAnswer, null, null);
+        }
     }
 
     @KbCamel
@@ -291,7 +313,10 @@ public final class KbDtos {
             Map<String, Integer> routeRanks,
             int mergedChunks,
             Integer chunkSeq,
-            Long documentVersion) {
+            Long documentVersion,
+            boolean suspicious,
+            double relevance,
+            String versionLabel) {
 
         public RetrievalHit {
             routes = routes == null ? List.of() : List.copyOf(routes);
@@ -326,6 +351,9 @@ public final class KbDtos {
                     Map.of(),
                     1,
                     null,
+                    null,
+                    false,
+                    0.0,
                     null);
         }
     }

@@ -114,6 +114,7 @@ public final class KbCitationCollector {
                             seed.chunkSeq,
                             seed.documentVersion,
                             seed.contentSnapshot,
+                            seed.versionLabel,
                             lowConfidenceGuard && lowConfidence(seed)));
         }
         return List.copyOf(result);
@@ -164,7 +165,8 @@ public final class KbCitationCollector {
                         retrievedAt,
                         pageNo(hit.get("chunk_seq")),
                         longOrNull(hit.get("document_version")),
-                        clean(text(hit.get("content")), MAX_SNAPSHOT)));
+                        clean(text(hit.get("content")), MAX_SNAPSHOT),
+                        clean(text(hit.get("version_label")), 64)));
     }
 
     private static String normalizeQuery(String query) {
@@ -222,6 +224,7 @@ public final class KbCitationCollector {
         private Integer chunkSeq;
         private Long documentVersion;
         private String contentSnapshot;
+        private String versionLabel;
 
         private Seed(
                 long seriesId,
@@ -239,7 +242,8 @@ public final class KbCitationCollector {
                 String retrievedAt,
                 Integer chunkSeq,
                 Long documentVersion,
-                String contentSnapshot) {
+                String contentSnapshot,
+                String versionLabel) {
             this.seriesId = seriesId;
             this.seriesName = seriesName;
             this.documentId = documentId;
@@ -256,6 +260,7 @@ public final class KbCitationCollector {
             this.chunkSeq = chunkSeq;
             this.documentVersion = documentVersion;
             this.contentSnapshot = contentSnapshot;
+            this.versionLabel = versionLabel == null ? "" : versionLabel;
         }
 
         private void merge(Map<?, ?> hit, String query, String retrievedAt) {
@@ -278,6 +283,9 @@ public final class KbCitationCollector {
             }
             if (documentVersion == null) {
                 documentVersion = longOrNull(hit.get("document_version"));
+            }
+            if (versionLabel.isBlank()) {
+                versionLabel = clean(text(hit.get("version_label")), 64);
             }
         }
     }

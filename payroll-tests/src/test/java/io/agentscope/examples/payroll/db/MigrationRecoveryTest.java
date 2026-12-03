@@ -92,6 +92,8 @@ class MigrationRecoveryTest {
             assertEquals(1, historyRows(connection, "27"), "V27 应随重跑补记");
             assertEquals(1, historyRows(connection, "28"), "V28 应随重跑补记");
             assertEquals(1, historyRows(connection, "29"), "V29 应随重跑补记");
+            assertEquals(1, historyRows(connection, "30"), "V30 应随重跑补记");
+            assertEquals(1, historyRows(connection, "31"), "V31 应随重跑补记");
         }
     }
 
@@ -103,10 +105,10 @@ class MigrationRecoveryTest {
             statement.execute("DROP INDEX idx_chat_messages_created");
             statement.execute("ALTER TABLE chat_sessions DROP COLUMN context_through_message_id");
             // 排在 V23 之后的版本记录必须一起回退，否则 Flyway 会先报「23 未应用但后续版本已应用」
-            // 的 out-of-order，测不到重跑。非幂等版本（V29）的对象在 dropV23Objects 中一并清理。
+            // 的 out-of-order，测不到重跑。非幂等版本（V29、V30、V31）的对象在 dropV23Objects 中一并清理。
             statement.execute(
                     "DELETE FROM " + HISTORY
-                            + " WHERE \"version\" IN ('23', '24', '25', '26', '27', '28', '29')");
+                            + " WHERE \"version\" IN ('23', '24', '25', '26', '27', '28', '29', '30', '31')");
         }
     }
 
@@ -123,6 +125,14 @@ class MigrationRecoveryTest {
             // 重跑前必须清掉它建出的列与唯一索引。
             statement.execute("DROP INDEX IF EXISTS uk_chat_turns_request");
             statement.execute("ALTER TABLE chat_turns DROP COLUMN IF EXISTS client_request_id");
+            // V30 同样是 ADD COLUMN，重跑前必须清掉，否则列已存在导致失败。
+            statement.execute(
+                    "ALTER TABLE chat_sessions DROP COLUMN IF EXISTS agent_definition_sig");
+            // V31 为知识库文档时效字段，四个 ADD COLUMN 均非幂等，需一并清理。
+            statement.execute("ALTER TABLE kb_document DROP COLUMN IF EXISTS effective_from");
+            statement.execute("ALTER TABLE kb_document DROP COLUMN IF EXISTS effective_to");
+            statement.execute("ALTER TABLE kb_document DROP COLUMN IF EXISTS version_label");
+            statement.execute("ALTER TABLE kb_document DROP COLUMN IF EXISTS content_version");
         }
     }
 

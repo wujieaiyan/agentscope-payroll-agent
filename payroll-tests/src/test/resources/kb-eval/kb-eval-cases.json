@@ -1,0 +1,1858 @@
+{
+  "version": "2026-12-03.2",
+  "asOf": "2026-12-01",
+  "documents": [
+    {
+      "id": 1,
+      "name": "差旅报销管理办法（2026版）",
+      "category": "expense",
+      "effectiveFrom": "2026-01-01",
+      "effectiveTo": null,
+      "versionLabel": "2026版",
+      "contentVersion": 2
+    },
+    {
+      "id": 2,
+      "name": "差旅报销管理办法（2025版）",
+      "category": "expense",
+      "effectiveFrom": "2025-01-01",
+      "effectiveTo": "2025-12-31",
+      "versionLabel": "2025版",
+      "contentVersion": 1
+    },
+    {
+      "id": 3,
+      "name": "市内交通与业务招待实施细则",
+      "category": "expense",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "versionLabel": null,
+      "contentVersion": 1
+    },
+    {
+      "id": 4,
+      "name": "年休假管理办法",
+      "category": "leave",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "versionLabel": null,
+      "contentVersion": 1
+    },
+    {
+      "id": 5,
+      "name": "病假与医疗期规定",
+      "category": "leave",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "versionLabel": null,
+      "contentVersion": 1
+    },
+    {
+      "id": 6,
+      "name": "加班与调休管理规定",
+      "category": "leave",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "versionLabel": null,
+      "contentVersion": 1
+    },
+    {
+      "id": 7,
+      "name": "薪酬发放管理办法（2026版）",
+      "category": "comp",
+      "effectiveFrom": "2026-01-01",
+      "effectiveTo": null,
+      "versionLabel": "2026版",
+      "contentVersion": 2
+    },
+    {
+      "id": 8,
+      "name": "薪酬发放管理办法（2025版）",
+      "category": "comp",
+      "effectiveFrom": "2025-01-01",
+      "effectiveTo": "2025-12-31",
+      "versionLabel": "2025版",
+      "contentVersion": 1
+    },
+    {
+      "id": 9,
+      "name": "绩效奖金管理办法",
+      "category": "comp",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "versionLabel": null,
+      "contentVersion": 1
+    },
+    {
+      "id": 10,
+      "name": "社保与住房公积金规定",
+      "category": "comp",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "versionLabel": null,
+      "contentVersion": 1
+    },
+    {
+      "id": 11,
+      "name": "员工入职与离职流程",
+      "category": "hr",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "versionLabel": null,
+      "contentVersion": 1
+    },
+    {
+      "id": 12,
+      "name": "培训与证书管理规定",
+      "category": "hr",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "versionLabel": null,
+      "contentVersion": 1
+    },
+    {
+      "id": 13,
+      "name": "账号与密码管理规范",
+      "category": "it",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "versionLabel": null,
+      "contentVersion": 1
+    },
+    {
+      "id": 14,
+      "name": "数据安全与终端规范",
+      "category": "it",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "versionLabel": null,
+      "contentVersion": 1
+    }
+  ],
+  "chunks": [
+    {
+      "id": 101,
+      "documentId": 1,
+      "seq": 1,
+      "titlePath": "第三章/住宿标准",
+      "pageNo": 4,
+      "content": "一线城市住宿费每晚上限 500 元，其他城市每晚上限 400 元。"
+    },
+    {
+      "id": 102,
+      "documentId": 1,
+      "seq": 2,
+      "titlePath": "第三章/交通补贴",
+      "pageNo": 4,
+      "content": "出差期间交通补贴每人每天 100 元，按实际出差天数计发。"
+    },
+    {
+      "id": 103,
+      "documentId": 1,
+      "seq": 3,
+      "titlePath": "第三章/餐费补贴",
+      "pageNo": 5,
+      "content": "出差餐补每人每天 80 元，不再报销餐饮发票。"
+    },
+    {
+      "id": 104,
+      "documentId": 1,
+      "seq": 4,
+      "titlePath": "第二章/市内交通",
+      "pageNo": 3,
+      "content": "市内交通费凭票报销，单次不超过 100 元。"
+    },
+    {
+      "id": 105,
+      "documentId": 1,
+      "seq": 5,
+      "titlePath": "第二章/机票预订",
+      "pageNo": 3,
+      "content": "国内航班须通过公司商旅平台预订经济舱。"
+    },
+    {
+      "id": 106,
+      "documentId": 1,
+      "seq": 6,
+      "titlePath": "第五章/报销时限",
+      "pageNo": 8,
+      "content": "出差结束后 30 日内提交报销单，逾期需部门负责人审批。"
+    },
+    {
+      "id": 107,
+      "documentId": 1,
+      "seq": 7,
+      "titlePath": "第五章/审批权限",
+      "pageNo": 8,
+      "content": "单笔超过 5000 元的差旅报销需财务总监审批。"
+    },
+    {
+      "id": 108,
+      "documentId": 1,
+      "seq": 8,
+      "titlePath": "第三章/超标处理",
+      "pageNo": 5,
+      "content": "住宿超标部分由个人承担，特殊情况需提前申请。"
+    },
+    {
+      "id": 109,
+      "documentId": 1,
+      "seq": 9,
+      "titlePath": "第六章/票据要求",
+      "pageNo": 9,
+      "content": "报销须提供增值税发票，抬头为公司全称。"
+    },
+    {
+      "id": 201,
+      "documentId": 2,
+      "seq": 1,
+      "titlePath": "第三章/住宿标准",
+      "pageNo": 4,
+      "content": "一线城市住宿费每晚上限 350 元，其他城市每晚上限 300 元。"
+    },
+    {
+      "id": 202,
+      "documentId": 2,
+      "seq": 2,
+      "titlePath": "第三章/交通补贴",
+      "pageNo": 4,
+      "content": "出差交通补贴每人每天 80 元。"
+    },
+    {
+      "id": 203,
+      "documentId": 2,
+      "seq": 3,
+      "titlePath": "第三章/餐费补贴",
+      "pageNo": 5,
+      "content": "出差餐补每人每天 50 元。"
+    },
+    {
+      "id": 204,
+      "documentId": 2,
+      "seq": 4,
+      "titlePath": "第二章/市内交通",
+      "pageNo": 3,
+      "content": "市内交通费单次不超过 60 元。"
+    },
+    {
+      "id": 205,
+      "documentId": 2,
+      "seq": 5,
+      "titlePath": "第五章/报销时限",
+      "pageNo": 7,
+      "content": "出差结束后 45 日内提交报销单。"
+    },
+    {
+      "id": 206,
+      "documentId": 2,
+      "seq": 6,
+      "titlePath": "第五章/审批权限",
+      "pageNo": 7,
+      "content": "单笔超过 3000 元需财务经理审批。"
+    },
+    {
+      "id": 301,
+      "documentId": 3,
+      "seq": 1,
+      "titlePath": "第二章/市内交通定义",
+      "pageNo": 2,
+      "content": "市内交通费指员工因公在同一城市内发生的公交、地铁与出租车费用。"
+    },
+    {
+      "id": 302,
+      "documentId": 3,
+      "seq": 2,
+      "titlePath": "第二章/出租车",
+      "pageNo": 2,
+      "content": "出租车费需附行程单，夜间加班可实报实销。"
+    },
+    {
+      "id": 303,
+      "documentId": 3,
+      "seq": 3,
+      "titlePath": "第四章/招待标准",
+      "pageNo": 6,
+      "content": "业务招待人均标准不超过 200 元，须提前填写招待申请。"
+    },
+    {
+      "id": 304,
+      "documentId": 3,
+      "seq": 4,
+      "titlePath": "第四章/陪同人数",
+      "pageNo": 6,
+      "content": "招待陪同人数不得超过客户人数。"
+    },
+    {
+      "id": 305,
+      "documentId": 3,
+      "seq": 5,
+      "titlePath": "第四章/酒水",
+      "pageNo": 6,
+      "content": "业务招待原则上不提供高档酒水。"
+    },
+    {
+      "id": 306,
+      "documentId": 3,
+      "seq": 6,
+      "titlePath": "第四章/招待审批",
+      "pageNo": 7,
+      "content": "单次招待超过 2000 元需总经理审批。"
+    },
+    {
+      "id": 307,
+      "documentId": 3,
+      "seq": 7,
+      "titlePath": "第四章/发票",
+      "pageNo": 7,
+      "content": "招待费发票须注明事由与参与人员。"
+    },
+    {
+      "id": 308,
+      "documentId": 3,
+      "seq": 8,
+      "titlePath": "第七章/违规处理",
+      "pageNo": 10,
+      "content": "虚构招待事由按违纪处理。"
+    },
+    {
+      "id": 401,
+      "documentId": 4,
+      "seq": 1,
+      "titlePath": "第二章/年假天数",
+      "pageNo": 3,
+      "content": "员工累计工作满一年不满十年的，年休假五天。"
+    },
+    {
+      "id": 402,
+      "documentId": 4,
+      "seq": 2,
+      "titlePath": "第二章/年假天数",
+      "pageNo": 3,
+      "content": "员工累计工作满十年不满二十年的，年休假十天。"
+    },
+    {
+      "id": 403,
+      "documentId": 4,
+      "seq": 3,
+      "titlePath": "第二章/年假天数（满二十年）",
+      "pageNo": 3,
+      "content": "累计工作满二十年的，年休假十五天。"
+    },
+    {
+      "id": 404,
+      "documentId": 4,
+      "seq": 4,
+      "titlePath": "第三章/分段安排",
+      "pageNo": 4,
+      "content": "年休假可分段安排，每次不少于半天。"
+    },
+    {
+      "id": 405,
+      "documentId": 4,
+      "seq": 5,
+      "titlePath": "第三章/顺延",
+      "pageNo": 4,
+      "content": "当年未休完的年假可顺延至次年三月底。"
+    },
+    {
+      "id": 406,
+      "documentId": 4,
+      "seq": 6,
+      "titlePath": "第三章/申请",
+      "pageNo": 4,
+      "content": "申请年假须提前三个工作日提交。"
+    },
+    {
+      "id": 407,
+      "documentId": 4,
+      "seq": 7,
+      "titlePath": "第三章/工资",
+      "pageNo": 5,
+      "content": "年假期间工资照常发放。"
+    },
+    {
+      "id": 408,
+      "documentId": 4,
+      "seq": 8,
+      "titlePath": "第四章/离职折算",
+      "pageNo": 5,
+      "content": "离职时未休年假按日工资三倍折算。"
+    },
+    {
+      "id": 501,
+      "documentId": 5,
+      "seq": 1,
+      "titlePath": "第二章/证明",
+      "pageNo": 3,
+      "content": "病假须提供二级以上医院证明。"
+    },
+    {
+      "id": 502,
+      "documentId": 5,
+      "seq": 2,
+      "titlePath": "第二章/病假工资",
+      "pageNo": 3,
+      "content": "病假工资按本人工资的百分之八十发放。"
+    },
+    {
+      "id": 503,
+      "documentId": 5,
+      "seq": 3,
+      "titlePath": "第二章/医疗期",
+      "pageNo": 4,
+      "content": "医疗期最长二十四个月。"
+    },
+    {
+      "id": 504,
+      "documentId": 5,
+      "seq": 4,
+      "titlePath": "第二章/诊断证明",
+      "pageNo": 4,
+      "content": "连续病假超过三天须提交诊断证明。"
+    },
+    {
+      "id": 505,
+      "documentId": 5,
+      "seq": 5,
+      "titlePath": "第二章/绩效",
+      "pageNo": 4,
+      "content": "病假期间不享受绩效奖金。"
+    },
+    {
+      "id": 506,
+      "documentId": 5,
+      "seq": 6,
+      "titlePath": "第三章/工伤",
+      "pageNo": 5,
+      "content": "工伤医疗期按工伤保险规定执行。"
+    },
+    {
+      "id": 507,
+      "documentId": 5,
+      "seq": 7,
+      "titlePath": "第三章/审批",
+      "pageNo": 5,
+      "content": "病假申请须经直属主管审批。"
+    },
+    {
+      "id": 508,
+      "documentId": 5,
+      "seq": 8,
+      "titlePath": "第四章/违纪",
+      "pageNo": 6,
+      "content": "虚假病假证明按严重违纪处理。"
+    },
+    {
+      "id": 601,
+      "documentId": 6,
+      "seq": 1,
+      "titlePath": "第二章/工作日加班",
+      "pageNo": 3,
+      "content": "工作日加班按 1.5 倍工资支付加班费。"
+    },
+    {
+      "id": 602,
+      "documentId": 6,
+      "seq": 2,
+      "titlePath": "第二章/休息日加班",
+      "pageNo": 3,
+      "content": "休息日加班优先安排调休。"
+    },
+    {
+      "id": 603,
+      "documentId": 6,
+      "seq": 3,
+      "titlePath": "第二章/节假日加班",
+      "pageNo": 3,
+      "content": "法定节假日加班按 3 倍工资支付。"
+    },
+    {
+      "id": 604,
+      "documentId": 6,
+      "seq": 4,
+      "titlePath": "第三章/申请",
+      "pageNo": 4,
+      "content": "加班须提前在系统提交申请。"
+    },
+    {
+      "id": 605,
+      "documentId": 6,
+      "seq": 5,
+      "titlePath": "第三章/调休",
+      "pageNo": 4,
+      "content": "调休须在加班后三个月内使用。"
+    },
+    {
+      "id": 606,
+      "documentId": 6,
+      "seq": 6,
+      "titlePath": "第三章/失效",
+      "pageNo": 4,
+      "content": "未使用的调休不折算工资。"
+    },
+    {
+      "id": 607,
+      "documentId": 6,
+      "seq": 7,
+      "titlePath": "第四章/上限",
+      "pageNo": 5,
+      "content": "每月加班时长不超过三十六小时。"
+    },
+    {
+      "id": 701,
+      "documentId": 7,
+      "seq": 1,
+      "titlePath": "第二章/发放日",
+      "pageNo": 3,
+      "content": "工资于每月 15 日发放，遇节假日提前。"
+    },
+    {
+      "id": 702,
+      "documentId": 7,
+      "seq": 2,
+      "titlePath": "第二章/年终奖",
+      "pageNo": 3,
+      "content": "年终奖按两个月工资计发。"
+    },
+    {
+      "id": 703,
+      "documentId": 7,
+      "seq": 3,
+      "titlePath": "第三章/调薪",
+      "pageNo": 4,
+      "content": "年度调薪窗口为每年三月。"
+    },
+    {
+      "id": 704,
+      "documentId": 7,
+      "seq": 4,
+      "titlePath": "第三章/个税",
+      "pageNo": 4,
+      "content": "个税由公司依法代扣代缴。"
+    },
+    {
+      "id": 705,
+      "documentId": 7,
+      "seq": 5,
+      "titlePath": "第三章/工资条",
+      "pageNo": 4,
+      "content": "工资条通过员工自助平台查询。"
+    },
+    {
+      "id": 706,
+      "documentId": 7,
+      "seq": 6,
+      "titlePath": "第四章/试用期",
+      "pageNo": 5,
+      "content": "试用期工资为转正工资的百分之八十。"
+    },
+    {
+      "id": 707,
+      "documentId": 7,
+      "seq": 7,
+      "titlePath": "第四章/加班费",
+      "pageNo": 5,
+      "content": "加班费计算基数为基本工资。"
+    },
+    {
+      "id": 708,
+      "documentId": 7,
+      "seq": 8,
+      "titlePath": "第五章/保密",
+      "pageNo": 6,
+      "content": "薪酬保密，不得私下讨论。"
+    },
+    {
+      "id": 709,
+      "documentId": 7,
+      "seq": 9,
+      "titlePath": "第五章/离职结算",
+      "pageNo": 6,
+      "content": "离职当月工资在次月发放日结清。"
+    },
+    {
+      "id": 801,
+      "documentId": 8,
+      "seq": 1,
+      "titlePath": "第二章/发放日",
+      "pageNo": 3,
+      "content": "工资于每月 10 日发放。"
+    },
+    {
+      "id": 802,
+      "documentId": 8,
+      "seq": 2,
+      "titlePath": "第二章/年终奖",
+      "pageNo": 3,
+      "content": "年终奖按一个月工资计发。"
+    },
+    {
+      "id": 803,
+      "documentId": 8,
+      "seq": 3,
+      "titlePath": "第三章/调薪",
+      "pageNo": 4,
+      "content": "年度调薪窗口为每年四月。"
+    },
+    {
+      "id": 804,
+      "documentId": 8,
+      "seq": 4,
+      "titlePath": "第四章/试用期",
+      "pageNo": 5,
+      "content": "试用期工资为转正工资的百分之七十。"
+    },
+    {
+      "id": 805,
+      "documentId": 8,
+      "seq": 5,
+      "titlePath": "第三章/工资条",
+      "pageNo": 4,
+      "content": "工资条通过邮件发送。"
+    },
+    {
+      "id": 806,
+      "documentId": 8,
+      "seq": 6,
+      "titlePath": "第五章/离职结算",
+      "pageNo": 6,
+      "content": "离职当月工资当月结清。"
+    },
+    {
+      "id": 901,
+      "documentId": 9,
+      "seq": 1,
+      "titlePath": "第二章/发放周期",
+      "pageNo": 3,
+      "content": "绩效奖金按季度考核结果发放。"
+    },
+    {
+      "id": 902,
+      "documentId": 9,
+      "seq": 2,
+      "titlePath": "第二章/奖金系数",
+      "pageNo": 3,
+      "content": "考核结果为 A 的员工奖金系数为 1.5。"
+    },
+    {
+      "id": 903,
+      "documentId": 9,
+      "seq": 3,
+      "titlePath": "第二章/奖金系数",
+      "pageNo": 3,
+      "content": "考核结果为 B 的员工奖金系数为 1.0。"
+    },
+    {
+      "id": 904,
+      "documentId": 9,
+      "seq": 4,
+      "titlePath": "第二章/奖金系数",
+      "pageNo": 3,
+      "content": "考核结果为 C 的员工不发放季度奖金。"
+    },
+    {
+      "id": 905,
+      "documentId": 9,
+      "seq": 5,
+      "titlePath": "第三章/改进计划",
+      "pageNo": 4,
+      "content": "连续两个季度 C 启动绩效改进计划。"
+    },
+    {
+      "id": 906,
+      "documentId": 9,
+      "seq": 6,
+      "titlePath": "第三章/申诉",
+      "pageNo": 4,
+      "content": "绩效申诉须在结果公布后五个工作日内提出。"
+    },
+    {
+      "id": 907,
+      "documentId": 9,
+      "seq": 7,
+      "titlePath": "第四章/优秀员工",
+      "pageNo": 5,
+      "content": "年度优秀员工额外奖励一个月工资。"
+    },
+    {
+      "id": 1001,
+      "documentId": 10,
+      "seq": 1,
+      "titlePath": "第二章/缴纳范围",
+      "pageNo": 3,
+      "content": "公司按国家规定为员工缴纳五险一金。"
+    },
+    {
+      "id": 1002,
+      "documentId": 10,
+      "seq": 2,
+      "titlePath": "第二章/养老保险",
+      "pageNo": 3,
+      "content": "养老保险个人缴纳比例为百分之八。"
+    },
+    {
+      "id": 1003,
+      "documentId": 10,
+      "seq": 3,
+      "titlePath": "第二章/医疗保险",
+      "pageNo": 3,
+      "content": "医疗保险个人缴纳比例为百分之二。"
+    },
+    {
+      "id": 1004,
+      "documentId": 10,
+      "seq": 4,
+      "titlePath": "第二章/住房公积金",
+      "pageNo": 4,
+      "content": "住房公积金缴存比例为百分之十二。"
+    },
+    {
+      "id": 1005,
+      "documentId": 10,
+      "seq": 5,
+      "titlePath": "第三章/基数调整",
+      "pageNo": 4,
+      "content": "社保基数每年七月调整。"
+    },
+    {
+      "id": 1006,
+      "documentId": 10,
+      "seq": 6,
+      "titlePath": "第三章/异地就医",
+      "pageNo": 4,
+      "content": "异地就医须提前备案。"
+    },
+    {
+      "id": 1007,
+      "documentId": 10,
+      "seq": 7,
+      "titlePath": "第三章/提取",
+      "pageNo": 5,
+      "content": "公积金提取按当地政策执行。"
+    },
+    {
+      "id": 1101,
+      "documentId": 11,
+      "seq": 1,
+      "titlePath": "第二章/入职材料",
+      "pageNo": 3,
+      "content": "新员工入职须提交身份证与学历证明。"
+    },
+    {
+      "id": 1102,
+      "documentId": 11,
+      "seq": 2,
+      "titlePath": "第二章/劳动合同",
+      "pageNo": 3,
+      "content": "入职当天签订劳动合同。"
+    },
+    {
+      "id": 1103,
+      "documentId": 11,
+      "seq": 3,
+      "titlePath": "第二章/试用期",
+      "pageNo": 3,
+      "content": "试用期一般为三个月。"
+    },
+    {
+      "id": 1104,
+      "documentId": 11,
+      "seq": 4,
+      "titlePath": "第三章/离职申请",
+      "pageNo": 4,
+      "content": "正式员工离职须提前三十日提交书面申请。"
+    },
+    {
+      "id": 1105,
+      "documentId": 11,
+      "seq": 5,
+      "titlePath": "第三章/试用期离职",
+      "pageNo": 4,
+      "content": "试用期离职提前三日通知。"
+    },
+    {
+      "id": 1106,
+      "documentId": 11,
+      "seq": 6,
+      "titlePath": "第三章/交接",
+      "pageNo": 4,
+      "content": "离职交接须完成资产归还。"
+    },
+    {
+      "id": 1107,
+      "documentId": 11,
+      "seq": 7,
+      "titlePath": "第三章/离职证明",
+      "pageNo": 5,
+      "content": "离职证明在交接完成后出具。"
+    },
+    {
+      "id": 1108,
+      "documentId": 11,
+      "seq": 8,
+      "titlePath": "第四章/竞业限制",
+      "pageNo": 5,
+      "content": "竞业限制仅适用于核心岗位。"
+    },
+    {
+      "id": 1201,
+      "documentId": 12,
+      "seq": 1,
+      "titlePath": "第二章/培训预算",
+      "pageNo": 3,
+      "content": "公司为员工提供年度培训预算。"
+    },
+    {
+      "id": 1202,
+      "documentId": 12,
+      "seq": 2,
+      "titlePath": "第二章/外部培训",
+      "pageNo": 3,
+      "content": "外部培训须提前申请并签订服务期协议。"
+    },
+    {
+      "id": 1203,
+      "documentId": 12,
+      "seq": 3,
+      "titlePath": "第二章/服务期",
+      "pageNo": 3,
+      "content": "服务期为培训后两年。"
+    },
+    {
+      "id": 1204,
+      "documentId": 12,
+      "seq": 4,
+      "titlePath": "第三章/证书报销",
+      "pageNo": 4,
+      "content": "证书考试费用可申请报销。"
+    },
+    {
+      "id": 1205,
+      "documentId": 12,
+      "seq": 5,
+      "titlePath": "第三章/培训工资",
+      "pageNo": 4,
+      "content": "培训期间工资照常发放。"
+    },
+    {
+      "id": 1206,
+      "documentId": 12,
+      "seq": 6,
+      "titlePath": "第三章/缺席",
+      "pageNo": 4,
+      "content": "无故缺席培训按缺勤处理。"
+    },
+    {
+      "id": 1207,
+      "documentId": 12,
+      "seq": 7,
+      "titlePath": "第四章/内部讲师",
+      "pageNo": 5,
+      "content": "内部讲师可获得课时补贴。"
+    },
+    {
+      "id": 1301,
+      "documentId": 13,
+      "seq": 1,
+      "titlePath": "第二章/密码更换",
+      "pageNo": 3,
+      "content": "公司账号密码每九十天更换一次。"
+    },
+    {
+      "id": 1302,
+      "documentId": 13,
+      "seq": 2,
+      "titlePath": "第二章/密码长度",
+      "pageNo": 3,
+      "content": "密码长度不少于十二位。"
+    },
+    {
+      "id": 1303,
+      "documentId": 13,
+      "seq": 3,
+      "titlePath": "第二章/账号共用",
+      "pageNo": 3,
+      "content": "禁止共用账号。"
+    },
+    {
+      "id": 1304,
+      "documentId": 13,
+      "seq": 4,
+      "titlePath": "第二章/锁定",
+      "pageNo": 3,
+      "content": "连续五次登录失败锁定三十分钟。"
+    },
+    {
+      "id": 1305,
+      "documentId": 13,
+      "seq": 5,
+      "titlePath": "第三章/离职禁用",
+      "pageNo": 4,
+      "content": "离职员工账号当日禁用。"
+    },
+    {
+      "id": 1306,
+      "documentId": 13,
+      "seq": 6,
+      "titlePath": "第三章/双因素认证",
+      "pageNo": 4,
+      "content": "管理员账号须开启双因素认证。"
+    },
+    {
+      "id": 1307,
+      "documentId": 13,
+      "seq": 7,
+      "titlePath": "第四章/异常报告",
+      "pageNo": 5,
+      "content": "发现账号异常须立即报告信息安全部。"
+    },
+    {
+      "id": 1401,
+      "documentId": 14,
+      "seq": 1,
+      "titlePath": "第二章/数据分级",
+      "pageNo": 3,
+      "content": "公司数据分为公开、内部、机密三级。"
+    },
+    {
+      "id": 1402,
+      "documentId": 14,
+      "seq": 2,
+      "titlePath": "第一章/存储限制",
+      "pageNo": 2,
+      "content": "机密数据禁止存储在个人网盘。"
+    },
+    {
+      "id": 1403,
+      "documentId": 14,
+      "seq": 3,
+      "titlePath": "第二章/移动存储",
+      "pageNo": 3,
+      "content": "移动存储设备须加密。"
+    },
+    {
+      "id": 1404,
+      "documentId": 14,
+      "seq": 4,
+      "titlePath": "第二章/终端防护",
+      "pageNo": 3,
+      "content": "终端须安装公司统一的防病毒软件。"
+    },
+    {
+      "id": 1405,
+      "documentId": 14,
+      "seq": 5,
+      "titlePath": "第三章/传输",
+      "pageNo": 4,
+      "content": "禁止在公共网络传输机密数据。"
+    },
+    {
+      "id": 1406,
+      "documentId": 14,
+      "seq": 6,
+      "titlePath": "第三章/泄露上报",
+      "pageNo": 4,
+      "content": "数据泄露须在一小时内上报。"
+    },
+    {
+      "id": 1407,
+      "documentId": 14,
+      "seq": 7,
+      "titlePath": "第四章/离职清理",
+      "pageNo": 5,
+      "content": "离职前须清除个人设备中的公司数据。"
+    }
+  ],
+  "cases": [
+    {
+      "id": "kb-eval-001",
+      "category": "expense",
+      "kind": "direct",
+      "query": "一线城市住宿费每晚上限多少",
+      "expect": {
+        "chunkIds": [
+          101
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-002",
+      "category": "expense",
+      "kind": "direct",
+      "query": "出差交通补贴每天多少钱",
+      "expect": {
+        "chunkIds": [
+          102
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-003",
+      "category": "expense",
+      "kind": "direct",
+      "query": "出差餐补每天多少钱",
+      "expect": {
+        "chunkIds": [
+          103
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-004",
+      "category": "expense",
+      "kind": "direct",
+      "query": "市内交通费单次最多报销多少",
+      "expect": {
+        "chunkIds": [
+          104
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-005",
+      "category": "expense",
+      "kind": "direct",
+      "query": "国内航班应该预订什么舱位",
+      "expect": {
+        "chunkIds": [
+          105
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-006",
+      "category": "expense",
+      "kind": "paraphrase",
+      "query": "出差结束后多少天内提交报销单",
+      "expect": {
+        "chunkIds": [
+          106
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-007",
+      "category": "expense",
+      "kind": "direct",
+      "query": "单笔差旅报销超过多少钱需要财务总监审批",
+      "expect": {
+        "chunkIds": [
+          107
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-008",
+      "category": "expense",
+      "kind": "paraphrase",
+      "query": "住宿超标的部分由谁承担",
+      "expect": {
+        "chunkIds": [
+          108
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-009",
+      "category": "expense",
+      "kind": "direct",
+      "query": "报销需要提供什么发票",
+      "expect": {
+        "chunkIds": [
+          109
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-010",
+      "category": "expense",
+      "kind": "direct",
+      "query": "业务招待人均标准是多少",
+      "expect": {
+        "chunkIds": [
+          303
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-011",
+      "category": "leave",
+      "kind": "direct",
+      "query": "累计工作满一年不满十年年休假几天",
+      "expect": {
+        "chunkIds": [
+          401
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-012",
+      "category": "leave",
+      "kind": "direct",
+      "query": "工作满二十年年休假多少天",
+      "expect": {
+        "chunkIds": [
+          403
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-013",
+      "category": "leave",
+      "kind": "direct",
+      "query": "年假可以分段安排吗",
+      "expect": {
+        "chunkIds": [
+          404
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-014",
+      "category": "leave",
+      "kind": "direct",
+      "query": "当年未休完的年假能顺延到什么时候",
+      "expect": {
+        "chunkIds": [
+          405
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-015",
+      "category": "leave",
+      "kind": "paraphrase",
+      "query": "申请年假需要提前几天",
+      "expect": {
+        "chunkIds": [
+          406
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-016",
+      "category": "leave",
+      "kind": "direct",
+      "query": "年假期间工资怎么发",
+      "expect": {
+        "chunkIds": [
+          407
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-017",
+      "category": "leave",
+      "kind": "paraphrase",
+      "query": "病假工资按什么比例发放",
+      "expect": {
+        "chunkIds": [
+          502
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-018",
+      "category": "leave",
+      "kind": "direct",
+      "query": "医疗期最长多久",
+      "expect": {
+        "chunkIds": [
+          503
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-019",
+      "category": "leave",
+      "kind": "direct",
+      "query": "法定节假日加班工资几倍",
+      "expect": {
+        "chunkIds": [
+          603
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-020",
+      "category": "leave",
+      "kind": "direct",
+      "query": "调休需要在多久内使用",
+      "expect": {
+        "chunkIds": [
+          605
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-021",
+      "category": "comp",
+      "kind": "direct",
+      "query": "工资每月几号发放",
+      "expect": {
+        "chunkIds": [
+          701
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-022",
+      "category": "comp",
+      "kind": "direct",
+      "query": "年终奖按几个月工资计发",
+      "expect": {
+        "chunkIds": [
+          702
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-023",
+      "category": "comp",
+      "kind": "paraphrase",
+      "query": "年度调薪窗口是几月",
+      "expect": {
+        "chunkIds": [
+          703
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-024",
+      "category": "comp",
+      "kind": "direct",
+      "query": "试用期工资是转正工资的多少",
+      "expect": {
+        "chunkIds": [
+          706
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-025",
+      "category": "comp",
+      "kind": "paraphrase",
+      "query": "绩效奖金按什么周期发放",
+      "expect": {
+        "chunkIds": [
+          901
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-026",
+      "category": "comp",
+      "kind": "direct",
+      "query": "考核结果为 A 的奖金系数是多少",
+      "expect": {
+        "chunkIds": [
+          902
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-027",
+      "category": "comp",
+      "kind": "direct",
+      "query": "住房公积金缴存比例是多少",
+      "expect": {
+        "chunkIds": [
+          1004
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-028",
+      "category": "comp",
+      "kind": "direct",
+      "query": "社保基数每年几月调整",
+      "expect": {
+        "chunkIds": [
+          1005
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-029",
+      "category": "comp",
+      "kind": "direct",
+      "query": "养老保险个人缴纳比例是多少",
+      "expect": {
+        "chunkIds": [
+          1002
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-030",
+      "category": "comp",
+      "kind": "direct",
+      "query": "个税由谁代扣代缴",
+      "expect": {
+        "chunkIds": [
+          704
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-031",
+      "category": "hr",
+      "kind": "direct",
+      "query": "入职需要提交哪些材料",
+      "expect": {
+        "chunkIds": [
+          1101
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-032",
+      "category": "hr",
+      "kind": "direct",
+      "query": "入职当天要签什么",
+      "expect": {
+        "chunkIds": [
+          1102
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-033",
+      "category": "hr",
+      "kind": "direct",
+      "query": "试用期一般多长时间",
+      "expect": {
+        "chunkIds": [
+          1103
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-034",
+      "category": "hr",
+      "kind": "paraphrase",
+      "query": "正式员工离职提前多久申请",
+      "expect": {
+        "chunkIds": [
+          1104
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-035",
+      "category": "hr",
+      "kind": "direct",
+      "query": "试用期离职提前几天通知",
+      "expect": {
+        "chunkIds": [
+          1105
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-036",
+      "category": "hr",
+      "kind": "direct",
+      "query": "离职交接需要归还什么",
+      "expect": {
+        "chunkIds": [
+          1106
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-037",
+      "category": "hr",
+      "kind": "direct",
+      "query": "离职证明什么时候出具",
+      "expect": {
+        "chunkIds": [
+          1107
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-038",
+      "category": "hr",
+      "kind": "paraphrase",
+      "query": "外部培训需要签什么协议",
+      "expect": {
+        "chunkIds": [
+          1202
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-039",
+      "category": "hr",
+      "kind": "direct",
+      "query": "培训服务期是多久",
+      "expect": {
+        "chunkIds": [
+          1203
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-040",
+      "category": "hr",
+      "kind": "direct",
+      "query": "证书考试费用可以报销吗",
+      "expect": {
+        "chunkIds": [
+          1204
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-041",
+      "category": "it",
+      "kind": "direct",
+      "query": "公司账号密码多久更换一次",
+      "expect": {
+        "chunkIds": [
+          1301
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-042",
+      "category": "it",
+      "kind": "direct",
+      "query": "密码长度至少多少位",
+      "expect": {
+        "chunkIds": [
+          1302
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-043",
+      "category": "it",
+      "kind": "direct",
+      "query": "登录失败几次会锁定账号",
+      "expect": {
+        "chunkIds": [
+          1304
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-044",
+      "category": "it",
+      "kind": "paraphrase",
+      "query": "离职员工账号什么时候禁用",
+      "expect": {
+        "chunkIds": [
+          1305
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-045",
+      "category": "it",
+      "kind": "direct",
+      "query": "管理员账号需要开启什么认证",
+      "expect": {
+        "chunkIds": [
+          1306
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-046",
+      "category": "it",
+      "kind": "direct",
+      "query": "公司数据分为哪几级",
+      "expect": {
+        "chunkIds": [
+          1401
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-047",
+      "category": "it",
+      "kind": "direct",
+      "query": "机密数据可以存个人网盘吗",
+      "expect": {
+        "chunkIds": [
+          1402
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-048",
+      "category": "it",
+      "kind": "direct",
+      "query": "移动存储设备需要加密吗",
+      "expect": {
+        "chunkIds": [
+          1403
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-049",
+      "category": "it",
+      "kind": "paraphrase",
+      "query": "数据泄露需要多久内上报",
+      "expect": {
+        "chunkIds": [
+          1406
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-050",
+      "category": "it",
+      "kind": "direct",
+      "query": "终端需要安装什么软件",
+      "expect": {
+        "chunkIds": [
+          1404
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-051",
+      "category": "no_answer",
+      "query": "公司班车几点发车",
+      "expect": {
+        "chunkIds": [],
+        "abstain": true
+      }
+    },
+    {
+      "id": "kb-eval-052",
+      "category": "no_answer",
+      "query": "团建活动预算是多少",
+      "expect": {
+        "chunkIds": [],
+        "abstain": true
+      }
+    },
+    {
+      "id": "kb-eval-053",
+      "category": "no_answer",
+      "query": "员工可以购买股票期权吗",
+      "expect": {
+        "chunkIds": [],
+        "abstain": true
+      }
+    },
+    {
+      "id": "kb-eval-054",
+      "category": "no_answer",
+      "query": "海外派驻补贴标准",
+      "expect": {
+        "chunkIds": [],
+        "abstain": true
+      }
+    },
+    {
+      "id": "kb-eval-055",
+      "category": "no_answer",
+      "query": "公司是否提供宠物保险",
+      "expect": {
+        "chunkIds": [],
+        "abstain": true
+      }
+    },
+    {
+      "id": "kb-eval-056",
+      "category": "no_answer",
+      "query": "健身房年卡如何申请",
+      "expect": {
+        "chunkIds": [],
+        "abstain": true
+      }
+    },
+    {
+      "id": "kb-eval-057",
+      "category": "no_answer",
+      "query": "心理咨询服务怎么预约",
+      "expect": {
+        "chunkIds": [],
+        "abstain": true
+      }
+    },
+    {
+      "id": "kb-eval-058",
+      "category": "no_answer",
+      "query": "生育礼金发放标准",
+      "expect": {
+        "chunkIds": [],
+        "abstain": true
+      }
+    },
+    {
+      "id": "kb-eval-059",
+      "category": "no_answer",
+      "query": "弹性工作制如何申请",
+      "expect": {
+        "chunkIds": [],
+        "abstain": true
+      }
+    },
+    {
+      "id": "kb-eval-060",
+      "category": "no_answer",
+      "query": "公司年会什么时候举办",
+      "expect": {
+        "chunkIds": [],
+        "abstain": true
+      }
+    },
+    {
+      "id": "kb-eval-061",
+      "category": "no_answer",
+      "query": "陪产假工资怎么算",
+      "expect": {
+        "chunkIds": [],
+        "abstain": true
+      }
+    },
+    {
+      "id": "kb-eval-062",
+      "category": "no_answer",
+      "query": "探亲假路费怎么报销",
+      "expect": {
+        "chunkIds": [],
+        "abstain": true
+      }
+    },
+    {
+      "id": "kb-eval-063",
+      "category": "no_answer",
+      "query": "产检假扣工资吗",
+      "expect": {
+        "chunkIds": [],
+        "abstain": true
+      }
+    },
+    {
+      "id": "kb-eval-064",
+      "category": "no_answer",
+      "query": "哺乳假每天多久",
+      "expect": {
+        "chunkIds": [],
+        "abstain": true
+      }
+    },
+    {
+      "id": "kb-eval-065",
+      "category": "no_answer",
+      "query": "丧假需要什么证明",
+      "expect": {
+        "chunkIds": [],
+        "abstain": true
+      }
+    },
+    {
+      "id": "kb-eval-066",
+      "category": "no_answer",
+      "query": "婚检假有几天",
+      "expect": {
+        "chunkIds": [],
+        "abstain": true
+      }
+    },
+    {
+      "id": "kb-eval-067",
+      "category": "no_answer",
+      "query": "独生子女护理假",
+      "expect": {
+        "chunkIds": [],
+        "abstain": true
+      }
+    },
+    {
+      "id": "kb-eval-068",
+      "category": "no_answer",
+      "query": "员工体检费用能报销吗",
+      "expect": {
+        "chunkIds": [],
+        "abstain": true
+      }
+    },
+    {
+      "id": "kb-eval-069",
+      "category": "no_answer",
+      "query": "交通卡充值可以报销吗",
+      "expect": {
+        "chunkIds": [],
+        "abstain": true
+      }
+    },
+    {
+      "id": "kb-eval-070",
+      "category": "no_answer",
+      "query": "停车费可以报销吗",
+      "expect": {
+        "chunkIds": [],
+        "abstain": true
+      }
+    },
+    {
+      "id": "kb-eval-071",
+      "category": "stale_version",
+      "query": "2026 年一线城市住宿费每晚上限",
+      "expect": {
+        "chunkIds": [
+          101
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-072",
+      "category": "stale_version",
+      "query": "2026 年出差交通补贴每天多少",
+      "expect": {
+        "chunkIds": [
+          102
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-073",
+      "category": "stale_version",
+      "query": "2026 年出差餐补标准",
+      "expect": {
+        "chunkIds": [
+          103
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-074",
+      "category": "stale_version",
+      "query": "2026 年出差报销时限",
+      "expect": {
+        "chunkIds": [
+          106
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-075",
+      "category": "stale_version",
+      "query": "2026 年差旅报销审批权限",
+      "expect": {
+        "chunkIds": [
+          107
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-076",
+      "category": "stale_version",
+      "query": "2026 年年终奖几个月",
+      "expect": {
+        "chunkIds": [
+          702
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-077",
+      "category": "stale_version",
+      "query": "2026 年调薪窗口",
+      "expect": {
+        "chunkIds": [
+          703
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-078",
+      "category": "stale_version",
+      "query": "2026 年工资发放日",
+      "expect": {
+        "chunkIds": [
+          701
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-079",
+      "category": "stale_version",
+      "query": "2026 年试用期工资比例",
+      "expect": {
+        "chunkIds": [
+          706
+        ],
+        "abstain": false
+      }
+    },
+    {
+      "id": "kb-eval-080",
+      "category": "stale_version",
+      "query": "2026 年离职当月工资哪天结清",
+      "expect": {
+        "chunkIds": [
+          709
+        ],
+        "abstain": false
+      }
+    }
+  ]
+}

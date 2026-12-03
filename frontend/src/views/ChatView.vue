@@ -3120,9 +3120,20 @@ onBeforeUnmount(() => {
               <span class="k">检索时间</span>
               <span class="v">{{ fullTime(citationModal.cite.retrieved_at) }}</span>
             </div>
-            <div v-if="citationModal.cite.document_version" class="panel-row">
+            <div class="panel-row">
               <span class="k">文档版本</span>
-              <span class="v mono">{{ citationModal.cite.document_version }}</span>
+              <span class="v mono">
+                <template v-if="citationModal.cite.version_label">
+                  {{ citationModal.cite.version_label }}
+                  <template v-if="citationModal.cite.document_version">
+                    · 内容版本 {{ citationModal.cite.document_version }}
+                  </template>
+                </template>
+                <template v-else-if="citationModal.cite.document_version">
+                  内容版本 {{ citationModal.cite.document_version }}
+                </template>
+                <template v-else>版本未知</template>
+              </span>
             </div>
             <div v-if="isLowConfidence([citationModal.cite])" class="citation-warn">
               未找到与问题直接相关的字面依据，请谨慎参考。

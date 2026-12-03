@@ -85,6 +85,11 @@ payroll:
     write-lock:
       ttl-seconds: "${PAYROLL_ADMIN_WRITE_LOCK_TTL_SECONDS:30}"
       wait-millis: "${PAYROLL_ADMIN_WRITE_LOCK_WAIT_MILLIS:2000}"
+  config:
+    # 跨节点配置失效：写节点成功持久化后用 Redis pub/sub（payroll:config:changed）通知其它节点
+    # 立即清本地快照；消息至多一次，丢失由各注册表 TTL 兜底。无 Redis 或 false 时退化为空实现。
+    invalidation:
+      enabled: "${PAYROLL_CONFIG_INVALIDATION_ENABLED:true}"
   guard:
     # 启动拓扑守卫：warn=只告警（一个版本的过渡档），fail=发现缺项即停止启动。
     strict: "${PAYROLL_GUARD_STRICT:warn}"
@@ -183,6 +188,9 @@ payroll:
     cache-idle-minutes: "${PAYROLL_CHAT_CACHE_IDLE_MINUTES:60}"
     # 上下文恢复窗口：只回放水位之后的最近 N 条消息，长会话不再全量读历史。
     context-window: "${PAYROLL_CHAT_CONTEXT_WINDOW:40}"
+    # 定义漂移检测：绑定智能体的技能/能力/模型/提示词变更后的处理策略。
+    # notice=保留上下文并在路由理由提示（默认）；reset=重置会话上下文；off=不检测。
+    definition-drift: "${PAYROLL_CHAT_DEFINITION_DRIFT:notice}"
     # 会话淘汰限频：两次淘汰扫描的最小间隔（秒），0 表示每次访问都检查。
     evict-interval-seconds: "${PAYROLL_CHAT_EVICT_INTERVAL_SECONDS:5}"
     # 轮次租约：TTL 30 秒、10 秒心跳；节点崩溃后最多 30 秒可被接管。
@@ -291,6 +299,11 @@ payroll:
   agent:
     # 私有智能体属主写保护（G3）：off 不检查；observe 只记录日志与指标；enforce 拒绝非属主写入。
     owner-guard: "${PAYROLL_AGENT_OWNER_GUARD:off}"
+    # 启动预热（P2-3）：开启后异步为在线单兵智能体预建共享 Team，首个请求不再承担装配延迟。
+    warmup:
+      enabled: "${PAYROLL_AGENT_WARMUP_ENABLED:false}"
+      # 预热数量上限，默认 8，代码硬顶 32，避免占满 64 项智能体缓存。
+      max: "${PAYROLL_AGENT_WARMUP_MAX:8}"
   prompt:
     # 提示词运行期覆盖（G2）：总开关关闭时全部走 classpath 基线，行为与改造前逐字节一致。
     override:

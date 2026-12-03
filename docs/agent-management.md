@@ -64,6 +64,31 @@
 - 单智能体模式仍会注入 `COMMON_RULES`（金额必须来自工具）与 `SKILL_BOOT_RULE`（先加载技能）；提示词正文维护在 `payroll-agent/src/main/resources/prompts/*.md`，由 `PromptLibrary` 加载，文件缺失时启动失败
 - 聊天页 `/api/health` 返回 `chat_agent`，工具栏徽标展示当前核算智能体
 
+## 定义漂移检测（P2-2，默认 `notice`）
+
+会话绑定智能体后，智能体的技能/能力/模型/提示词签名会写入 `chat_sessions.agent_definition_sig`（V30）。
+每轮开始重算签名并与存量比较，不一致即视为定义漂移，按下表处理（`payroll.chat.definition-drift`）：
+
+| 取值 | 行为 |
+| --- | --- |
+| `notice`（默认） | 保留会话上下文，路由理由追加「智能体定义已更新，本会话沿用历史上下文」提示 |
+| `reset` | 清空该会话上下文摘要与消息窗口后重建，等价于换人对话，并提示已重置 |
+| `off` | 不检测，行为与改造前一致 |
+
+- 签名只在变化时写库，首轮观测只记录不判定漂移，避免新会话误报；
+- 计数指标 `payroll.agent.definition.drift{mode}`，可据此观察线上定义变更频率；
+- 签名来自 `PayrollAgentFactory.agentSignature()`（定义签名 + 模型键），仅对 `agent:` 绑定的会话生效。
+
+## 启动预热（P2-3，默认关闭）
+
+`PAYROLL_AGENT_WARMUP_ENABLED=true` 时，`AgentWarmupRunner` 在应用启动完成后异步（守护线程）为在线单兵智能体
+（`status=ONLINE` 且非 `payroll-calculator` 流水线）预建共享 `Team`，首个请求不再承担装配延迟。
+
+- 预热数量 `PAYROLL_AGENT_WARMUP_MAX` 默认 8，代码硬顶 32，避免占满 64 项智能体缓存；
+- 预热复用 `PayrollAgentFactory.sharedTeam()`，与在线请求命中同一缓存键，不会重复构建；
+- 单个智能体预热失败只记 WARN 并隔离，不影响其余智能体与应用启动；
+- 指标 `payroll.agent.warmup{result}` 计数、`payroll.agent.warmup.duration{result}` 计时（`result=ok/error`）。
+
 ## 后端结构
 
 | 文件 | 职责 |

@@ -8,7 +8,7 @@
         </div>
         <div class="search-config">
           <el-tag size="small" effect="plain">{{ indexStrategy }}</el-tag>
-          <span class="config-text">Top {{ form.topK }} · 阈值 {{ Number(form.threshold).toFixed(2) }}</span>
+          <span class="config-text">Top {{ form.topK }} · 召回 {{ Number(form.threshold).toFixed(2) }} · 准入 {{ Number(form.admissionThreshold).toFixed(2) }}</span>
         </div>
       </div>
 
@@ -36,8 +36,23 @@
           <el-input-number v-model="form.topK" :min="1" :max="20" size="small" />
         </div>
         <div class="option-item">
-          <span>阈值</span>
+          <span>向量召回阈值</span>
           <el-input-number v-model="form.threshold" :min="0" :max="1" :step="0.01" size="small" />
+        </div>
+        <div class="option-item">
+          <span>准入阈值</span>
+          <el-input-number v-model="form.admissionThreshold" :min="0" :max="1" :step="0.01" size="small" />
+        </div>
+        <div class="option-item">
+          <span>检索时点</span>
+          <el-date-picker
+            v-model="form.asOf"
+            type="date"
+            size="small"
+            value-format="YYYY-MM-DD"
+            placeholder="今天"
+            style="width: 140px"
+          />
         </div>
       </div>
 
@@ -75,15 +90,26 @@
           <span>模式</span>
           <strong>{{ response.hybrid ? '混合' : '向量' }} · {{ response.rerank ? '精排' : '不精排' }}</strong>
         </div>
+        <div v-if="response.asOf" class="summary-item">
+          <span>检索时点</span>
+          <strong>{{ response.asOf }}</strong>
+        </div>
+        <div v-if="response.admission" class="summary-item">
+          <span>准入</span>
+          <strong>
+            {{ response.admission.enabled ? `开启 ${Number(response.admission.threshold).toFixed(2)}` : '关闭' }}
+            <template v-if="response.admission.dropped"> · 过滤 {{ response.admission.dropped }}</template>
+          </strong>
+        </div>
       </div>
 
       <el-alert
-        v-if="response.noAnswer"
+        v-if="response.abstained || response.noAnswer"
         type="info"
         :closable="false"
         show-icon
-        title="未找到达到相似度阈值的内容"
-        description="可以尝试降低阈值、切换为混合检索，或确认文档已经解析完成。"
+        :title="abstainTitle"
+        :description="abstainDescription"
       />
 
       <div v-else class="citation-list">
@@ -103,6 +129,9 @@
                 <div class="score-fill" :style="{ width: `${Math.round(item.score * 100)}%` }" />
               </div>
               <span class="score-text">{{ item.score.toFixed(3) }}</span>
+              <span v-if="item.relevance != null" class="score-relevance">
+                相关度 {{ Number(item.relevance).toFixed(2) }}
+              </span>
             </div>
           </div>
           <p class="citation-content">{{ item.content }}</p>
@@ -160,9 +189,23 @@ const form = reactive({
   query: '',
   topK: 5,
   threshold: 0.3,
+  admissionThreshold: 0.35,
+  asOf: '',
   hybrid: true,
   rerank: true
 })
+
+const abstainTitle = computed(() =>
+  response.value?.admission?.reason === 'LOW_RELEVANCE'
+    ? '未找到达到准入阈值的内容'
+    : '未找到相关内容'
+)
+
+const abstainDescription = computed(() =>
+  response.value?.admission?.reason === 'LOW_RELEVANCE'
+    ? '命中已按相关性过滤。可降低准入阈值、换用更贴近文档表述的关键词，或确认文档已经解析完成。'
+    : '可以尝试换关键词、切换为混合检索，或确认文档已经解析完成。'
+)
 
 const indexStrategy = computed(() => {
   const strategy = config.value?.indexStrategy || props.series.indexStrategy || 'HYBRID'
@@ -176,6 +219,7 @@ async function loadConfig() {
     if (retrieval) {
       form.topK = Math.min(20, retrieval.rerankTopN || 5)
       form.threshold = retrieval.similarityThreshold ?? 0.3
+      form.admissionThreshold = retrieval.admissionThreshold ?? 0.35
       form.hybrid = retrieval.hybridEnabled !== false
       form.rerank = retrieval.rerankEnabled !== false
     }
@@ -201,6 +245,8 @@ async function search() {
       query: form.query.trim(),
       topK: form.topK,
       threshold: form.threshold,
+      admissionThreshold: form.admissionThreshold,
+      asOf: form.asOf || null,
       hybrid: form.hybrid,
       rerank: form.rerank,
       generate: false
@@ -445,6 +491,11 @@ onMounted(loadConfig)
   color: var(--kb-primary);
   font-weight: 600;
   font-family: 'JetBrains Mono', Consolas, monospace;
+}
+
+.score-relevance {
+  font-size: 11px;
+  color: var(--kb-text-secondary, #909399);
 }
 
 .citation-content {

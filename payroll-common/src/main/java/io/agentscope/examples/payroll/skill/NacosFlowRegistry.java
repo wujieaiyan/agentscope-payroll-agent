@@ -10,6 +10,7 @@ import io.agentscope.examples.payroll.domain.PayrollConflictException;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import io.agentscope.examples.payroll.domain.PayrollUnavailableException;
 import io.agentscope.examples.payroll.service.AdminWriteLock;
+import io.agentscope.examples.payroll.service.ConfigChangeBus;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -40,6 +41,7 @@ public final class NacosFlowRegistry {
     private final NacosConfigClient client;
     private final NacosRuntimeSettings runtime;
     private final AdminWriteLock writeLock;
+    private final ConfigChangeBus changeBus;
     private final ObjectMapper json = JsonMapper.builder().addModule(new JavaTimeModule()).build();
     private final long ttlMillis;
 
@@ -62,11 +64,22 @@ public final class NacosFlowRegistry {
     /** 管理面写锁：锁住 payroll-flows.json 的读改写，避免多副本静默丢更新。 */
     public NacosFlowRegistry(
             NacosSkillSettings settings, NacosRuntimeSettings runtime, AdminWriteLock writeLock) {
+        this(settings, runtime, writeLock, ConfigChangeBus.noop());
+    }
+
+    /** 跨节点失效：其它节点写入流程后立即丢弃本地 TTL 快照。 */
+    public NacosFlowRegistry(
+            NacosSkillSettings settings,
+            NacosRuntimeSettings runtime,
+            AdminWriteLock writeLock,
+            ConfigChangeBus changeBus) {
         this.settings = settings;
         this.runtime = runtime;
         this.writeLock = writeLock == null ? AdminWriteLock.disabled() : writeLock;
+        this.changeBus = changeBus == null ? ConfigChangeBus.noop() : changeBus;
         this.client = new NacosConfigClient(settings);
         this.ttlMillis = settings.ttl().toMillis();
+        this.changeBus.subscribe(DATA_ID, this::invalidate);
     }
 
     public boolean writable() {
@@ -341,6 +354,7 @@ public final class NacosFlowRegistry {
             }
             cache = new Snapshot<>(List.copyOf(flows), ConfigRevision.revisionOf(content));
             fetchedAt = System.currentTimeMillis();
+            changeBus.publish(DATA_ID);
             log.info("[流程编排] 已保存流程配置（共 {} 条）", flows.size());
         } catch (PayrollException e) {
             throw e;
@@ -354,6 +368,12 @@ public final class NacosFlowRegistry {
             throw new PayrollException(
                     "Nacos 未启用（设置 PAYROLL_NACOS_SERVER），无法保存流程定义");
         }
+    }
+
+    /** 收到其它节点的写入通知：丢弃本地快照，下次读取按当前文档重建。 */
+    private void invalidate() {
+        cache = null;
+        fetchedAt = 0L;
     }
 
     /** flows 文档的并发写入校验；运行时设置文档由 {@link NacosRuntimeSettings} 校验。 */

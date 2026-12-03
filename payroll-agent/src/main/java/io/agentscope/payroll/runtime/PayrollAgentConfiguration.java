@@ -768,7 +768,8 @@ public class PayrollAgentConfiguration {
             @Value("${payroll.chat.kb-policy.bound-candidate:false}") boolean kbPolicyBoundCandidate,
             @Value("${payroll.chat.kb-policy.action-guard:true}") boolean kbPolicyActionGuard,
             @Value("${payroll.chat.kb-policy.follow-up-max-chars:20}") int kbPolicyFollowUpMaxChars,
-            @Value("${payroll.chat.context-window:40}") int contextWindow) {
+            @Value("${payroll.chat.context-window:40}") int contextWindow,
+            @Value("${payroll.chat.definition-drift:notice}") String definitionDriftMode) {
         Set<String> alwaysConfirmTools = parseTools(alwaysConfirmToolsCsv);
         KbRoutingPolicy.Options kbPolicy =
                 new KbRoutingPolicy.Options(
@@ -784,6 +785,7 @@ public class PayrollAgentConfiguration {
                 kbPolicyBoundCandidate,
                 kbPolicyActionGuard,
                 kbPolicyFollowUpMaxChars);
+        log.info("[会话] 定义漂移检测：mode={}", definitionDriftMode);
         boolean graph = "graph".equalsIgnoreCase(orchestrator == null ? "" : orchestrator.trim());
         if (graph) {
             log.info("[多智能体] 编排模式：langgraph4j 图编排（POC）");
@@ -826,7 +828,8 @@ public class PayrollAgentConfiguration {
                         kbChatSettings,
                         kbContextPrefetcher,
                         contextWindow,
-                        semanticShadowRecorder);
+                        semanticShadowRecorder,
+                        definitionDriftMode);
     }
 
     /** 逗号分隔的工具名；空值表示不强制，默认值由 application-common.yml 提供。 */

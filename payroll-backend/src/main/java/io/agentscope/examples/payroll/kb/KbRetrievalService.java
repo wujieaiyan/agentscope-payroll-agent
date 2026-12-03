@@ -13,6 +13,8 @@ import io.agentscope.examples.payroll.kb.KbModels.ConfigVersion;
 import io.agentscope.examples.payroll.kb.KbModels.Document;
 import io.agentscope.examples.payroll.kb.KbRetrievalSettings.Route;
 import io.agentscope.examples.payroll.support.LexicalTokens;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -44,6 +46,7 @@ public class KbRetrievalService {
     private static final int MIN_TOPIC_MENTIONS = 3;
     /** ES 关键词一次预取的样本下限：足够主题门禁统计提及次数，BM25 路由再按召回上限截断。 */
     private static final int MIN_KEYWORD_GATE_SIZE = 50;
+    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Shanghai");
     /** 仅用于并行的非嵌入召回阶段；嵌入本身在进入并行前已完成。 */
     private static final ExecutorService RECALL_POOL =
             Executors.newFixedThreadPool(
@@ -172,10 +175,17 @@ public class KbRetrievalService {
                 request.topK() == null
                         ? defaultLimit
                         : Math.max(1, Math.min(20, request.topK()));
+        LocalDate asOf = request.asOf() == null ? LocalDate.now(BUSINESS_ZONE) : request.asOf();
+        boolean admission =
+                settings.admissionEnabled() && config.admissionEnabled;
+        double admissionThreshold =
+                request.admissionThreshold() == null
+                        ? config.admissionThreshold
+                        : Math.max(0, Math.min(1, request.admissionThreshold()));
 
-        Map<Long, Document> readyDocuments = readyDocuments(seriesId);
+        Map<Long, Document> readyDocuments = readyDocuments(seriesId, asOf);
         if (readyDocuments.isEmpty()) {
-            return empty(query, strategy, started, false, hybrid);
+            return empty(query, strategy, started, false, hybrid, asOf);
         }
 
         KbEmbeddingService.Embedding embedding =
@@ -222,9 +232,21 @@ public class KbRetrievalService {
         if (config.rerankEnabled && !hits.isEmpty()) {
             hits = rerank(query, hits, resultLimit, routeDiagnostics);
         }
+        Map<Long, Double> relevance = relevance(hits, query);
+        int admissionBefore = hits.size();
+        if (admission) {
+            hits =
+                    hits.stream()
+                            .filter(
+                                    hit ->
+                                            relevance.getOrDefault(hit.chunk().id(), 0.0)
+                                                    >= admissionThreshold)
+                            .toList();
+        }
+        int admissionDropped = admissionBefore - hits.size();
         List<ScoredHit> limited =
                 hits.size() > resultLimit ? hits.subList(0, resultLimit) : hits;
-        List<RetrievalHit> citations = citations(limited, readyDocuments);
+        List<RetrievalHit> citations = citations(limited, readyDocuments, relevance);
         long retrievalTook = System.currentTimeMillis() - started;
 
         KbAnswerService.Answer answer = null;
@@ -242,6 +264,17 @@ public class KbRetrievalService {
         diagnostics.put("resultLimit", resultLimit);
         diagnostics.put("embeddingSource", embedding.source());
         diagnostics.put("esAvailable", elasticsearchService.available());
+        diagnostics.put(
+                "suspicious",
+                (int) citations.stream().filter(RetrievalHit::suspicious).count());
+        diagnostics.put("asOf", asOf.toString());
+        Map<String, Object> admissionInfo = new LinkedHashMap<>();
+        admissionInfo.put("enabled", admission);
+        admissionInfo.put("threshold", round(admissionThreshold));
+        admissionInfo.put("dropped", admissionDropped);
+        admissionInfo.put("reason", admissionDropped > 0 ? "LOW_RELEVANCE" : "NONE");
+        diagnostics.put("admission", admissionInfo);
+        diagnostics.put("abstained", citations.isEmpty());
         diagnostics.putAll(routeDiagnostics);
         if (answer != null) {
             diagnostics.put("answerModel", answer.model());
@@ -1046,8 +1079,40 @@ public class KbRetrievalService {
         return reordered;
     }
 
+    /**
+     * 绝对相关性：向量分与查询词在标题/正文中的覆盖率取较大者。
+     * 只对融合后候选计算；批次归一化分不参与，避免 top1 恒为满分。
+     */
+    private static Map<Long, Double> relevance(List<ScoredHit> hits, String query) {
+        Set<String> tokens = LexicalTokens.terms(query);
+        Map<Long, Double> values = new HashMap<>(hits.size());
+        for (ScoredHit hit : hits) {
+            double coverage = tokens.isEmpty() ? 0 : coverage(tokens, hit);
+            double value =
+                    tokens.isEmpty()
+                            ? clamp01(hit.vectorScore())
+                            : clamp01(Math.max(hit.vectorScore(), coverage));
+            values.put(hit.chunk().id(), value);
+        }
+        return values;
+    }
+
+    private static double coverage(Set<String> queryTokens, ScoredHit hit) {
+        String titlePath = hit.chunk().titlePath() == null ? "" : hit.chunk().titlePath();
+        String content = hit.content() == null ? "" : hit.content();
+        Set<String> hitTokens = LexicalTokens.terms(titlePath + "\n" + content);
+        long matched = queryTokens.stream().filter(hitTokens::contains).count();
+        return (double) matched / queryTokens.size();
+    }
+
+    private static double clamp01(double value) {
+        return Math.max(0, Math.min(1, value));
+    }
+
     private List<RetrievalHit> citations(
-            List<ScoredHit> hits, Map<Long, Document> documents) {
+            List<ScoredHit> hits,
+            Map<Long, Document> documents,
+            Map<Long, Double> relevance) {
         Set<Long> parentIds = new LinkedHashSet<>();
         for (ScoredHit hit : hits) {
             if (hit.chunk().parentChunkId() != null) {
@@ -1083,19 +1148,36 @@ public class KbRetrievalService {
                             hit.routeRanks(),
                             hit.mergedChunks(),
                             chunk.seq(),
-                            document == null ? null : document.configVersionId()));
+                            document == null ? null : document.contentVersion(),
+                            KbPromptGuard.suspicious(hit.content()),
+                            round(relevance.getOrDefault(chunk.id(), 0.0)),
+                            document == null ? null : document.versionLabel()));
         }
         return citations;
     }
 
-    private Map<Long, Document> readyDocuments(long seriesId) {
+    private Map<Long, Document> readyDocuments(long seriesId, LocalDate asOf) {
         Map<Long, Document> documents = new LinkedHashMap<>();
         for (Document document : documentStore.findReadyBySeries(seriesId)) {
-            if (document.status() == DocStatus.READY && document.deletedAt() == null) {
+            if (document.status() == DocStatus.READY
+                    && document.deletedAt() == null
+                    && effective(document, asOf)) {
                 documents.put(document.id(), document);
             }
         }
         return documents;
+    }
+
+    /** 生效日当天生效、失效日当天仍有效；空日期表示长期有效。 */
+    static boolean effective(Document document, LocalDate asOf) {
+        if (document == null || asOf == null) {
+            return true;
+        }
+        boolean started =
+                document.effectiveFrom() == null || !document.effectiveFrom().isAfter(asOf);
+        boolean notExpired =
+                document.effectiveTo() == null || !asOf.isAfter(document.effectiveTo());
+        return started && notExpired;
     }
 
     private static boolean valid(Chunk chunk, Map<Long, Document> readyDocuments) {
@@ -1106,12 +1188,19 @@ public class KbRetrievalService {
     }
 
     private RetrievalResult empty(
-            String query, String strategy, long started, boolean vectorEnabled, boolean hybrid) {
+            String query,
+            String strategy,
+            long started,
+            boolean vectorEnabled,
+            boolean hybrid,
+            LocalDate asOf) {
         Map<String, Object> diagnostics = new LinkedHashMap<>();
         diagnostics.put("engine", "NONE");
         diagnostics.put("hybrid", hybrid);
         diagnostics.put("fusion", settings.fusionEnabled());
         diagnostics.put("reason", "当前知识库没有可检索的已就绪文档");
+        diagnostics.put("asOf", asOf == null ? "" : asOf.toString());
+        diagnostics.put("abstained", true);
         return new RetrievalResult(
                 query,
                 strategy,

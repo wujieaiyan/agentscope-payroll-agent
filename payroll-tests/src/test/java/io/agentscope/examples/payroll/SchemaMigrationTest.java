@@ -52,6 +52,10 @@ class SchemaMigrationTest {
             assertColumn(connection, "skill_publish_request", "pending_flag");
             assertTable(connection, "agent_eval_run");
             assertColumn(connection, "agent_eval_run", "report_json");
+            assertColumn(connection, "kb_document", "effective_from");
+            assertColumn(connection, "kb_document", "effective_to");
+            assertColumn(connection, "kb_document", "version_label");
+            assertColumn(connection, "kb_document", "content_version");
             assertEquals(1, scalar(connection, "SELECT COUNT(*) FROM INFORMATION_SCHEMA.INDEXES"
                     + " WHERE INDEX_NAME = 'UK_CHAT_MESSAGES_TURN'"));
             assertEquals("MySQL", setting(connection, "MODE"));
@@ -73,7 +77,7 @@ class SchemaMigrationTest {
         try (Connection connection = second.connection()) {
             assertTrue(seeded > 0, "演示员工应在首次初始化时写入");
             assertEquals(seeded, scalar(connection, "SELECT COUNT(*) FROM employees"));
-            assertEquals(29, scalar(connection, "SELECT COUNT(*) FROM " + HISTORY
+            assertEquals(31, scalar(connection, "SELECT COUNT(*) FROM " + HISTORY
                     + " WHERE \"version\" IS NOT NULL"));
         }
     }

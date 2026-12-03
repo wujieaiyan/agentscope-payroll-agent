@@ -256,6 +256,8 @@ export const documentApi = {
   detail: (seriesId, id) => http.get(`/kb/series/${seriesId}/documents/${id}`).then(mapDocument),
   update: (seriesId, id, data) =>
     http.patch(`/kb/series/${seriesId}/documents/${id}`, data).then(mapDocument),
+  updateEffectivity: (seriesId, id, data) =>
+    http.put(`/kb/series/${seriesId}/documents/${id}/effectivity`, data).then(mapDocument),
   remove: (seriesId, id) => http.delete(`/kb/series/${seriesId}/documents/${id}`),
   reparse: (seriesId, id) =>
     http.post(`/kb/series/${seriesId}/documents/${id}/reparse`).then(mapDocument),
@@ -309,6 +311,8 @@ export const retrievalApi = {
         query: data.query,
         topK: data.topK,
         threshold: data.threshold,
+        admissionThreshold: data.admissionThreshold,
+        asOf: data.asOf || null,
         withAnswer: false
       })
       .then((result) => {
@@ -318,6 +322,9 @@ export const retrievalApi = {
           query: result?.query,
           answer: result?.answer || '',
           noAnswer: hits.length === 0,
+          abstained: diagnostics.abstained ?? hits.length === 0,
+          admission: diagnostics.admission || null,
+          asOf: diagnostics.asOf || '',
           totalCandidates: diagnostics.fused ?? diagnostics.candidates ?? hits.length,
           returned: hits.length,
           tookMs: result?.tookMs ?? 0,

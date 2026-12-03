@@ -3,6 +3,7 @@ package io.agentscope.examples.payroll.kb;
 import io.agentscope.examples.payroll.db.H2AdminRepository;
 import io.agentscope.examples.payroll.domain.AppUser;
 import io.agentscope.examples.payroll.domain.AuthUser;
+import io.agentscope.examples.payroll.domain.PayrollConflictException;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import io.agentscope.examples.payroll.kb.KbDtos.BatchDocumentRequest;
 import io.agentscope.examples.payroll.kb.KbDtos.BatchDocumentResult;
@@ -11,6 +12,7 @@ import io.agentscope.examples.payroll.kb.KbDtos.DocumentStatusSummary;
 import io.agentscope.examples.payroll.kb.KbDtos.DocumentView;
 import io.agentscope.examples.payroll.kb.KbDtos.TagView;
 import io.agentscope.examples.payroll.kb.KbDtos.UpdateDocumentRequest;
+import io.agentscope.examples.payroll.kb.KbDtos.UpdateEffectivityRequest;
 import io.agentscope.examples.payroll.kb.KbDtos.UploadResult;
 import io.agentscope.examples.payroll.kb.KbEnums.ChunkLevel;
 import io.agentscope.examples.payroll.kb.KbEnums.DocStatus;
@@ -26,6 +28,7 @@ import io.agentscope.examples.payroll.kb.KbModels.Tag;
 import io.agentscope.examples.payroll.service.AuditService;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -346,6 +349,49 @@ public class KbDocumentService {
         return view;
     }
 
+    /** 全量替换生效期与版本标签；rowVersion 不匹配返回 409，避免并发覆盖政策日期。 */
+    public DocumentView updateEffectivity(
+            long seriesId,
+            long documentId,
+            UpdateEffectivityRequest request,
+            AuthUser user) {
+        permissionService.requireMaintain(seriesId, user);
+        Document document = requireDocument(seriesId, documentId);
+        if (request == null) {
+            throw new PayrollException("请求内容不能为空");
+        }
+        LocalDate from = request.effectiveFrom();
+        LocalDate to = request.effectiveTo();
+        if (from != null && to != null && from.isAfter(to)) {
+            throw new PayrollException("生效日期不能晚于失效日期");
+        }
+        String label = request.versionLabel();
+        label = label == null || label.isBlank() ? null : label.trim();
+        if (label != null && label.length() > 64) {
+            throw new PayrollException("版本标签不能超过 64 个字符");
+        }
+        long expected = request.rowVersion() == null ? document.rowVersion() : request.rowVersion();
+        if (!documentStore.updateEffectivity(documentId, from, to, label, expected)) {
+            throw new PayrollConflictException(
+                    "文档已被其他操作修改，请刷新后重试",
+                    String.valueOf(requireDocument(seriesId, documentId).rowVersion()));
+        }
+        DocumentView view = view(seriesId, requireDocument(seriesId, documentId));
+        auditService.record(
+                "kb.document.effectivity",
+                "kb_document",
+                String.valueOf(documentId),
+                Map.of(
+                        "effectiveFrom", String.valueOf(document.effectiveFrom()),
+                        "effectiveTo", String.valueOf(document.effectiveTo()),
+                        "versionLabel", String.valueOf(document.versionLabel())),
+                Map.of(
+                        "effectiveFrom", String.valueOf(view.effectiveFrom()),
+                        "effectiveTo", String.valueOf(view.effectiveTo()),
+                        "versionLabel", String.valueOf(view.versionLabel())));
+        return view;
+    }
+
     public void delete(long seriesId, long documentId, AuthUser user) {
         permissionService.requireMaintain(seriesId, user);
         Document document = requireDocument(seriesId, documentId);
@@ -637,7 +683,12 @@ public class KbDocumentService {
                 uploaders.getOrDefault(document.uploadedBy(), "用户#" + document.uploadedBy()),
                 tagViews,
                 document.createdAt(),
-                document.updatedAt());
+                document.updatedAt(),
+                document.rowVersion(),
+                document.effectiveFrom(),
+                document.effectiveTo(),
+                document.versionLabel(),
+                document.contentVersion());
     }
 
     private static String toConfigType(String ext) {

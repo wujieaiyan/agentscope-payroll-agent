@@ -202,12 +202,15 @@ public class KbIngestService {
                         (int) (System.currentTimeMillis() - stage));
             }
 
+            long contentVersion =
+                    document.contentVersion() + (document.chunkCount() > 0 ? 1 : 0);
             documentStore.updateResult(
                     document.id(),
                     parsed.pageCount() > 0 ? parsed.pageCount() : null,
                     (long) parsed.text().length(),
                     indexed.size(),
-                    config.id());
+                    config.id(),
+                    contentVersion);
             documentStore.updateStatus(document.id(), DocStatus.READY, null, null);
             taskStore.markSucceeded(taskId);
             seriesService.refreshCounters(document.seriesId());

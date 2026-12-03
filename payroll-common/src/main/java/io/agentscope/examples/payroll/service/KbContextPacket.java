@@ -140,6 +140,7 @@ public final class KbContextPacket {
                             hit.chunkSeq(),
                             hit.pageNo(),
                             hit.documentVersion(),
+                            hit.versionLabel(),
                             hit.titlePath(),
                             hit.score(),
                             List.copyOf(hit.routes()),
@@ -211,6 +212,7 @@ public final class KbContextPacket {
                             hit.chunkSeq(),
                             hit.documentVersion(),
                             hit.snapshot(),
+                            hit.versionLabel(),
                             false));
         }
         return List.copyOf(result);
@@ -226,6 +228,7 @@ public final class KbContextPacket {
             Integer chunkSeq,
             Integer pageNo,
             Long documentVersion,
+            String versionLabel,
             String titlePath,
             double score,
             List<String> routes,
@@ -251,6 +254,7 @@ public final class KbContextPacket {
             Integer chunkSeq,
             Integer pageNo,
             Long documentVersion,
+            String versionLabel,
             String titlePath,
             double score,
             Set<String> routes,
@@ -297,6 +301,7 @@ public final class KbContextPacket {
                                 integerOrNull(hit.get("chunk_seq")),
                                 integerOrNull(hit.get("page_no")),
                                 longOrNull(hit.get("document_version")),
+                                clean(text(hit.get("version_label")), 64),
                                 clean(text(hit.get("title_path")), MAX_TITLE),
                                 number(hit.get("score"), 0.0d),
                                 strings(hit.get("routes")),
@@ -336,6 +341,7 @@ public final class KbContextPacket {
                             existing.chunkSeq(),
                             existing.pageNo(),
                             existing.documentVersion(),
+                            existing.versionLabel(),
                             existing.titlePath(),
                             Math.max(existing.score(), hit.score()),
                             routes,

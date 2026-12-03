@@ -57,6 +57,7 @@ import io.agentscope.examples.payroll.service.AuthService;
 import io.agentscope.examples.payroll.service.ChatFeedbackService;
 import io.agentscope.examples.payroll.service.ChatQuotaService;
 import io.agentscope.examples.payroll.service.ChatSessionManager;
+import io.agentscope.examples.payroll.service.ConfigChangeBus;
 import io.agentscope.examples.payroll.service.DefaultActionExecutor;
 import io.agentscope.examples.payroll.service.DryRunEmailGateway;
 import io.agentscope.examples.payroll.service.ExcelExporter;
@@ -68,6 +69,7 @@ import io.agentscope.examples.payroll.service.LoginRateLimiter;
 import io.agentscope.examples.payroll.service.PayrollChatFactory;
 import io.agentscope.examples.payroll.service.PayrollEngine;
 import io.agentscope.examples.payroll.service.PayrollRunService;
+import io.agentscope.examples.payroll.service.RedisConfigChangeBus;
 import io.agentscope.examples.payroll.service.RedisTurnEventBus;
 import io.agentscope.examples.payroll.service.SandboxClient;
 import io.agentscope.examples.payroll.service.SandboxGateway;
@@ -329,6 +331,28 @@ public class PayrollCoreConfiguration {
                 redisProvider.getIfAvailable(), deploymentMode, ttlSeconds, waitMillis);
     }
 
+    /**
+     * 跨节点配置失效：写节点成功持久化后经 Redis pub/sub 通知其它节点立即清快照；
+     * 没有 Redis（单机/测试）或显式关闭时退化为空实现，各注册表仍靠 TTL 兜底。
+     * 消息至多一次，只清缓存不主动重载，避免读到 Nacos 客户端尚未刷新的旧内容。
+     */
+    @Bean(destroyMethod = "close")
+    public ConfigChangeBus configChangeBus(
+            ObjectProvider<StringRedisTemplate> redisProvider,
+            MeterRegistry meterRegistry,
+            @Value("${payroll.config.invalidation.enabled:true}") boolean enabled) {
+        StringRedisTemplate redis = redisProvider.getIfAvailable();
+        if (!enabled) {
+            log.info("[配置失效] 已关闭跨节点失效，各注册表仅靠 TTL 兜底");
+            return ConfigChangeBus.noop();
+        }
+        if (redis == null) {
+            log.info("[配置失效] 未启用 Redis，跨节点失效退化为各注册表 TTL 兜底");
+            return ConfigChangeBus.noop();
+        }
+        return new RedisConfigChangeBus(redis, meterRegistry);
+    }
+
     /** 轮次事件：有 Redis 时跨节点续流，否则退化为进程内事件。 */
     @Bean
     public TurnEventBus turnEventBus(
@@ -446,8 +470,10 @@ public class PayrollCoreConfiguration {
 
     /** 运行时设置单键文档：核算模式、默认流程、核算智能体与写操作确认共用一份。 */
     @Bean
-    public NacosRuntimeSettings runtimeSettings(AdminWriteLock adminWriteLock) {
-        return new NacosRuntimeSettings(NacosSkillSettings.fromEnvironment(), adminWriteLock);
+    public NacosRuntimeSettings runtimeSettings(
+            AdminWriteLock adminWriteLock, ConfigChangeBus configChangeBus) {
+        return new NacosRuntimeSettings(
+                NacosSkillSettings.fromEnvironment(), adminWriteLock, configChangeBus);
     }
 
     /** M5.1：定义来源数据库时的持久化端口；Nacos 模式也注册，便于回滚演练。 */
@@ -465,13 +491,15 @@ public class PayrollCoreConfiguration {
             NacosRuntimeSettings runtimeSettings,
             AgentDefinitionRepository agentDefinitionRepository,
             AdminWriteLock adminWriteLock,
+            ConfigChangeBus configChangeBus,
             @Value("${payroll.definitions.source:nacos}") String definitionsSource) {
         return new NacosAgentRegistry(
                 NacosSkillSettings.fromEnvironment(),
                 runtimeSettings,
                 agentDefinitionRepository,
                 definitionsSource,
-                adminWriteLock);
+                adminWriteLock,
+                configChangeBus);
     }
 
     /** M5.1 一次性导入：空表且显式开启时，把 Nacos 现有目录迁入数据库（幂等，多副本由租约互斥）。 */
@@ -490,9 +518,14 @@ public class PayrollCoreConfiguration {
     /** 流程定义与全局默认流程同样存储于 Nacos，管理台与对话运行时共享同一实例。 */
     @Bean
     public NacosFlowRegistry flowRegistry(
-            NacosRuntimeSettings runtimeSettings, AdminWriteLock adminWriteLock) {
+            NacosRuntimeSettings runtimeSettings,
+            AdminWriteLock adminWriteLock,
+            ConfigChangeBus configChangeBus) {
         return new NacosFlowRegistry(
-                NacosSkillSettings.fromEnvironment(), runtimeSettings, adminWriteLock);
+                NacosSkillSettings.fromEnvironment(),
+                runtimeSettings,
+                adminWriteLock,
+                configChangeBus);
     }
 
     /**
@@ -1076,8 +1109,10 @@ public class PayrollCoreConfiguration {
 
     /** 模型连接整份存 Nacos；Nacos 未启用时只提供环境变量派生的只读连接。 */
     @Bean
-    public ModelConnectionRegistry modelConnectionRegistry(AdminWriteLock adminWriteLock) {
-        return new ModelConnectionRegistry(NacosSkillSettings.fromEnvironment(), adminWriteLock);
+    public ModelConnectionRegistry modelConnectionRegistry(
+            AdminWriteLock adminWriteLock, ConfigChangeBus configChangeBus) {
+        return new ModelConnectionRegistry(
+                NacosSkillSettings.fromEnvironment(), adminWriteLock, configChangeBus);
     }
 
     @Bean

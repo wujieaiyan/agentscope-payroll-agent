@@ -8,6 +8,7 @@ import io.agentscope.examples.payroll.domain.PayrollConflictException;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import io.agentscope.examples.payroll.domain.PayrollUnavailableException;
 import io.agentscope.examples.payroll.service.AdminWriteLock;
+import io.agentscope.examples.payroll.service.ConfigChangeBus;
 import java.util.Optional;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
@@ -51,6 +52,7 @@ public final class NacosRuntimeSettings {
     private final NacosSkillSettings settings;
     private final NacosConfigClient client;
     private final AdminWriteLock writeLock;
+    private final ConfigChangeBus changeBus;
     private final ObjectMapper json = JsonMapper.builder().build();
     private final long ttlMillis;
 
@@ -67,10 +69,18 @@ public final class NacosRuntimeSettings {
 
     /** 管理面写锁：锁住 payroll-runtime-settings.json 的读改写，避免多副本静默丢更新。 */
     public NacosRuntimeSettings(NacosSkillSettings settings, AdminWriteLock writeLock) {
+        this(settings, writeLock, ConfigChangeBus.noop());
+    }
+
+    /** 跨节点失效：订阅同一份文档，其它节点写入后立即丢弃本地 TTL 快照。 */
+    public NacosRuntimeSettings(
+            NacosSkillSettings settings, AdminWriteLock writeLock, ConfigChangeBus changeBus) {
         this.settings = settings;
         this.client = new NacosConfigClient(settings);
         this.writeLock = writeLock == null ? AdminWriteLock.disabled() : writeLock;
+        this.changeBus = changeBus == null ? ConfigChangeBus.noop() : changeBus;
         this.ttlMillis = settings.ttl().toMillis();
+        this.changeBus.subscribe(DATA_ID, this::invalidate);
     }
 
     public boolean enabled() {
@@ -358,6 +368,13 @@ public final class NacosRuntimeSettings {
         }
         cache = parse(root, ConfigRevision.revisionOf(content));
         fetchedAt = System.currentTimeMillis();
+        changeBus.publish(DATA_ID);
+    }
+
+    /** 收到其它节点的写入通知：丢弃本地快照，下次读取按当前文档重建。 */
+    private void invalidate() {
+        cache = null;
+        fetchedAt = 0L;
     }
 
     private Snapshot parse(ObjectNode root, String revision) {

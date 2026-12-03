@@ -1,6 +1,6 @@
 # RAG 准确率整改规格（v0.2）
 
-- 状态：**草案，未改码**。P0 可开工（从 P0-0 起）；P1 起待 D1–D12 拍板
+- 状态：**部分实施**。F1/F2/F3/F7 已由 `docs/kb-retrieval-p0-remediation-spec.md` v0.2 修复（准入层 + 金标基线）；F5 已由 V31 时效字段修复；P1 其余项待 D1–D12 拍板
 - 日期：2026-11-26（v0.1 初稿 → v0.2 按产品/架构评审重写，变更见附录 D）
 - 关联：`docs/kb-routing-policy-spec.md`、`docs/kb-retrieval-as-context-spec.md`、`docs/citation-traceability-prd.md`、`docs/kb-chat-integration-design.md`、`docs/perf-baseline-2026-11.md`
 - 来源：外部《企业级 RAG 系统准确率提升全景指南》（Word，5 页，2026-11-26 收到）。本规格不是该文档的转述，而是逐条裁定后的项目化整改方案。
@@ -51,8 +51,8 @@ S3 是当前最高危场景：错的自信答案比"不知道"伤害更大，且
 
 | 编号 | 缺陷 | 证据 | 用户可见后果 |
 | --- | --- | --- | --- |
-| F1 | **融合路径不应用 `similarityThreshold`**：`fuse()` 形参收了 threshold 但函数体从未引用；全文件唯一过滤在 `legacy()` 内 | `KbRetrievalService.java:344-353`（签名）、`:336`（唯一使用点）、`:188`（fusion 默认开） | 默认配置下前端改"相似度阈值"**完全不生效** [读码] |
-| F2 | **`rerank` 名不副实**：`rerankModel=local-hash-rerank` 无实现引用；实际是"查询词二元组覆盖率"线性加权 `min(1, 0.7×融合分 + 0.3×覆盖率 + 0.05×标题命中)`，非 Cross-Encoder | `KbConfigModels.java:68-69`、`KbRetrievalService.java:998-1026` | 语义相近但字面不同的命中被系统性压低；配置项误导运维 [读码] |
+| F1 | **融合路径不应用 `similarityThreshold`**：`fuse()` 形参收了 threshold 但函数体从未引用；全文件唯一过滤在 `legacy()` 内 | `KbRetrievalService.java:344-353`（签名）、`:336`（唯一使用点）、`:188`（fusion 默认开） | 默认配置下前端改"相似度阈值"**完全不生效** [读码]。**已修复**：阈值语义拆为向量召回阈值 + 绝对准入阈值（P0-B） |
+| F2 | **`rerank` 名不副实**：`rerankModel=local-hash-rerank` 无实现引用；实际是"查询词二元组覆盖率"线性加权 `min(1, 0.7×融合分 + 0.3×覆盖率 + 0.05×标题命中)`，非 Cross-Encoder | `KbConfigModels.java:68-69`、`KbRetrievalService.java:998-1026` | 语义相近但字面不同的命中被系统性压低；配置项误导运维 [读码]。**已修复**：`RerankProvider` 抽象，heuristic 为默认实现并有诊断标注 |
 | F3 | **融合分按批次最大值归一化**，top1 恒为 1.0 | `KbRetrievalService.java:1283-1284`、`:488-491` | 绝对相关性不可用；"一池子烂结果"时仍显示满分 [读码] |
 
 F1 与 F3 必须同一个任务修：F1 想用阈值截断，但 F3 让分数没有绝对语义——先接回阈值也只会得到一个无法解释的截断。合并方案见 §3.2。
@@ -62,9 +62,9 @@ F1 与 F3 必须同一个任务修：F1 想用阈值截断，但 F3 让分数没
 | 编号 | 差距 | 级别 | 证据 | 影响 |
 | --- | --- | --- | --- | --- |
 | F4 | BM25 只有 `standard + cjk_bigram`，无同义词/岗位薪级术语 | P1 | `KbElasticsearchService.java:411-428` | 同义提问召回不稳 |
-| F5 | 无时效字段：`Document` 只有 `createdAt/updatedAt`，ES mapping 无 `effectiveFrom/To` | P1 | `KbModels.java:83-105`、`KbElasticsearchService.java:429-450` | 新旧政策混检 |
+| F5 | 无时效字段：`Document` 只有 `createdAt/updatedAt`，ES mapping 无 `effectiveFrom/To` | P1 | `KbModels.java:83-105`、`KbElasticsearchService.java:429-450` | 新旧政策混检。**已修复**：V31 增加 `effective_from/effective_to/version_label/content_version`，检索按 `asOf` 过滤（P0-C） |
 | F6 | 阈值一刀切，不分题型 | P1 | `KbConfigModels.java:73` | 松了误召、紧了漏召 |
-| F7 | 无检索质量金标：只有路由金标 150 条 | P0（度量） | `payroll-tests/src/test/resources/routing/`、`scripts/route-eval.mjs` | 一切调参盲调 |
+| F7 | 无检索质量金标：只有路由金标 150 条 | P0（度量） | `payroll-tests/src/test/resources/routing/`、`scripts/route-eval.mjs` | 一切调参盲调。**已修复**：`KbRetrievalEvalTest` + `docs/kb-retrieval-baseline.md`（80 题、SHA 固定） |
 | F8 | ES 向量检索用 `script_score` 全量打分，非 kNN（mapping 已 `index:true`） | P2 | `KbElasticsearchService.java:289-314`、`:445` | 分块数上升后 P95 线性恶化 [假设，待压测] |
 | F9 | `Chunk.metadata` 存在但未进 ES mapping | P2 | `KbModels.java:123`、`KbElasticsearchService.java:432-446` | 预留字段空转 |
 

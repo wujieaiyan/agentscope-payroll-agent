@@ -112,6 +112,17 @@
         </template>
       </el-table-column>
 
+      <el-table-column label="版本 / 生效期" min-width="170">
+        <template #default="{ row }">
+          <div class="effectivity-cell">
+            <span class="effectivity-main">{{ effectivityText(row) }}</span>
+            <el-tooltip :content="`内容版本 ${row.contentVersion || 1}`" placement="top">
+              <span class="muted mono">v{{ row.contentVersion || 1 }}</span>
+            </el-tooltip>
+          </div>
+        </template>
+      </el-table-column>
+
       <el-table-column prop="uploadedByName" label="上传人" width="110" show-overflow-tooltip />
       <el-table-column label="更新时间" width="130">
         <template #default="{ row }">{{ formatTime(row.updatedAt) }}</template>
@@ -128,7 +139,7 @@
               </el-button>
               <template #dropdown>
                 <el-dropdown-menu>
-                  <el-dropdown-item command="edit">重命名 / 移动</el-dropdown-item>
+                  <el-dropdown-item command="edit">编辑 / 时效</el-dropdown-item>
                   <el-dropdown-item command="tags">设置标签</el-dropdown-item>
                   <el-dropdown-item command="reparse" :disabled="row.status === 'DISABLED'">重新解析</el-dropdown-item>
                   <el-dropdown-item v-if="row.status === 'DISABLED'" command="enable">启用</el-dropdown-item>
@@ -222,7 +233,7 @@
     </el-drawer>
 
     <!-- Edit / move -->
-    <el-dialog v-model="editVisible" title="编辑文档" width="460px">
+    <el-dialog v-model="editVisible" title="编辑文档" width="480px">
       <el-form label-position="top">
         <el-form-item label="文档名称">
           <el-input v-model="editForm.name" maxlength="255" />
@@ -237,6 +248,30 @@
             style="width: 100%"
           />
         </el-form-item>
+        <el-form-item label="版本标签">
+          <el-input v-model="editForm.versionLabel" maxlength="64" placeholder="例如：2026版" />
+        </el-form-item>
+        <div class="date-row">
+          <el-form-item label="生效日期">
+            <el-date-picker
+              v-model="editForm.effectiveFrom"
+              type="date"
+              value-format="YYYY-MM-DD"
+              placeholder="不限"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item label="失效日期">
+            <el-date-picker
+              v-model="editForm.effectiveTo"
+              type="date"
+              value-format="YYYY-MM-DD"
+              placeholder="长期有效"
+              style="width: 100%"
+            />
+          </el-form-item>
+        </div>
+        <p class="date-hint">生效当天与失效当天均有效；两个日期留空表示长期有效。</p>
       </el-form>
       <template #footer>
         <el-button @click="editVisible = false">取消</el-button>
@@ -346,7 +381,13 @@ const chunkPageSize = 10
 const editVisible = ref(false)
 const editSaving = ref(false)
 const editDoc = ref(null)
-const editForm = reactive({ name: '', directoryId: null })
+const editForm = reactive({
+  name: '',
+  directoryId: null,
+  versionLabel: '',
+  effectiveFrom: '',
+  effectiveTo: ''
+})
 
 const tagVisible = ref(false)
 const tagSaving = ref(false)
@@ -550,10 +591,21 @@ async function loadChunks() {
   }
 }
 
+function effectivityText(row) {
+  const period =
+    !row.effectiveFrom && !row.effectiveTo
+      ? '长期有效'
+      : `${row.effectiveFrom || '不限'} ~ ${row.effectiveTo || '长期'}`
+  return row.versionLabel ? `${row.versionLabel} · ${period}` : period
+}
+
 function openEdit(row) {
   editDoc.value = row
   editForm.name = row.name
   editForm.directoryId = row.directoryId
+  editForm.versionLabel = row.versionLabel || ''
+  editForm.effectiveFrom = row.effectiveFrom || ''
+  editForm.effectiveTo = row.effectiveTo || ''
   editVisible.value = true
 }
 
@@ -562,12 +614,39 @@ async function saveEdit() {
     ElMessage.warning('请输入文档名称')
     return
   }
+  if (
+    editForm.effectiveFrom &&
+    editForm.effectiveTo &&
+    editForm.effectiveFrom > editForm.effectiveTo
+  ) {
+    ElMessage.warning('生效日期不能晚于失效日期')
+    return
+  }
   editSaving.value = true
   try {
-    await documentApi.update(props.series.id, editDoc.value.id, {
-      name: editForm.name.trim(),
-      directoryId: editForm.directoryId
-    })
+    try {
+      await documentApi.update(props.series.id, editDoc.value.id, {
+        name: editForm.name.trim(),
+        directoryId: editForm.directoryId
+      })
+    } catch (error) {
+      ElMessage.error(`名称/目录保存失败：${error?.message || '请稍后重试'}`)
+      return
+    }
+    try {
+      await documentApi.updateEffectivity(props.series.id, editDoc.value.id, {
+        effectiveFrom: editForm.effectiveFrom || null,
+        effectiveTo: editForm.effectiveTo || null,
+        versionLabel: editForm.versionLabel.trim() || null,
+        rowVersion: editDoc.value.rowVersion
+      })
+    } catch (error) {
+      ElMessage.error(
+        `时效保存失败（名称/目录已更新，请刷新后重试）：${error?.message || '请稍后重试'}`
+      )
+      await loadDocuments()
+      return
+    }
     ElMessage.success('文档已更新')
     editVisible.value = false
     await loadDocuments()
@@ -956,6 +1035,29 @@ onBeforeUnmount(stopPolling)
 
 .tag-checkboxes :deep(.el-checkbox) {
   margin-right: 0;
+}
+
+.effectivity-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.effectivity-main {
+  font-size: 12px;
+  color: var(--kb-ink-soft);
+}
+
+.date-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.date-hint {
+  margin: -4px 0 0;
+  font-size: 12px;
+  color: var(--kb-ink-soft);
 }
 
 @media (max-width: 900px) {

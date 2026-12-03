@@ -358,6 +358,9 @@ public class KbConfigService {
         if (retrieval.similarityThreshold < 0 || retrieval.similarityThreshold > 1) {
             throw new PayrollException("检索配置.similarityThreshold 必须在 0 到 1 之间");
         }
+        if (retrieval.admissionThreshold < 0 || retrieval.admissionThreshold > 1) {
+            throw new PayrollException("检索配置.admissionThreshold 必须在 0 到 1 之间");
+        }
         String granularity =
                 retrieval.citation.granularity == null
                         ? ""

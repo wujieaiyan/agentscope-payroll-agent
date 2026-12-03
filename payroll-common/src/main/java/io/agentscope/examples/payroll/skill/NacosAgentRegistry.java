@@ -11,6 +11,7 @@ import io.agentscope.examples.payroll.domain.PayrollException;
 import io.agentscope.examples.payroll.domain.PayrollUnavailableException;
 import io.agentscope.examples.payroll.repository.AgentDefinitionRepository;
 import io.agentscope.examples.payroll.service.AdminWriteLock;
+import io.agentscope.examples.payroll.service.ConfigChangeBus;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -48,6 +49,7 @@ public final class NacosAgentRegistry {
     private final AgentDefinitionRepository definitionRepository;
     private final boolean dbSource;
     private final AdminWriteLock writeLock;
+    private final ConfigChangeBus changeBus;
     // 兼容前置：新增字段（如 model）时旧版本必须能读取新配置，未知字段直接忽略。
     private final ObjectMapper json =
             JsonMapper.builder()
@@ -88,10 +90,28 @@ public final class NacosAgentRegistry {
             AgentDefinitionRepository definitionRepository,
             String source,
             AdminWriteLock writeLock) {
+        this(
+                settings,
+                runtime,
+                definitionRepository,
+                source,
+                writeLock,
+                ConfigChangeBus.noop());
+    }
+
+    /** 跨节点失效：其它节点写入定义后立即丢弃本地 TTL 快照。 */
+    public NacosAgentRegistry(
+            NacosSkillSettings settings,
+            NacosRuntimeSettings runtime,
+            AgentDefinitionRepository definitionRepository,
+            String source,
+            AdminWriteLock writeLock,
+            ConfigChangeBus changeBus) {
         this.settings = settings;
         this.runtime = runtime;
         this.definitionRepository = definitionRepository;
         this.writeLock = writeLock == null ? AdminWriteLock.disabled() : writeLock;
+        this.changeBus = changeBus == null ? ConfigChangeBus.noop() : changeBus;
         this.dbSource = SOURCE_DB.equalsIgnoreCase(source == null ? "" : source.trim());
         if (dbSource && definitionRepository == null) {
             throw new IllegalArgumentException(
@@ -99,6 +119,7 @@ public final class NacosAgentRegistry {
         }
         this.client = new NacosConfigClient(settings);
         this.ttlMillis = settings.ttl().toMillis();
+        this.changeBus.subscribe(DATA_ID, this::invalidateCache);
         log.info(
                 "[Agent] 定义来源={}，Nacos {}",
                 dbSource ? SOURCE_DB : SOURCE_NACOS,
@@ -375,6 +396,7 @@ public final class NacosAgentRegistry {
             definitionRepository.save(saved, operator, current.revision());
             invalidateCache();
             notifyNacos(agents);
+            changeBus.publish(DATA_ID);
         } else {
             persist(agents);
         }
@@ -400,6 +422,7 @@ public final class NacosAgentRegistry {
                 if (definitionRepository.delete(id, current.revision())) {
                     invalidateCache();
                     notifyNacos(agents);
+                    changeBus.publish(DATA_ID);
                 }
             } else {
                 persist(agents);
@@ -438,6 +461,7 @@ public final class NacosAgentRegistry {
             }
         }
         notifyNacos(agents);
+        changeBus.publish(DATA_ID);
         return restored;
     }
 
@@ -596,6 +620,7 @@ public final class NacosAgentRegistry {
             }
             cache = new Snapshot<>(List.copyOf(agents), ConfigRevision.revisionOf(content));
             fetchedAt = System.currentTimeMillis();
+            changeBus.publish(DATA_ID);
             log.info("[Agent] 已保存智能体配置（共 {} 个）", agents.size());
         } catch (io.agentscope.examples.payroll.domain.PayrollException e) {
             throw e;

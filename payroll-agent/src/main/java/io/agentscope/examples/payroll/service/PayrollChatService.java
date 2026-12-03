@@ -15,6 +15,7 @@ import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.UserMessage;
 import io.agentscope.examples.payroll.agent.ActionGuard;
 import io.agentscope.examples.payroll.agent.AgentCapabilities;
+import io.agentscope.examples.payroll.agent.CitationGuard;
 import io.agentscope.examples.payroll.agent.KbChatIntent;
 import io.agentscope.examples.payroll.agent.KbCitationCollector;
 import io.agentscope.examples.payroll.agent.KbRoutingPolicy;
@@ -53,6 +54,7 @@ import io.agentscope.examples.payroll.router.AgentRouter;
 import io.agentscope.examples.payroll.router.KbRoutePlanner;
 import io.agentscope.examples.payroll.router.PayrollRouteAdvisor;
 import io.agentscope.examples.payroll.router.RouteDecision;
+import io.micrometer.core.instrument.Metrics;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -94,6 +96,8 @@ public final class PayrollChatService implements PayrollChat {
     private static final int LOG_PREVIEW_LIMIT = 400;
     /** 默认只回放最近 40 条消息，长会话不再每次全量读历史。 */
     static final int DEFAULT_CONTEXT_WINDOW = 40;
+    /** 定义漂移默认策略：保留上下文，仅在路由理由里提示定义已更新。 */
+    static final String DEFAULT_DEFINITION_DRIFT = "notice";
     /** 空回复重试时追加的指令：3B 模型偶发直接 EOS，需要显式要求输出正文。 */
     private static final String RETRY_NUDGE =
             "\n\n上一轮没有产生任何可见内容。请直接输出完整的答复正文，"
@@ -131,6 +135,8 @@ public final class PayrollChatService implements PayrollChat {
     private final KbChatSettings kbSettings;
     private final KbContextPrefetcher kbPrefetcher;
     private final int contextWindow;
+    /** 绑定智能体的定义漂移策略：notice（保留上下文并提示）/ reset（重置上下文）/ off（不检测）。 */
+    private final String definitionDriftMode;
     private final Object lock = new Object();
     private final ToolTraceRecorder traceRecorder = new ToolTraceRecorder();
     private final KbCitationCollector citationCollector = new KbCitationCollector();
@@ -589,6 +595,66 @@ public final class PayrollChatService implements PayrollChat {
             KbContextPrefetcher kbPrefetcher,
             int contextWindow,
             SemanticShadowRecorder shadowRecorder) {
+        this(
+                engine,
+                contextStore,
+                sessionId,
+                userId,
+                graphOrchestration,
+                memory,
+                activeAgentSupplier,
+                activeFlowSupplier,
+                activeFlowIdSupplier,
+                agentCatalogSupplier,
+                activeTeam,
+                routingEnabled,
+                actionConfirmEnabled,
+                actionProposalTtlMinutes,
+                toolSafety,
+                answerCache,
+                router,
+                alwaysConfirmTools,
+                kbPolicy,
+                semantic,
+                routeAdvisor,
+                kbSettings,
+                kbPrefetcher,
+                contextWindow,
+                shadowRecorder,
+                DEFAULT_DEFINITION_DRIFT);
+    }
+
+    /**
+     * @param contextWindow 历史消息窗口上限；水位之后的最近这么多条参与上下文恢复
+     * @param definitionDriftMode 绑定智能体定义漂移策略：notice / reset / off
+     */
+    public PayrollChatService(
+            PayrollEngine engine,
+            ChatContextStore contextStore,
+            long sessionId,
+            long userId,
+            boolean graphOrchestration,
+            VectorMemoryService memory,
+            Supplier<AgentDefinition> activeAgentSupplier,
+            Supplier<FlowDefinition> activeFlowSupplier,
+            Supplier<String> activeFlowIdSupplier,
+            Supplier<List<AgentDefinition>> agentCatalogSupplier,
+            ActiveTeamService activeTeam,
+            boolean routingEnabled,
+            BooleanSupplier actionConfirmEnabled,
+            int actionProposalTtlMinutes,
+            ToolSafety toolSafety,
+            AnswerCache answerCache,
+            AgentRouter router,
+            Set<String> alwaysConfirmTools,
+            KbRoutingPolicy.Options kbPolicy,
+            RouteIntentClassifier semantic,
+            PayrollRouteAdvisor routeAdvisor,
+            KbChatSettings kbSettings,
+            KbContextPrefetcher kbPrefetcher,
+            int contextWindow,
+            SemanticShadowRecorder shadowRecorder,
+            String definitionDriftMode) {
         this.engine = engine;
         this.contextStore = contextStore;
         this.sessionId = sessionId;
@@ -617,6 +683,7 @@ public final class PayrollChatService implements PayrollChat {
         this.kbSettings = kbSettings == null ? KbChatSettings.defaults() : kbSettings;
         this.kbPrefetcher = kbPrefetcher;
         this.contextWindow = Math.max(2, contextWindow);
+        this.definitionDriftMode = normalizeDriftMode(definitionDriftMode);
         this.sessionContext =
                 RuntimeContext.builder()
                         .userId(String.valueOf(userId))
@@ -930,13 +997,21 @@ public final class PayrollChatService implements PayrollChat {
                             : current.activeAgent() == null
                                     ? "pipeline"
                                     : "agent:" + current.activeAgent().id();
-            String previousPersona = applyPersona(persona, events);
+            String definitionSignature =
+                    persona.startsWith("agent:") && current.activeAgent() != null
+                            ? PayrollAgentFactory.agentSignature(current.activeAgent())
+                            : null;
+            PersonaOutcome personaOutcome = applyPersona(persona, definitionSignature, events);
+            String previousPersona = personaOutcome.previous();
             String switchNote =
                     previousPersona == null
                                     || previousPersona.isBlank()
                                     || previousPersona.equals(persona)
                             ? ""
                             : "本轮刚切换角色：" + previousPersona + " → " + persona + "。";
+            if (personaOutcome.note() != null && !personaOutcome.note().isBlank()) {
+                switchNote = switchNote + personaOutcome.note();
+            }
             log.info(
                     "[多智能体] 本轮生效角色：{}（{}）",
                     persona,
@@ -1116,6 +1191,9 @@ public final class PayrollChatService implements PayrollChat {
                                 teamAttempt.tools(),
                                 teamAttempt.traces().size(),
                                 System.currentTimeMillis() - startedAt);
+                        List<Citation> teamCitations = teamAttempt.citations();
+                        int teamCitationInvalid =
+                                logInvalidCitations(ChatRouting.TEAM_ACTIVE, teamReply, teamCitations);
                         ChatRouting routing =
                                 buildRouting(
                                         ChatRouting.TEAM_ACTIVE,
@@ -1137,8 +1215,9 @@ public final class PayrollChatService implements PayrollChat {
                                                 kbScope.bound(),
                                                 false,
                                                 null,
-                                                List.of(),
-                                                semanticSnapshot(semanticShadow ? null : semanticDecision)));
+                                                teamCitations,
+                                                semanticSnapshot(semanticShadow ? null : semanticDecision),
+                                                teamCitationInvalid));
                         logRouting(routing);
                         return new Reply(
                                 teamReply,
@@ -1149,7 +1228,7 @@ public final class PayrollChatService implements PayrollChat {
                                 routing,
                                 guard.proposals(),
                                 null,
-                                teamAttempt.citations());
+                                teamCitations);
                     }
                     if (teamAttempt.recorded()) {
                         clearRoundState();
@@ -1236,6 +1315,7 @@ public final class PayrollChatService implements PayrollChat {
                         collectedTraces.size(),
                         collectedTraces.stream().filter(trace -> !trace.amounts().isEmpty()).count());
                 List<Citation> citations = resolveCitations(reply, kbContext);
+                int citationInvalid = logInvalidCitations(path, reply, citations);
                 ChatRouting routing =
                         buildRouting(
                                 path,
@@ -1254,7 +1334,8 @@ public final class PayrollChatService implements PayrollChat {
                                         kbRerouted && kbAgent != null,
                                         kbContext,
                                         citations,
-                                        semanticSnapshot(semanticShadow ? null : semanticDecision)));
+                                        semanticSnapshot(semanticShadow ? null : semanticDecision),
+                                        citationInvalid));
                 logRouting(routing);
                 return new Reply(
                         reply,
@@ -1379,6 +1460,17 @@ public final class PayrollChatService implements PayrollChat {
             KbContextPrefetcher.Result prefetched,
             List<Citation> citations,
             ChatRouting.Kb.Semantic semantic) {
+        return kbRouting(plan, bound, reroute, prefetched, citations, semantic, 0);
+    }
+
+    private static ChatRouting.Kb kbRouting(
+            KbRoutePlanner.Plan plan,
+            boolean bound,
+            boolean reroute,
+            KbContextPrefetcher.Result prefetched,
+            List<Citation> citations,
+            ChatRouting.Kb.Semantic semantic,
+            int citationInvalid) {
         ChatRouting.Kb.Context context = null;
         if (prefetched != null && prefetched.attempted()) {
             List<Integer> cited =
@@ -1402,7 +1494,26 @@ public final class PayrollChatService implements PayrollChat {
                 bound ? "session" : "all",
                 reroute,
                 context,
-                semantic);
+                semantic,
+                citationInvalid);
+    }
+
+    /** 越界引用只做诊断：记指标与路由快照，正文照原样交给前端按已有序号渲染。 */
+    private static int logInvalidCitations(
+            String path, String reply, List<Citation> citations) {
+        List<Integer> invalid = CitationGuard.invalid(reply, citations);
+        if (invalid.isEmpty()) {
+            return 0;
+        }
+        log.warn(
+                "[知识库] 回答包含越界引用：path={}，无效序号={}，本轮引用={} 条",
+                path,
+                invalid,
+                citations == null ? 0 : citations.size());
+        Metrics.globalRegistry
+                .counter("payroll.kb.citation.invalid", "path", path == null ? "UNKNOWN" : path)
+                .increment(invalid.size());
+        return invalid.size();
     }
 
     private static ChatRouting.Kb.Semantic semanticSnapshot(
@@ -1805,20 +1916,34 @@ public final class PayrollChatService implements PayrollChat {
     /**
      * 会话与当前角色绑定：管理员切换默认流程/智能体后，上一角色的对话上下文与向量线索
      * 都不能继续注入，否则情感专家会看到“武杰的工资”这类历史问题并给出串线回答。
+     *
+     * <p>兼容入口：不参与定义漂移检测（流程/流水线本就无单一智能体定义）。
      */
     String applyPersona(String persona, ChatStreamListener events) {
+        return applyPersona(persona, null, events).previous();
+    }
+
+    /**
+     * 会话与当前角色绑定，并检测绑定智能体的定义漂移。
+     *
+     * <p>{@code definitionSignature} 为当前生效智能体的运行期签名（含模型版本）；流程/流水线传
+     * {@code null}。策略见 {@code payroll.chat.definition-drift}：notice 保留上下文并提示，reset
+     * 重置上下文，off 与旧行为一致。返回旧角色与本轮提示，供路由理由回写。
+     */
+    PersonaOutcome applyPersona(
+            String persona, String definitionSignature, ChatStreamListener events) {
         if (sessionId <= 0 || persona == null || persona.isBlank()) {
-            return null;
+            return PersonaOutcome.none();
         }
         String previous;
         try {
             previous = contextStore.persona(sessionId);
         } catch (RuntimeException e) {
             log.warn("[会话] 读取角色绑定失败：sessionId={}，原因={}", sessionId, rootMessage(e));
-            return null;
+            return PersonaOutcome.none();
         }
         if (persona.equals(previous)) {
-            return null;
+            return new PersonaOutcome(null, handleDefinitionDrift(definitionSignature, events));
         }
         if (previous != null && !previous.isBlank()) {
             context = new ConversationContext("", 0);
@@ -1848,7 +1973,89 @@ public final class PayrollChatService implements PayrollChat {
         } catch (RuntimeException e) {
             log.warn("[会话] 保存角色绑定失败：sessionId={}，原因={}", sessionId, rootMessage(e));
         }
-        return previous;
+        recordDefinitionSignature(definitionSignature);
+        return new PersonaOutcome(previous, "");
+    }
+
+    /**
+     * 同一会话绑定未变但智能体定义已变：按策略处理。首次记录签名不算漂移，只在签名真正
+     * 变化时写库，避免每轮重复写入。返回本轮需要写入路由理由的提示。
+     */
+    private String handleDefinitionDrift(String signature, ChatStreamListener events) {
+        if (signature == null || signature.isBlank() || "off".equals(definitionDriftMode)) {
+            return "";
+        }
+        String stored;
+        try {
+            stored = contextStore.agentDefinitionSig(sessionId);
+        } catch (RuntimeException e) {
+            log.warn("[会话] 读取定义签名失败：sessionId={}，原因={}", sessionId, rootMessage(e));
+            return "";
+        }
+        if (stored == null || stored.isBlank()) {
+            recordDefinitionSignature(signature);
+            return "";
+        }
+        if (stored.equals(signature)) {
+            return "";
+        }
+        Metrics.globalRegistry
+                .counter("payroll.agent.definition.drift", "mode", definitionDriftMode)
+                .increment();
+        if ("reset".equals(definitionDriftMode)) {
+            context = new ConversationContext("", 0);
+            persistContext(context);
+            memory.onPersonaChanged(userId, sessionId);
+            try {
+                int canceled = contextStore.cancelPendingActions(sessionId);
+                if (canceled > 0) {
+                    events.onPhase("检测到智能体定义变更，已作废未确认的写操作");
+                }
+            } catch (RuntimeException e) {
+                log.warn(
+                        "[会话] 作废未确认提案失败：sessionId={}，原因={}",
+                        sessionId,
+                        rootMessage(e));
+            }
+            events.onPhase("检测到智能体定义变更，已重置会话上下文");
+            log.info(
+                    "[会话] 智能体定义漂移：sessionId={}，模式=reset，已重置会话上下文",
+                    sessionId);
+            recordDefinitionSignature(signature);
+            return "检测到智能体定义已更新，已重置会话上下文；";
+        }
+        // notice：保留上下文，仅提示本轮已按新定义作答。
+        events.onPhase("检测到智能体定义已更新，本轮按新定义作答");
+        log.info("[会话] 智能体定义漂移：sessionId={}，模式=notice，保留会话上下文", sessionId);
+        recordDefinitionSignature(signature);
+        return "检测到智能体定义已更新，本轮已按新定义作答；";
+    }
+
+    private void recordDefinitionSignature(String signature) {
+        String value = signature == null ? "" : signature;
+        try {
+            String stored = contextStore.agentDefinitionSig(sessionId);
+            if (!value.equals(stored == null ? "" : stored)) {
+                contextStore.saveAgentDefinitionSig(sessionId, value);
+            }
+        } catch (RuntimeException e) {
+            log.warn("[会话] 保存定义签名失败：sessionId={}，原因={}", sessionId, rootMessage(e));
+        }
+    }
+
+    private static String normalizeDriftMode(String mode) {
+        String value = mode == null ? "" : mode.trim().toLowerCase(Locale.ROOT);
+        return switch (value) {
+            case "off", "notice", "reset" -> value;
+            default -> DEFAULT_DEFINITION_DRIFT;
+        };
+    }
+
+    /** 角色绑定的返回：旧角色（用于切换提示）与本轮定义漂移提示。 */
+    record PersonaOutcome(String previous, String note) {
+        static PersonaOutcome none() {
+            return new PersonaOutcome(null, "");
+        }
     }
 
     /**

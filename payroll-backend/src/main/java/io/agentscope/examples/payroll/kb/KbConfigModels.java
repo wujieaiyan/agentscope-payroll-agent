@@ -71,7 +71,8 @@ public final class KbConfigModels {
         public int recallTopK = 20;
         public int rerankTopN = 5;
         public double similarityThreshold = 0.30;
-        public String noAnswerStrategy = "EMPTY";
+        public boolean admissionEnabled = true;
+        public double admissionThreshold = 0.35;
     }
 
     @JsonNaming(PropertyNamingStrategies.LowerCamelCaseStrategy.class)

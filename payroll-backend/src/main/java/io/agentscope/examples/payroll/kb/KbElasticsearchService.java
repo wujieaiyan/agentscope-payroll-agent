@@ -309,7 +309,7 @@ public class KbElasticsearchService {
                                 "script",
                                 Map.of(
                                         "source",
-                                        "cosineSimilarity(params.q, 'vector') + 1.0",
+                                        VECTOR_SCORE_SCRIPT,
                                         "params",
                                         Map.of("q", toList(vector))))));
         try {
@@ -326,8 +326,8 @@ public class KbElasticsearchService {
             List<SearchHit> hits = new ArrayList<>();
             for (JsonNode hit : objectMapper.readTree(response.body()).path("hits").path("hits")) {
                 long chunkId = hit.path("_source").path("chunkId").asLong();
-                double cosine = hit.path("_score").asDouble(0) - 1.0;
-                double normalized = Math.max(0, Math.min(1, (cosine + 1) / 2));
+                double cosine = hit.path("_score").asDouble(0);
+                double normalized = normalizedVectorScore(cosine);
                 hits.add(new SearchHit(chunkId, normalized, normalized, 0));
             }
             return hits;
@@ -517,6 +517,17 @@ public class KbElasticsearchService {
             values.add(value);
         }
         return values;
+    }
+
+    /**
+     * 向量打分脚本。必须是原始余弦 [-1,1]，由 {@link #normalizedVectorScore(double)} 统一截断，
+     * 与本地路径 {@code max(0, cosine)} 保持同一语义；不要改成 (1+cos)/2 之类的映射。
+     */
+    static final String VECTOR_SCORE_SCRIPT = "cosineSimilarity(params.q, 'vector')";
+
+    /** 向量分统一为与本地路径一致的非负余弦：正交=0，方向一致=1。 */
+    static double normalizedVectorScore(double cosine) {
+        return Math.max(0, Math.min(1, cosine));
     }
 
     private static String preview(String text) {

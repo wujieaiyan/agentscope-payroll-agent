@@ -60,6 +60,14 @@ public interface ChatContextStore {
     default void savePersona(long sessionId, String persona) {
     }
 
+    /** 会话绑定的智能体定义签名；空串表示尚未记录（流程/流水线或首次绑定）。 */
+    default String agentDefinitionSig(long sessionId) {
+        return "";
+    }
+
+    default void saveAgentDefinitionSig(long sessionId, String signature) {
+    }
+
     /** 会话显式绑定的知识库 ID；空表示未收窄，检索时默认使用当前账号可读的全部已启用库。 */
     default List<Long> kbSeriesIds(long sessionId) {
         return List.of();

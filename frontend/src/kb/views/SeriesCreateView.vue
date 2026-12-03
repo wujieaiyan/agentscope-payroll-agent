@@ -352,8 +352,11 @@
                     :max="Math.min(20, form.retrieval.recallTopK)"
                   />
                 </el-form-item>
-                <el-form-item :label="`相似度阈值：${form.retrieval.similarityThreshold.toFixed(2)}`">
+                <el-form-item :label="`向量召回阈值：${form.retrieval.similarityThreshold.toFixed(2)}`">
                   <el-slider v-model="form.retrieval.similarityThreshold" :min="0" :max="1" :step="0.01" />
+                </el-form-item>
+                <el-form-item :label="`准入阈值：${form.retrieval.admissionThreshold.toFixed(2)}`">
+                  <el-slider v-model="form.retrieval.admissionThreshold" :min="0" :max="1" :step="0.01" />
                 </el-form-item>
               </el-form>
             </div>
@@ -372,12 +375,6 @@
                     <el-option label="段落级" value="PARAGRAPH" />
                     <el-option label="句子级" value="SENTENCE" />
                     <el-option label="切片级" value="CHUNK" />
-                  </el-select>
-                </el-form-item>
-                <el-form-item label="无答案策略">
-                  <el-select v-model="form.retrieval.noAnswerStrategy" style="width: 100%">
-                    <el-option label="返回空结果" value="EMPTY" />
-                    <el-option label="提示未找到" value="SUGGEST" />
                   </el-select>
                 </el-form-item>
               </el-form>
@@ -529,7 +526,8 @@ const form = reactive({
     recallTopK: 20,
     rerankTopN: 5,
     similarityThreshold: 0.3,
-    noAnswerStrategy: 'EMPTY'
+    admissionEnabled: true,
+    admissionThreshold: 0.35
   }
 })
 

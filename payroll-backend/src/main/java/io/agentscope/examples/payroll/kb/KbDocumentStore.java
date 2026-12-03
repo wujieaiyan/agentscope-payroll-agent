@@ -10,6 +10,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -24,7 +25,8 @@ public class KbDocumentStore {
             "SELECT document_id, series_id, directory_id, name, ext, mime_type, size_bytes, sha256,"
                     + " storage_key, page_count, char_count, status, error_code, error_message,"
                     + " chunk_count, config_version_id, uploaded_by, row_version, created_at,"
-                    + " updated_at, deleted_at FROM kb_document";
+                    + " updated_at, deleted_at, effective_from, effective_to, version_label,"
+                    + " content_version FROM kb_document";
 
     private final PayrollDatabase database;
 
@@ -269,12 +271,14 @@ public class KbDocumentStore {
             Integer pageCount,
             Long charCount,
             int chunkCount,
-            Long configVersionId) {
+            Long configVersionId,
+            long newContentVersion) {
         try (Connection connection = database.connection();
                 PreparedStatement statement =
                         connection.prepareStatement(
                                 "UPDATE kb_document SET page_count = ?, char_count = ?, chunk_count = ?,"
-                                        + " config_version_id = ?, updated_at = ? WHERE document_id = ?")) {
+                                        + " config_version_id = ?, content_version = ?, updated_at = ?"
+                                        + " WHERE document_id = ?")) {
             if (pageCount == null) {
                 statement.setNull(1, java.sql.Types.INTEGER);
             } else {
@@ -291,11 +295,50 @@ public class KbDocumentStore {
             } else {
                 statement.setLong(4, configVersionId);
             }
-            statement.setTimestamp(5, Timestamp.from(Instant.now()));
-            statement.setLong(6, documentId);
+            statement.setLong(5, Math.max(1, newContentVersion));
+            statement.setTimestamp(6, Timestamp.from(Instant.now()));
+            statement.setLong(7, documentId);
             statement.executeUpdate();
         } catch (SQLException e) {
             throw new IllegalStateException("更新文档解析结果失败：" + e.getMessage(), e);
+        }
+    }
+
+    /** 全量替换时效字段；rowVersion 不匹配时返回 false，由调用方转 409。 */
+    public boolean updateEffectivity(
+            long documentId,
+            LocalDate effectiveFrom,
+            LocalDate effectiveTo,
+            String versionLabel,
+            long expectedRowVersion) {
+        try (Connection connection = database.connection();
+                PreparedStatement statement =
+                        connection.prepareStatement(
+                                "UPDATE kb_document SET effective_from = ?, effective_to = ?,"
+                                        + " version_label = ?, updated_at = ?,"
+                                        + " row_version = row_version + 1"
+                                        + " WHERE document_id = ? AND row_version = ?")) {
+            if (effectiveFrom == null) {
+                statement.setNull(1, java.sql.Types.DATE);
+            } else {
+                statement.setDate(1, java.sql.Date.valueOf(effectiveFrom));
+            }
+            if (effectiveTo == null) {
+                statement.setNull(2, java.sql.Types.DATE);
+            } else {
+                statement.setDate(2, java.sql.Date.valueOf(effectiveTo));
+            }
+            if (versionLabel == null) {
+                statement.setNull(3, java.sql.Types.VARCHAR);
+            } else {
+                statement.setString(3, versionLabel);
+            }
+            statement.setTimestamp(4, Timestamp.from(Instant.now()));
+            statement.setLong(5, documentId);
+            statement.setLong(6, expectedRowVersion);
+            return statement.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw new IllegalStateException("更新文档时效失败：" + e.getMessage(), e);
         }
     }
 
@@ -427,6 +470,10 @@ public class KbDocumentStore {
                 rs.getLong("row_version"),
                 KbSeriesStore.instant(rs, "created_at"),
                 KbSeriesStore.instant(rs, "updated_at"),
-                KbSeriesStore.instant(rs, "deleted_at"));
+                KbSeriesStore.instant(rs, "deleted_at"),
+                KbSeriesStore.localDateOrNull(rs, "effective_from"),
+                KbSeriesStore.localDateOrNull(rs, "effective_to"),
+                rs.getString("version_label"),
+                rs.getLong("content_version"));
     }
 }

@@ -23,6 +23,7 @@ public record Citation(
         Integer chunkSeq,
         Long documentVersion,
         String contentSnapshot,
+        String versionLabel,
         boolean lowConfidence) {
 
     public Citation {
@@ -35,6 +36,49 @@ public record Citation(
         query = query == null ? "" : query;
         retrievedAt = retrievedAt == null ? "" : retrievedAt;
         contentSnapshot = contentSnapshot == null ? "" : contentSnapshot;
+        versionLabel = versionLabel == null ? "" : versionLabel;
+    }
+
+    /** 兼容未带版本标签的构造：版本字段留空。 */
+    public Citation(
+            int index,
+            String pointId,
+            long seriesId,
+            String seriesName,
+            long documentId,
+            String documentName,
+            long chunkId,
+            Integer pageNo,
+            String titlePath,
+            double score,
+            List<String> routes,
+            String snippet,
+            String query,
+            String retrievedAt,
+            Integer chunkSeq,
+            Long documentVersion,
+            String contentSnapshot,
+            boolean lowConfidence) {
+        this(
+                index,
+                pointId,
+                seriesId,
+                seriesName,
+                documentId,
+                documentName,
+                chunkId,
+                pageNo,
+                titlePath,
+                score,
+                routes,
+                snippet,
+                query,
+                retrievedAt,
+                chunkSeq,
+                documentVersion,
+                contentSnapshot,
+                "",
+                lowConfidence);
     }
 
     /** 兼容旧构造：历史代码与旧消息没有溯源快照字段。 */
@@ -68,6 +112,7 @@ public record Citation(
                 "",
                 null,
                 null,
+                "",
                 "",
                 false);
     }

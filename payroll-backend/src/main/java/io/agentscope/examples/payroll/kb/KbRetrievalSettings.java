@@ -33,6 +33,7 @@ public class KbRetrievalSettings {
     private final int maxMergeChunks;
     private final int maxCandidates;
     private final boolean bm25EngineEs;
+    private final boolean admissionEnabled;
 
     public KbRetrievalSettings(
             @Value("${payroll.kb.retrieval.fusion-enabled:true}") boolean fusionEnabled,
@@ -46,7 +47,8 @@ public class KbRetrievalSettings {
             @Value("${payroll.kb.retrieval.max-per-document:3}") int maxPerDocument,
             @Value("${payroll.kb.retrieval.max-merge-chunks:3}") int maxMergeChunks,
             @Value("${payroll.kb.retrieval.max-candidates:2000}") int maxCandidates,
-            @Value("${payroll.kb.retrieval.bm25.engine:es}") String bm25Engine) {
+            @Value("${payroll.kb.retrieval.bm25.engine:es}") String bm25Engine,
+            @Value("${payroll.kb.retrieval.admission-enabled:true}") boolean admissionEnabled) {
         this.fusionEnabled = fusionEnabled;
         this.recallRoutes = parseRoutes(recallRoutes);
         this.rrfK = Math.max(1, rrfK);
@@ -59,6 +61,7 @@ public class KbRetrievalSettings {
         this.maxMergeChunks = Math.max(1, maxMergeChunks);
         this.maxCandidates = Math.max(1, maxCandidates);
         this.bm25EngineEs = bm25Engine == null || !"local".equalsIgnoreCase(bm25Engine.trim());
+        this.admissionEnabled = admissionEnabled;
     }
 
     public boolean fusionEnabled() {
@@ -109,6 +112,11 @@ public class KbRetrievalSettings {
     /** BM25 走 ES（候选可不带正文）还是进程内实现（需要候选正文）。 */
     public boolean bm25EngineEs() {
         return bm25EngineEs;
+    }
+
+    /** 服务级准入总开关；关闭后行为与整改前一致，用于灰度回滚。 */
+    public boolean admissionEnabled() {
+        return admissionEnabled;
     }
 
     private static List<Route> parseRoutes(String csv) {
