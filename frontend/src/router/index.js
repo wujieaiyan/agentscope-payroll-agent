@@ -49,6 +49,7 @@ const routes = [
     children: [
       { path: '', name: 'home', component: { render: () => null }, meta: { title: '' } },
       { path: 'chat', name: 'chat', component: () => import('../views/ChatView.vue'), meta: { title: '对话' } },
+      { path: 'chat/history', name: 'chat-history', component: () => import('../views/ChatHistoryView.vue'), meta: { title: '全部对话' } },
       workspacePage('platform/agents', 'agents', 'AgentsView', '智能体', 'platform', { label: '智能体', icon: 'agents', order: 10 }, { permission: 'agent:manage' }),
       workspacePage('platform/flows', 'flows', 'FlowsView', '流程编排', 'platform', { label: '流程编排', icon: 'flows', order: 20 }, { permission: 'flow:manage' }),
       {

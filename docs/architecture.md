@@ -64,6 +64,30 @@ Controller 只在 `web` / `kb`；平台包（`skill/model/usage/memory/profile/t
 - 能力门禁：KB 相关请求要求候选智能体/流程声明 `kb:read`；不满足时改道到具备检索能力的智能体。
 - 同一轮最多一次模型故障切换；切换与回退都写日志与指标。
 
+### 3.1 身份上下文（L1 → L2 → L3）
+
+身份问答只使用可信来源，按优先级取第一层可用信息；任何层级都不参与授权判定。
+
+```
+L1 Principal（登录账号：user_id / username / display_name / role）
+        │ 账号↔员工档案绑定（account_employee_binding，V32）
+        ▼
+L2 员工档案（employee_id / employee_name / department）
+        ▲
+L3 会话自称（「我叫…」）——不可信，P0 不参与回答；P1 仅存画像 preferred_name
+```
+
+链路：
+
+1. Web 控制面按请求会话组装 `IdentitySnapshot`（12 字段，version 为前 11 字段 SHA-256 前 16 位），
+   随 `/internal/turns` 提交下发；旧 Web/CLI 不带快照时降级为旧行为并打点 `payroll.identity.claims.missing`。
+2. runtime 校验 `user_id` 与 `version`，不一致直接 400 并审计 `identity.claims.reject`。
+3. 身份意图（`router/identity-intents.json`）在路由与检索之前由 `IdentityResponder` 确定性作答：
+   不调用模型、不读写答案缓存、不触发 KB 检索、不写入压缩摘要；身份块每轮由快照重新注入。
+4. 非身份轮次的答案缓存键追加 `|u={userId}`；摘要必须满足四段结构与身份断言质量门，否则走丢弃最旧轮次降级。
+
+详见 [`identity-context-spec.md`](identity-context-spec.md)。
+
 ## 4. 编排语义
 
 - **单智能体**：一个 ReAct 循环，按定义挂载技能、工具与能力。
@@ -114,6 +138,7 @@ Controller 只在 `web` / `kb`；平台包（`skill/model/usage/memory/profile/t
 | 场景包接入 | `scenario-packs.md` |
 | 部署矩阵 | `deployment-matrix.md` |
 | 会话续流与轮次 | `chat-resume-design.md` |
+| 身份上下文与身份问答 | `identity-context-spec.md` |
 | 知识库 | `kb-*.md`、`vector-memory-spec.md` |
 | 运维与恢复 | `restore-runbook.md`（观测文档随 M4 落地） |
 | 快速开始与配置项 | `../README.md` |

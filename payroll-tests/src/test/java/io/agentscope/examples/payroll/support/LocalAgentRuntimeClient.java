@@ -1,5 +1,6 @@
 package io.agentscope.examples.payroll.support;
 
+import io.agentscope.examples.payroll.domain.IdentitySnapshot;
 import io.agentscope.examples.payroll.service.AgentRuntimeClient;
 import io.agentscope.examples.payroll.service.ChatSessionManager;
 import io.agentscope.examples.payroll.web.ChatSse;
@@ -22,9 +23,19 @@ public class LocalAgentRuntimeClient extends AgentRuntimeClient {
     @Override
     public void submit(
             ChatSessionManager.TurnContext turn, String message, String attachmentText) {
+        submit(turn, message, attachmentText, null);
+    }
+
+    @Override
+    public void submit(
+            ChatSessionManager.TurnContext turn,
+            String message,
+            String attachmentText,
+            IdentitySnapshot identity) {
         if (turn.chat() == null) {
             throw new IllegalStateException("测试替身需要在会话管理器上配置对话工厂");
         }
+        // 同进程替身不做跨进程身份校验，快照由控制器按同进程链路直接注入。
         executor.execute(() -> execute(turn, message, attachmentText));
     }
 

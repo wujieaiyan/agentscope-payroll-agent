@@ -24,7 +24,7 @@ class SchemaMigrationTest {
     void h2AppliesSharedMigrations() throws Exception {
         PayrollDatabase database = PayrollDatabase.inMemory("schema-" + System.nanoTime());
         try (Connection connection = database.connection()) {
-            assertEquals(57, tableCount(connection));
+            assertEquals(58, tableCount(connection));
             assertColumn(connection, "chat_messages", "routing_json");
             assertColumn(connection, "chat_messages", "citations_json");
             assertColumn(connection, "chat_messages", "turn_id");
@@ -56,6 +56,8 @@ class SchemaMigrationTest {
             assertColumn(connection, "kb_document", "effective_to");
             assertColumn(connection, "kb_document", "version_label");
             assertColumn(connection, "kb_document", "content_version");
+            assertColumn(connection, "account_employee_binding", "employee_id");
+            assertColumn(connection, "account_employee_binding", "revision");
             assertEquals(1, scalar(connection, "SELECT COUNT(*) FROM INFORMATION_SCHEMA.INDEXES"
                     + " WHERE INDEX_NAME = 'UK_CHAT_MESSAGES_TURN'"));
             assertEquals("MySQL", setting(connection, "MODE"));
@@ -77,7 +79,7 @@ class SchemaMigrationTest {
         try (Connection connection = second.connection()) {
             assertTrue(seeded > 0, "演示员工应在首次初始化时写入");
             assertEquals(seeded, scalar(connection, "SELECT COUNT(*) FROM employees"));
-            assertEquals(31, scalar(connection, "SELECT COUNT(*) FROM " + HISTORY
+            assertEquals(32, scalar(connection, "SELECT COUNT(*) FROM " + HISTORY
                     + " WHERE \"version\" IS NOT NULL"));
         }
     }
@@ -118,7 +120,7 @@ class SchemaMigrationTest {
             assertTable(connection, "skill_resource");
             assertTable(connection, "skill_blob");
             assertTable(connection, "agent_version");
-            assertEquals(57, tableCount(connection));
+            assertEquals(58, tableCount(connection));
             assertHistoryVersion(connection, "21");
             assertHistoryVersion(connection, "22");
             assertHistoryVersion(connection, "23");
@@ -179,7 +181,7 @@ class SchemaMigrationTest {
             assertTable(connection, "skill_resource");
             assertTable(connection, "skill_blob");
             assertTable(connection, "agent_version");
-            assertEquals(57, tableCount(connection));
+            assertEquals(58, tableCount(connection));
             assertHistoryVersion(connection, "22");
             assertHistoryVersion(connection, "23");
             assertHistoryVersion(connection, "24");

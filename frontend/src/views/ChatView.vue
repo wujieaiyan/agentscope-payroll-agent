@@ -1,11 +1,15 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { api, uploadForm } from '../api/http';
 import { resumeTurn, streamChat } from '../api/sse';
 import { clearActiveTurn, loadActiveTurn, saveActiveTurn } from '../stores/activeTurn';
 import { createTabSync } from '../stores/tabSync';
 import { auth } from '../stores/auth';
 import { toast } from '../stores/toast';
+import { pickInitialSession } from '../utils/chatSessions';
+
+const route = useRoute();
 
 const sessions = ref([]);
 const activeId = ref(null);
@@ -2117,8 +2121,9 @@ onMounted(async () => {
   window.addEventListener('online', retryOnNetwork);
   document.addEventListener('visibilitychange', onVisibilityChange);
   await loadSessions();
-  if (sessions.value.length) {
-    await selectSession(sessions.value[0].id);
+  const target = pickInitialSession(sessions.value, route.query.session);
+  if (target) {
+    await selectSession(target.id);
   } else {
     await createSession();
   }
@@ -2205,6 +2210,10 @@ onBeforeUnmount(() => {
           <button v-if="busy" class="danger sm" @click="stop">暂停</button>
         </div>
       </header>
+
+      <router-link class="chat-side-rail" :to="{ name: 'chat-history' }" title="查看全部对话">
+        全部对话
+      </router-link>
 
       <div ref="messageBox" class="messages" @scroll.passive="onMessagesScroll">
         <div v-if="gapNotice" class="stream-gap">

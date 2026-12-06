@@ -619,6 +619,15 @@ GET /api/chat/sessions/{sessionId}/messages/{messageId}/traces
   金额、比例、银行卡号、身份证号在代码层按分句强制剔除；注入时明确要求所有数据重新调用工具。
   摘要与已压缩轮数持久化在 `chat_sessions`，重启后自动恢复。
   管理台新增/修改员工后，下一轮对话仍会重新调用工具读取最新数据。
+- **身份上下文（L1 → L2 → L3）**：L1 登录账号、L2 员工档案绑定、L3 会话自述（P0 不使用），Web 在 `/api/chat/sessions/{id}/messages` 触发的 `/internal/turns` 请求里
+  携带可选 `identity` 快照（登录账号 + 员工档案绑定，12 个字段，不含密码/权限明细/工资）。
+  运行期用 `user_id` 与快照签名 `version`（前 11 字段 SHA-256 前 16 位）校验，不一致返回 400 并记
+  `identity.claims.reject` 审计；旧版 Web 未携带 `identity` 时按原行为降级，只累加
+  `payroll.identity.claims.missing`。身份类问题（“我是谁 / 我的工号 / 我属于哪个部门”）在路由、检索、
+  缓存之前由 `IdentityResponder` 确定性回答（指标 `payroll.identity.answer.l0`）：不调用模型、不读写缓存、
+  不检索知识库、不追加会话上下文；答复顺序为账号显示名 → 员工档案绑定，未绑定时明确说明“尚未关联员工档案”。
+  答复缓存键统一追加 `|u={userId}`，不同账号即使同角色也互不复用。设计见
+  [`docs/identity-context-spec.md`](docs/identity-context-spec.md)、[`docs/architecture.md`](docs/architecture.md#31-身份上下文l1--l2--l3)。
 - **查询类问题快速返回**：计算记录中没有工资核算对象时（员工清单、档案、政策、考勤），直接返回计算记录，
   不再交给核算智能体改写，避免小模型编造工资合计或“验证不通过”。
 - **向量记忆（可选）**：开启后把用户问题与压缩摘要写入 Elasticsearch `payroll-chat-memory`，
@@ -1010,6 +1019,7 @@ Web/runtime 共享 `kb-data` 与 `output-data` 卷，避免多实例各写本地
 | POST | `/api/chat/stream` | SSE 流式对话：思考、工具、回答增量与完成事件（见“流式对话”一节） |
 | POST | `/api/chat/reset` | 清空旧版单会话上下文 |
 | GET | `/api/chat/sessions` | 当前用户的会话列表（按更新时间倒序） |
+| GET | `/api/chat/sessions/search?q=<kw>&limit=20` | 按标题与 USER/ASSISTANT 正文检索当前用户的会话；返回 `{items, has_more}`，`q` 必填 ≤64 字，`limit` 默认 20、夹取 1–50；每个会话最多 2 条片段，`updated_at` 倒序 |
 | POST | `/api/chat/sessions` | 新建会话，body 可选 `{"title":"..."}` |
 | PUT | `/api/chat/sessions/{id}` | 重命名会话 |
 | DELETE | `/api/chat/sessions/{id}` | 删除会话及其全部消息 |

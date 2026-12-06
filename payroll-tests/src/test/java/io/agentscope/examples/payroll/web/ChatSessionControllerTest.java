@@ -151,7 +151,7 @@ class ChatSessionControllerTest {
         when(runtimeClient.enabled()).thenReturn(true);
         doThrow(new PayrollUnavailableException("运行时不可用"))
                 .when(runtimeClient)
-                .submit(turn, "帮我查一下上个月工资", "");
+                .submit(eq(turn), eq("帮我查一下上个月工资"), eq(""), any());
 
         SseEmitter emitter =
                 controller.stream(SESSION_ID, message("帮我查一下上个月工资"), null, request);
@@ -305,6 +305,8 @@ class ChatSessionControllerTest {
                 kbPermissionService,
                 kbSeriesStore,
                 attachmentService,
+                org.mockito.Mockito.mock(
+                        io.agentscope.examples.payroll.db.EmployeeBindingStore.class),
                 3,
                 sseMode,
                 executor,

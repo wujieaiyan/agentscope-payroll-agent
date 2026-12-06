@@ -3,10 +3,12 @@ package io.agentscope.examples.payroll.web;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.type.TypeReference;
 import io.agentscope.examples.payroll.chat.ChatAttachmentService;
+import io.agentscope.examples.payroll.db.EmployeeBindingStore;
 import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.domain.ChatFeedback;
 import io.agentscope.examples.payroll.domain.ChatMessage;
 import io.agentscope.examples.payroll.domain.ChatTurn;
+import io.agentscope.examples.payroll.domain.IdentitySnapshot;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import io.agentscope.examples.payroll.domain.PayrollForbiddenException;
 import io.agentscope.examples.payroll.domain.PayrollUnavailableException;
@@ -78,6 +80,7 @@ public class ChatSessionController {
     private static final long TURN_HARD_LIMIT_MS = 30 * 60_000L;
     private static final int DEFAULT_MESSAGE_PAGE = 200;
     private static final int MAX_MESSAGE_PAGE = 500;
+    private static final int DEFAULT_SEARCH_LIMIT = 20;
 
     private final ChatSessionManager manager;
     private final ChatFeedbackService feedbackService;
@@ -92,6 +95,7 @@ public class ChatSessionController {
     private final KbPermissionService kbPermissionService;
     private final KbSeriesStore kbSeriesStore;
     private final ChatAttachmentService attachmentService;
+    private final EmployeeBindingStore identityBindings;
     private final int maxKbSeries;
     /** 推送模式默认关闭：legacy 走阻塞尾随，回滚只需改配置。 */
     private final boolean ssePush;
@@ -108,6 +112,7 @@ public class ChatSessionController {
             KbPermissionService kbPermissionService,
             KbSeriesStore kbSeriesStore,
             ChatAttachmentService attachmentService,
+            EmployeeBindingStore identityBindings,
             @Value("${payroll.kb.chat.max-series:3}") int maxKbSeries,
             @Value("${payroll.chat.sse.mode:legacy}") String sseMode,
             @Qualifier("chatStreamExecutor") Executor chatStreamExecutor,
@@ -125,6 +130,7 @@ public class ChatSessionController {
         this.kbPermissionService = kbPermissionService;
         this.kbSeriesStore = kbSeriesStore;
         this.attachmentService = attachmentService;
+        this.identityBindings = identityBindings;
         this.maxKbSeries = Math.max(1, maxKbSeries);
         this.ssePush = sseMode != null && "push".equalsIgnoreCase(sseMode.trim());
     }
@@ -132,6 +138,16 @@ public class ChatSessionController {
     @GetMapping
     public ApiResponse sessions(HttpServletRequest request) {
         return ApiResponse.ok(manager.sessions(userId(request)));
+    }
+
+    /** 会话内容检索：只查当前用户，匹配标题与 USER/ASSISTANT 正文。 */
+    @GetMapping("/search")
+    public ApiResponse search(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) Integer limit,
+            HttpServletRequest request) {
+        int size = limit == null ? DEFAULT_SEARCH_LIMIT : limit;
+        return ApiResponse.ok(manager.search(userId(request), q, size));
     }
 
     @PostMapping
@@ -342,6 +358,7 @@ public class ChatSessionController {
         ChatSessionManager.TurnContext turn = null;
         try {
             SemanticCacheContext.set(cacheScope(request));
+            IdentitySnapshot identity = identitySnapshot(request);
             ChatAttachmentService.PreparedAttachments attachments =
                     attachmentService.prepare(userId, sessionId, attachmentIds);
             ChatSessionManager.TurnStart start =
@@ -350,7 +367,7 @@ public class ChatSessionController {
             if (!start.resumed()) {
                 attachmentService.bind(userId, sessionId, attachments.ids(), turn.userMessageId());
                 try {
-                    runtimeClient.submit(turn, message, attachments.text());
+                    runtimeClient.submit(turn, message, attachments.text(), identity);
                 } catch (RuntimeException e) {
                     if (manager.turnEvents(userId, sessionId, turn.turnId(), 0L, 1).isEmpty()) {
                         manager.failTurn(turn, rootMessage(e));
@@ -459,6 +476,7 @@ public class ChatSessionController {
         }
         try {
             String cacheScope = cacheScope(request);
+            IdentitySnapshot identity = identitySnapshot(request);
             chatStreamExecutor.execute(
                     () ->
                             startTurn(
@@ -467,6 +485,7 @@ public class ChatSessionController {
                                     message,
                                     attachmentIds,
                                     cacheScope,
+                                    identity,
                                     idempotencyKey,
                                     channel));
         } catch (RejectedExecutionException e) {
@@ -492,6 +511,26 @@ public class ChatSessionController {
         }
     }
 
+    /** 身份快照必须在请求线程组装：执行线程无法访问 HttpServletRequest。 */
+    private IdentitySnapshot identitySnapshot(HttpServletRequest request) {
+        try {
+            AuthUser user = authService.currentUser(request);
+            return identityBindings
+                    .view(user.id())
+                    .map(
+                            binding ->
+                                    IdentitySnapshot.of(
+                                            user,
+                                            binding.employeeId(),
+                                            binding.employeeName(),
+                                            binding.employeeDepartment(),
+                                            binding.revision()))
+                    .orElseGet(() -> IdentitySnapshot.of(user, "", "", "", 0L));
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     /**
      * 执行线程只负责建轮次与提交运行期；此后阻塞的续流交给独立的尾随线程池，
      * 避免长时间占用对话执行线程。
@@ -502,6 +541,7 @@ public class ChatSessionController {
             String message,
             List<Long> attachmentIds,
             String cacheScope,
+            IdentitySnapshot identity,
             String idempotencyKey,
             ChatSse.Channel channel) {
         ChatSessionManager.TurnContext turn = null;
@@ -539,7 +579,7 @@ public class ChatSessionController {
                     return;
                 }
                 try {
-                    runtimeClient.submit(turn, message, attachments.text());
+                    runtimeClient.submit(turn, message, attachments.text(), identity);
                     finished.set(true);
                     log.info(
                             "[运行期] 轮次已提交：sessionId={}，turnId={}",

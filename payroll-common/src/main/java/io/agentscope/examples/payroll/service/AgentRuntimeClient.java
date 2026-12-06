@@ -1,6 +1,7 @@
 package io.agentscope.examples.payroll.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import io.agentscope.examples.payroll.domain.IdentitySnapshot;
 import io.agentscope.examples.payroll.domain.PayrollUnavailableException;
 import io.agentscope.examples.payroll.support.JsonSupport;
 import io.agentscope.examples.payroll.web.TooManyRequestsException;
@@ -77,6 +78,15 @@ public class AgentRuntimeClient {
 
     /** 带附件上下文的提交：附件文本只在运行期拼入模型输入，不参与路由与缓存。 */
     public void submit(ChatSessionManager.TurnContext turn, String message, String attachmentText) {
+        submit(turn, message, attachmentText, null);
+    }
+
+    /** 身份快照随提交下发：runtime 校验 user_id 与 version 后才用于身份问答。 */
+    public void submit(
+            ChatSessionManager.TurnContext turn,
+            String message,
+            String attachmentText,
+            IdentitySnapshot identity) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("turn_id", turn.turnId());
         body.put("session_id", turn.sessionId());
@@ -87,6 +97,9 @@ public class AgentRuntimeClient {
         body.put("cache_scope", SemanticCacheContext.scope());
         if (attachmentText != null && !attachmentText.isBlank()) {
             body.put("attachment_text", attachmentText);
+        }
+        if (identity != null) {
+            body.put("identity", identity);
         }
         post("/internal/turns", JsonSupport.toJson(body), false, true);
     }

@@ -202,6 +202,7 @@ class InternalTurnControllerTest {
                 SemanticRouteClassifier.disabled("测试未配置"),
                 PayrollRouteAdvisor.disabled(),
                 SemanticShadowRecorder.disabled(),
+                org.mockito.Mockito.mock(AuditService.class),
                 false,
                 true,
                 false,

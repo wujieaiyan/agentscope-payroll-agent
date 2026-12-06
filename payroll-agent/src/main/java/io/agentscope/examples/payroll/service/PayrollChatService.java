@@ -40,6 +40,7 @@ import io.agentscope.examples.payroll.domain.Citation;
 import io.agentscope.examples.payroll.domain.Employee;
 import io.agentscope.examples.payroll.domain.FlowDefinition;
 import io.agentscope.examples.payroll.domain.FlowNode;
+import io.agentscope.examples.payroll.domain.IdentitySnapshot;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import io.agentscope.examples.payroll.domain.TraceScope;
 import io.agentscope.examples.payroll.support.ToolTraceExtractor;
@@ -834,6 +835,36 @@ public final class PayrollChatService implements PayrollChat {
             String question = message.trim();
             boolean hasAttachments = attachmentText != null && !attachmentText.isBlank();
             long startedAt = System.currentTimeMillis();
+            // FR-6/FR-8：身份意图用可信快照确定性作答，不调用模型、不读写缓存、不触发检索；
+            // 身份问答也不写入压缩上下文，身份块每轮重新注入，避免被摘要折叠成事实。
+            IdentitySnapshot identity = IdentityContext.current();
+            Optional<String> identityAnswer = IdentityResponder.answer(question, identity);
+            if (identityAnswer.isPresent()) {
+                String answer = identityAnswer.get();
+                events.onText(answer);
+                IdentityMetrics.answerL0(identity.bindingStatus());
+                ChatRouting identityRouting =
+                        buildRouting(
+                                ChatRouting.AGENT,
+                                "",
+                                "身份问答（L0 确定性，未调用模型）",
+                                null,
+                                null,
+                                null,
+                                List.of(),
+                                0L,
+                                startedAt,
+                                List.of("identity"),
+                                null);
+                log.info(
+                        "[身份][L0] 命中身份问答：sessionId={}，userId={}，binding={}，耗时={}ms",
+                        sessionId,
+                        userId,
+                        identity.bindingStatus(),
+                        System.currentTimeMillis() - startedAt);
+                return new Reply(
+                        answer, List.of(), turnModelId, List.of(), null, identityRouting, List.of(), null);
+            }
             KbSearchScope kbScope = kbSearchScope();
             boolean payroll = KbChatIntent.isPayroll(question);
             // 未绑定即默认检索全部可读库；L0 只决定是否强制检索，绑定候选不改道。
@@ -1053,15 +1084,11 @@ public final class PayrollChatService implements PayrollChat {
                                     && answerCache.enabled()
                                     && !hasAttachments
                                     && !kbContextRound
-                            ? "v1|"
-                                    + persona
-                                    + "|"
-                                    + turnModelId()
-                                    + "|"
-                                    + SemanticCacheContext.scope()
-                                    + profile.cacheSuffix()
+                            ? answerCacheScope(
+                                    persona, turnModelId(), userId, profile.cacheSuffix())
                             : "";
             if (!cacheScope.isEmpty()) {
+                IdentityMetrics.answerCacheScopeUser();
                 Optional<AnswerCache.Hit> cached = answerCache.lookup(cacheScope, question);
                 if (cached.isPresent()) {
                     String cachedReply = cached.get().answer();
@@ -1130,16 +1157,19 @@ public final class PayrollChatService implements PayrollChat {
                 if (!memoryBlock.isBlank()) {
                     log.info("[向量] 已注入历史线索：{} 字", memoryBlock.length());
                 }
+                // 身份块来自认证快照（每轮重新注入），排在画像之前；没有快照时保持旧链路。
+                String prefixBlock =
+                        joinBlocks(IdentityResponder.contextBlock(identity), profile.block());
                 String calculatorInput =
                         context.augment(
                                 AttachmentContext.compose(question, attachmentText),
                                 memoryBlock,
-                                profile.block(),
+                                prefixBlock,
                                 kbContext.material(),
                                 continuationBlock(previousPersona, persona, payroll));
                 // D11=B：团队规划吃 question，执行节点吃 executionInput，两处都要带偏好。
                 String planningQuestion =
-                        profile.present() ? profile.block() + "\n\n" + question : question;
+                        prefixBlock.isBlank() ? question : prefixBlock + "\n\n" + question;
 
                 ActiveTeamService.Attempt teamAttempt = ActiveTeamService.Attempt.skipped();
                 // 规格 6.4：不再按“制度类”硬编码绕过团队；仅当当前智能体已具备 kb:read，
@@ -1407,6 +1437,24 @@ public final class PayrollChatService implements PayrollChat {
         String before = guard.textBeforeProposal();
         String template = guard.finalReplyTemplate();
         return before.isBlank() ? template : before + "\n\n" + template;
+    }
+
+    /**
+     * 回答缓存作用域：角色 + 模型 + 部门/权限指纹 + 用户维度 + 画像维度。
+     *
+     * <p>用户维度必须排在指纹之后（FR-12）：同一部门同权限的两个账号仍不能互相命中。
+     */
+    static String answerCacheScope(
+            String persona, String modelId, long userId, String profileSuffix) {
+        return "v1|"
+                + persona
+                + "|"
+                + modelId
+                + "|"
+                + SemanticCacheContext.scope()
+                + "|u="
+                + userId
+                + (profileSuffix == null ? "" : profileSuffix);
     }
 
     private ChatRouting buildRouting(
@@ -2094,6 +2142,16 @@ public final class PayrollChatService implements PayrollChat {
         return ConversationContext.continuationBlock(context.lastAnswer());
     }
 
+    /** 按顺序拼接非空提示词块；两侧都为空时返回空串，调用方据此保持旧链路。 */
+    private static String joinBlocks(String first, String second) {
+        String left = first == null ? "" : first.trim();
+        String right = second == null ? "" : second.trim();
+        if (left.isEmpty()) {
+            return right;
+        }
+        return right.isEmpty() ? left : left + "\n\n" + right;
+    }
+
     private String flowReply(
             String baseInput,
             ResolvedFlow resolved,
@@ -2738,6 +2796,20 @@ public final class PayrollChatService implements PayrollChat {
             String summary = summarize(conversation, batch, summarizer);
             if (summary.isBlank()) {
                 throw new PayrollException("上下文压缩结果为空");
+            }
+            String rejected = SummaryQuality.rejectionReason(summary);
+            if (rejected != null) {
+                IdentityMetrics.summaryRejected();
+                conversation.discardOldest(
+                        batch.size(), "（早期 " + batch.size() + " 轮对话摘要未通过质量门已省略）");
+                persistContext(conversation);
+                log.warn(
+                        "[上下文] 摘要未通过质量门（{}），降级丢弃最早 {} 轮：长度={}，原文={}",
+                        rejected,
+                        batch.size(),
+                        summary.length(),
+                        preview(summary, 80));
+                return;
             }
             conversation.applySummary(summary, batch.size());
             persistContext(conversation);

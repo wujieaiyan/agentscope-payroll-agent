@@ -67,6 +67,10 @@ v0.2 解决「值不值得做、错了怎么办」；v0.3 把实施阻塞回写�
 
 注入顺序：偏好 → 摘要 → 历史线索。冲突时以本轮问题与工具实时结果为准。
 
+**身份快照边界（v0.5）**：身份问答（「我是谁」）只由 `IdentitySnapshot` 的 L1 账号与 L2 员工档案绑定确定性回答，
+不读取画像、摘要或向量记忆；画像里的自称（P1 `preferred_name`）只影响称呼与文风，不能改写账号、工号与部门。
+画像与实时快照冲突时，以 `IdentitySnapshot` 为准。详见 [`identity-context-spec.md`](identity-context-spec.md)。
+
 > 注意：现有对话域有意不保留助手答复（[ConversationContext.java:17](file:///D:/workspace/agentscope-payroll-agent/payroll-common/src/main/java/io/agentscope/examples/payroll/service/ConversationContext.java#L17)），因此偏好层只解决「范围与口径」，不负责记住结论。
 
 ## 5. 数据模型

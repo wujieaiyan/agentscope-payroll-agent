@@ -127,7 +127,7 @@ class PromptOverrideResolveTest {
     @Test
     @DisplayName("目录登记与 prompts/ 下的 md 文件一一对应，漏登记会让管理台看不到")
     void catalogCoversEveryPromptFile() throws Exception {
-        assertEquals(24, PromptCatalog.keys().size());
+        assertEquals(26, PromptCatalog.keys().size());
         assertTrue(PromptCatalog.known(KEY));
         assertFalse(PromptCatalog.known("no-such-prompt"));
         assertEquals("prompts/common-rules.md", PromptCatalog.baselinePath(KEY));

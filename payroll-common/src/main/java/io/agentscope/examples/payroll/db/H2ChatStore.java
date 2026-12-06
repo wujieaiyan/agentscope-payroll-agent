@@ -6,6 +6,9 @@ import io.agentscope.examples.payroll.domain.ChatContextSnapshot;
 import io.agentscope.examples.payroll.domain.ChatAttachmentRef;
 import io.agentscope.examples.payroll.domain.ChatMessage;
 import io.agentscope.examples.payroll.domain.ChatRouting;
+import io.agentscope.examples.payroll.domain.ChatSearchMatch;
+import io.agentscope.examples.payroll.domain.ChatSearchResponse;
+import io.agentscope.examples.payroll.domain.ChatSearchResult;
 import io.agentscope.examples.payroll.domain.ChatSession;
 import io.agentscope.examples.payroll.domain.ChatToolTrace;
 import io.agentscope.examples.payroll.domain.Citation;
@@ -24,6 +27,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -33,6 +37,10 @@ public final class H2ChatStore implements ChatContextStore {
     public static final String ROLE_USER = "USER";
     public static final String ROLE_ASSISTANT = "ASSISTANT";
     public static final String ROLE_ERROR = "ERROR";
+
+    private static final int SNIPPET_BEFORE = 24;
+    private static final int SNIPPET_AFTER = 40;
+    private static final int SNIPPET_MAX = 120;
 
     private static final String SESSION_SELECT =
             """
@@ -94,6 +102,161 @@ public final class H2ChatStore implements ChatContextStore {
         } catch (SQLException e) {
             throw new IllegalStateException("查询会话失败：" + e.getMessage(), e);
         }
+    }
+
+    /**
+     * 按标题或正文检索当前用户的会话；正文只查 USER/ASSISTANT，每个会话最多返回两条片段。
+     */
+    public ChatSearchResponse search(long userId, String keyword, int limit) {
+        String raw = keyword == null ? "" : keyword.trim();
+        if (raw.isEmpty() || limit <= 0) {
+            return new ChatSearchResponse(List.of(), false);
+        }
+        String lower = raw.toLowerCase(Locale.ROOT);
+        String pattern = "%" + escapeLike(lower) + "%";
+        List<SessionHit> hits = new ArrayList<>();
+        String sql =
+                """
+                SELECT s.session_id, s.title, s.created_at, s.updated_at,
+                       (SELECT COUNT(*) FROM chat_messages m WHERE m.session_id = s.session_id)
+                           AS message_count,
+                       (SELECT COUNT(*) FROM chat_messages m
+                        WHERE m.session_id = s.session_id
+                          AND m.role IN ('USER','ASSISTANT')
+                          AND LOWER(m.content) LIKE ? ESCAPE '!') AS match_count
+                FROM chat_sessions s
+                WHERE s.user_id = ?
+                  AND (LOWER(s.title) LIKE ? ESCAPE '!'
+                       OR EXISTS (SELECT 1 FROM chat_messages m
+                                  WHERE m.session_id = s.session_id
+                                    AND m.role IN ('USER','ASSISTANT')
+                                    AND LOWER(m.content) LIKE ? ESCAPE '!'))
+                ORDER BY s.updated_at DESC, s.session_id DESC
+                LIMIT ?
+                """;
+        try (Connection connection = database.connection();
+                PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, pattern);
+            statement.setLong(2, userId);
+            statement.setString(3, pattern);
+            statement.setString(4, pattern);
+            statement.setInt(5, limit + 1);
+            try (ResultSet rs = statement.executeQuery()) {
+                while (rs.next()) {
+                    String title = rs.getString("title");
+                    ChatSession session =
+                            new ChatSession(
+                                    rs.getLong("session_id"),
+                                    userId,
+                                    title,
+                                    rs.getObject("created_at", LocalDateTime.class),
+                                    rs.getObject("updated_at", LocalDateTime.class),
+                                    rs.getInt("message_count"),
+                                    null);
+                    boolean titleMatched =
+                            title != null && title.toLowerCase(Locale.ROOT).contains(lower);
+                    hits.add(new SessionHit(session, rs.getInt("match_count"), titleMatched));
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("检索会话失败：" + e.getMessage(), e);
+        }
+        boolean hasMore = hits.size() > limit;
+        if (hasMore) {
+            hits = new ArrayList<>(hits.subList(0, limit));
+        }
+        if (hits.isEmpty()) {
+            return new ChatSearchResponse(List.of(), false);
+        }
+
+        Map<Long, List<ChatSearchMatch>> matches = loadMatches(hits, pattern, lower);
+        List<ChatSearchResult> results = new ArrayList<>(hits.size());
+        for (SessionHit hit : hits) {
+            ChatSession session = hit.session();
+            results.add(
+                    new ChatSearchResult(
+                            session.id(),
+                            session.title(),
+                            session.createdAt(),
+                            session.updatedAt(),
+                            session.messageCount(),
+                            hit.matchCount(),
+                            hit.titleMatched(),
+                            matches.getOrDefault(session.id(), List.of())));
+        }
+        return new ChatSearchResponse(results, hasMore);
+    }
+
+    private Map<Long, List<ChatSearchMatch>> loadMatches(
+            List<SessionHit> hits, String pattern, String lower) {
+        String placeholders = String.join(",", Collections.nCopies(hits.size(), "?"));
+        String sql =
+                """
+                SELECT t.message_id, t.session_id, t.role, t.content, t.created_at
+                FROM (
+                    SELECT m.message_id, m.session_id, m.role, m.content, m.created_at,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY m.session_id ORDER BY m.message_id DESC) AS rn
+                    FROM chat_messages m
+                    WHERE m.session_id IN (%s)
+                      AND m.role IN ('USER','ASSISTANT')
+                      AND LOWER(m.content) LIKE ? ESCAPE '!'
+                ) t
+                WHERE t.rn <= 2
+                ORDER BY t.session_id, t.message_id DESC
+                """
+                        .formatted(placeholders);
+        Map<Long, List<ChatSearchMatch>> matches = new HashMap<>();
+        try (Connection connection = database.connection();
+                PreparedStatement statement = connection.prepareStatement(sql)) {
+            int index = 1;
+            for (SessionHit hit : hits) {
+                statement.setLong(index++, hit.session().id());
+            }
+            statement.setString(index, pattern);
+            try (ResultSet rs = statement.executeQuery()) {
+                while (rs.next()) {
+                    long sessionId = rs.getLong("session_id");
+                    matches.computeIfAbsent(sessionId, key -> new ArrayList<>())
+                            .add(
+                                    new ChatSearchMatch(
+                                            rs.getLong("message_id"),
+                                            rs.getString("role"),
+                                            snippet(rs.getString("content"), lower),
+                                            rs.getObject("created_at", LocalDateTime.class)));
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("检索会话片段失败：" + e.getMessage(), e);
+        }
+        return matches;
+    }
+
+    private static String escapeLike(String value) {
+        return value.replace("!", "!!").replace("%", "!%").replace("_", "!_");
+    }
+
+    private static String snippet(String content, String lower) {
+        String normalized = content == null ? "" : content.replaceAll("\\s+", " ").trim();
+        if (normalized.isEmpty()) {
+            return "";
+        }
+        int index = normalized.toLowerCase(Locale.ROOT).indexOf(lower);
+        if (index < 0) {
+            return normalized.length() <= SNIPPET_MAX
+                    ? normalized
+                    : normalized.substring(0, SNIPPET_MAX - 1) + "…";
+        }
+        int start = Math.max(0, index - SNIPPET_BEFORE);
+        int end = Math.min(normalized.length(), index + lower.length() + SNIPPET_AFTER);
+        String piece = normalized.substring(start, end);
+        if (start > 0) {
+            piece = "…" + piece;
+        }
+        if (end < normalized.length()) {
+            piece = piece + "…";
+        }
+        return piece.length() <= SNIPPET_MAX ? piece : piece.substring(0, SNIPPET_MAX - 1) + "…";
     }
 
     /** 全部会话，仅用于管理员重建向量索引。 */
@@ -953,6 +1116,8 @@ public final class H2ChatStore implements ChatContextStore {
             statement.executeUpdate();
         }
     }
+
+    private record SessionHit(ChatSession session, int matchCount, boolean titleMatched) {}
 
     private static ChatSession mapSession(ResultSet rs) throws SQLException {
         return new ChatSession(

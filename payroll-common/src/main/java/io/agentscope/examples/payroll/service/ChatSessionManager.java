@@ -6,6 +6,7 @@ import io.agentscope.examples.payroll.domain.ActionProposal;
 import io.agentscope.examples.payroll.domain.ChatContextSnapshot;
 import io.agentscope.examples.payroll.domain.ChatMessage;
 import io.agentscope.examples.payroll.domain.ChatRouting;
+import io.agentscope.examples.payroll.domain.ChatSearchResponse;
 import io.agentscope.examples.payroll.domain.ChatSession;
 import io.agentscope.examples.payroll.domain.ChatToolTrace;
 import io.agentscope.examples.payroll.domain.ChatTurn;
@@ -53,6 +54,8 @@ public final class ChatSessionManager implements AutoCloseable {
     private static final int DEFAULT_PROGRESS_TIMEOUT_SECONDS = 300;
     private static final int DEFAULT_EVENT_POLLER_THREADS = 4;
     private static final int DEFAULT_EVICT_INTERVAL_SECONDS = 5;
+    private static final int SEARCH_KEYWORD_LIMIT = 64;
+    private static final int SEARCH_RESULT_LIMIT = 50;
     /** 超额淘汰多留几个候选，避免 busy 会话占位导致一轮淘汰不足额。 */
     private static final int EVICT_CANDIDATE_SLACK = 8;
     /** 单事件负载上限：超限事件会截断文本增量，避免撑爆 Stream 与 SSE 连接。 */
@@ -458,6 +461,19 @@ public final class ChatSessionManager implements AutoCloseable {
 
     public List<ChatSession> sessions(long userId) {
         return store.sessions(userId);
+    }
+
+    /** 标题/正文检索：关键词必填且限长，结果数量夹取到 1–50。 */
+    public ChatSearchResponse search(long userId, String keyword, int limit) {
+        String value = keyword == null ? "" : keyword.trim();
+        if (value.isEmpty()) {
+            throw new PayrollException("请输入搜索关键词");
+        }
+        if (value.length() > SEARCH_KEYWORD_LIMIT) {
+            throw new PayrollException("关键词过长，请控制在 " + SEARCH_KEYWORD_LIMIT + " 字以内");
+        }
+        int size = Math.max(1, Math.min(SEARCH_RESULT_LIMIT, limit));
+        return store.search(userId, value, size);
     }
 
     public ChatSession create(long userId, String title) {

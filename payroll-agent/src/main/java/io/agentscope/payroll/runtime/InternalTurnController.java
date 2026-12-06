@@ -9,12 +9,16 @@ import io.agentscope.examples.payroll.agent.SemanticRouteClassifier;
 import io.agentscope.examples.payroll.agent.SemanticShadowRecorder;
 import io.agentscope.examples.payroll.domain.AgentDefinition;
 import io.agentscope.examples.payroll.domain.FlowDefinition;
+import io.agentscope.examples.payroll.domain.IdentitySnapshot;
 import io.agentscope.examples.payroll.profile.UserProfileRecorder;
 import io.agentscope.examples.payroll.router.AgentRouter;
 import io.agentscope.examples.payroll.router.KbRoutePlanner;
 import io.agentscope.examples.payroll.router.PayrollRouteAdvisor;
 import io.agentscope.examples.payroll.router.RouteDecision;
+import io.agentscope.examples.payroll.service.AuditService;
 import io.agentscope.examples.payroll.service.ChatSessionManager;
+import io.agentscope.examples.payroll.service.IdentityContext;
+import io.agentscope.examples.payroll.service.IdentityMetrics;
 import io.agentscope.examples.payroll.service.InternalAuth;
 import io.agentscope.examples.payroll.service.SemanticCacheContext;
 import io.agentscope.examples.payroll.service.TurnMetrics;
@@ -76,6 +80,7 @@ public class InternalTurnController {
     private final SemanticShadowRecorder shadowRecorder;
     private final PayrollRouteAdvisor payrollRouteAdvisor;
     private final KbRoutingPolicy.Options kbPolicy;
+    private final AuditService auditService;
     private final String token;
     private final String role;
     private final long maxSkewSeconds;
@@ -92,6 +97,7 @@ public class InternalTurnController {
             @Qualifier("routeSemanticClassifier") RouteIntentClassifier semantic,
             @Qualifier("payrollRouteAdvisor") PayrollRouteAdvisor payrollRouteAdvisor,
             SemanticShadowRecorder shadowRecorder,
+            AuditService auditService,
             @Value("${payroll.chat.kb-policy.enabled:false}") boolean kbPolicyEnabled,
             @Value("${payroll.chat.kb-policy.follow-up:true}") boolean kbPolicyFollowUp,
             @Value("${payroll.chat.kb-policy.bound-candidate:false}")
@@ -123,6 +129,7 @@ public class InternalTurnController {
                         kbPolicyBoundCandidate,
                         kbPolicyActionGuard,
                         kbPolicyFollowUpMaxChars);
+        this.auditService = auditService;
         this.token = token == null ? "" : token.trim();
         this.role = role == null ? "all" : role.trim().toLowerCase();
         this.maxSkewSeconds = maxSkewSeconds;
@@ -146,6 +153,31 @@ public class InternalTurnController {
         }
         if (request == null || request.turnId() == null || request.message() == null) {
             return ResponseEntity.badRequest().body(Map.of("message", "缺少 turn_id 或 message"));
+        }
+        IdentitySnapshot identity = request.identity();
+        if (identity == null) {
+            // 旧 Web / CLI 未携带快照：按旧行为继续，只打点不拒绝。
+            IdentityMetrics.claimsMissing();
+        } else if (identity.userId() != request.userId() || !identity.versionMatches()) {
+            IdentityMetrics.claimsReject();
+            if (auditService != null) {
+                auditService.record(
+                        "identity.claims.reject",
+                        "chat_turn",
+                        request.turnId(),
+                        null,
+                        Map.of(
+                                "user_id", request.userId(),
+                                "claims_user_id", identity.userId(),
+                                "version", identity.version()));
+            }
+            log.warn(
+                    "[身份] 快照校验失败：turn={} user={} claims_user={} version={}",
+                    request.turnId(),
+                    request.userId(),
+                    identity.userId(),
+                    identity.version());
+            return ResponseEntity.badRequest().body(Map.of("message", "身份快照校验失败"));
         }
         var turn =
                 manager.acceptRemoteTurn(
@@ -175,7 +207,8 @@ public class InternalTurnController {
                                     turn.get(),
                                     request.message(),
                                     request.attachmentText(),
-                                    request.cacheScope()));
+                                    request.cacheScope(),
+                                    identity));
         } catch (RejectedExecutionException e) {
             ChatStreamRejection.record(runtimeTurnExecutor, "runtime");
             manager.failTurn(turn.get(), "执行队列已满");
@@ -460,13 +493,15 @@ public class InternalTurnController {
             ChatSessionManager.TurnContext turn,
             String message,
             String attachmentText,
-            String cacheScope) {
+            String cacheScope,
+            IdentitySnapshot identity) {
         long startedAt = System.nanoTime();
         AtomicBoolean finished = new AtomicBoolean(false);
         AtomicReference<String> path = new AtomicReference<>("unknown");
         AtomicReference<String> outcome = new AtomicReference<>("released");
         try {
             SemanticCacheContext.set(cacheScope);
+            IdentityContext.set(identity);
             turn.chat()
                     .stream(
                             message,
@@ -497,6 +532,7 @@ public class InternalTurnController {
             }
         } finally {
             SemanticCacheContext.clear();
+            IdentityContext.clear();
             if (finished.compareAndSet(false, true)) {
                 manager.releaseTurn(turn, "runtime 提前结束");
             }
@@ -545,7 +581,8 @@ public class InternalTurnController {
             @JsonProperty("fencing") long fencing,
             @JsonProperty("owner_node") String ownerNode,
             @JsonProperty("attachment_text") String attachmentText,
-            @JsonProperty("cache_scope") String cacheScope) {
+            @JsonProperty("cache_scope") String cacheScope,
+            @JsonProperty("identity") IdentitySnapshot identity) {
     }
 
     public record RoutePreviewRequest(

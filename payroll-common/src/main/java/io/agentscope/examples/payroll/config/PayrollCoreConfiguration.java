@@ -7,6 +7,7 @@ import io.agentscope.examples.payroll.db.H2ApprovalStore;
 import io.agentscope.examples.payroll.db.H2AuditStore;
 import io.agentscope.examples.payroll.db.H2ChatFeedbackStore;
 import io.agentscope.examples.payroll.db.ChatAttachmentStore;
+import io.agentscope.examples.payroll.db.EmployeeBindingStore;
 import io.agentscope.examples.payroll.db.H2ChatStore;
 import io.agentscope.examples.payroll.db.H2ChatTurnStore;
 import io.agentscope.examples.payroll.db.H2LlmUsageStore;
@@ -823,6 +824,11 @@ public class PayrollCoreConfiguration {
     @Bean
     public H2ChatStore chatStore(PayrollDatabase database) {
         return new H2ChatStore(database);
+    }
+
+    @Bean
+    public EmployeeBindingStore employeeBindingStore(PayrollDatabase database) {
+        return new EmployeeBindingStore(database);
     }
 
     @Bean

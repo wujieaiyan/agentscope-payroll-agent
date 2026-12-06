@@ -94,6 +94,7 @@ class MigrationRecoveryTest {
             assertEquals(1, historyRows(connection, "29"), "V29 应随重跑补记");
             assertEquals(1, historyRows(connection, "30"), "V30 应随重跑补记");
             assertEquals(1, historyRows(connection, "31"), "V31 应随重跑补记");
+            assertEquals(1, historyRows(connection, "32"), "V32 应随重跑补记");
         }
     }
 
@@ -108,7 +109,7 @@ class MigrationRecoveryTest {
             // 的 out-of-order，测不到重跑。非幂等版本（V29、V30、V31）的对象在 dropV23Objects 中一并清理。
             statement.execute(
                     "DELETE FROM " + HISTORY
-                            + " WHERE \"version\" IN ('23', '24', '25', '26', '27', '28', '29', '30', '31')");
+                            + " WHERE \"version\" IN ('23', '24', '25', '26', '27', '28', '29', '30', '31', '32')");
         }
     }
 
@@ -133,6 +134,9 @@ class MigrationRecoveryTest {
             statement.execute("ALTER TABLE kb_document DROP COLUMN IF EXISTS effective_to");
             statement.execute("ALTER TABLE kb_document DROP COLUMN IF EXISTS version_label");
             statement.execute("ALTER TABLE kb_document DROP COLUMN IF EXISTS content_version");
+            // V32 为 CREATE TABLE，重跑前必须整表删除。
+            statement.execute("DROP INDEX IF EXISTS idx_binding_employee");
+            statement.execute("DROP TABLE IF EXISTS account_employee_binding");
         }
     }
 

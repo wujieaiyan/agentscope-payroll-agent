@@ -19,6 +19,8 @@ public final class PromptCatalog {
                     "context-summarizer",
                     "dev-task-rules",
                     "general-rules",
+                    "identity-answer",
+                    "identity-context",
                     "intent-extractor",
                     "kb-agent-responsibility",
                     "kb-config-guidance",
