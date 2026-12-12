@@ -13,5 +13,15 @@ spring:
 
 payroll:
   node-role: "${PAYROLL_NODE_ROLE:web}"
+  ops:
+    metrics:
+      # 运行监控读取外部 Prometheus HTTP API；关闭时接口 503、前端菜单隐藏。
+      enabled: "${PAYROLL_OPS_METRICS_ENABLED:false}"
+      prometheus-url: "${PAYROLL_PROMETHEUS_URL:}"
+      connect-timeout-ms: "${PAYROLL_OPS_METRICS_CONNECT_TIMEOUT_MS:1000}"
+      request-timeout-ms: "${PAYROLL_OPS_METRICS_REQUEST_TIMEOUT_MS:2500}"
+      max-points: "${PAYROLL_OPS_METRICS_MAX_POINTS:3000}"
+      # 可选 Bearer Token：仅进请求头，不写日志、不回显。
+      bearer-token: "${PAYROLL_PROMETHEUS_TOKEN:}"
 server:
   port: "${PAYROLL_WEB_PORT:8080}"

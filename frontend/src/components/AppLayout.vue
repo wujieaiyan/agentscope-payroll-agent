@@ -34,6 +34,7 @@ const groups = computed(() =>
   menuFromRoutes(router.getRoutes(), can, {
     profile: auth.profileEnabled,
     prompt: auth.promptEnabled,
+    ops: auth.opsEnabled,
   })
 );
 

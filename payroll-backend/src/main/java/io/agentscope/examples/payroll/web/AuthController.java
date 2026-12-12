@@ -24,18 +24,21 @@ public class AuthController {
     private final LoginRateLimiter loginRateLimiter;
     private final boolean profileEnabled;
     private final boolean promptEnabled;
+    private final boolean opsEnabled;
 
     public AuthController(
             AuthService authService,
             AuditService auditService,
             LoginRateLimiter loginRateLimiter,
             @Value("${payroll.memory.profile.enabled:false}") boolean profileEnabled,
-            @Value("${payroll.prompt.override.enabled:false}") boolean promptEnabled) {
+            @Value("${payroll.prompt.override.enabled:false}") boolean promptEnabled,
+            @Value("${payroll.ops.metrics.enabled:false}") boolean opsEnabled) {
         this.authService = authService;
         this.auditService = auditService;
         this.loginRateLimiter = loginRateLimiter;
         this.profileEnabled = profileEnabled;
         this.promptEnabled = promptEnabled;
+        this.opsEnabled = opsEnabled;
     }
 
     @PostMapping("/login")
@@ -47,7 +50,7 @@ public class AuthController {
             auditService.record(
                     "auth.login", "user", "system", null, Map.of("auth_enabled", false));
             return ApiResponse.ok(
-                    new AuthState(system, false, profileEnabled, promptEnabled, false));
+                    new AuthState(system, false, profileEnabled, promptEnabled, opsEnabled, false));
         }
         if (request == null || request.username() == null || request.password() == null) {
             AuditContext.setActorName("anonymous");
@@ -88,6 +91,7 @@ public class AuthController {
                         true,
                         profileEnabled,
                         promptEnabled,
+                        opsEnabled,
                         authService.mustChangePassword(user.id())));
     }
 
@@ -113,6 +117,7 @@ public class AuthController {
                         authService.enabled(),
                         profileEnabled,
                         promptEnabled,
+                        opsEnabled,
                         authService.passwordChangeRequired(request)));
     }
 
@@ -146,6 +151,7 @@ public class AuthController {
             boolean authEnabled,
             boolean profileEnabled,
             boolean promptEnabled,
+            boolean opsEnabled,
             boolean mustChangePassword) {
     }
 }

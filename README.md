@@ -917,6 +917,12 @@ GET /api/chat/sessions/{sessionId}/messages/{messageId}/traces
 | `PAYROLL_NACOS_USERNAME` / `PAYROLL_NACOS_PASSWORD` | 空 | 开启鉴权的 Nacos 登录账号；Agent 写操作需要配置发布权限 |
 | `PAYROLL_NACOS_TIMEOUT_MS` | `2000` | 单次配置读写/登录超时 |
 | `PAYROLL_NACOS_SKILL_TTL_SECONDS` | `60` | 技能内容与 Agent 列表的缓存时间；过期后下一次请求重新读取 |
+| `PAYROLL_OPS_METRICS_ENABLED` | `false` | 运行监控页总开关；关闭时菜单隐藏、`/api/ops/metrics/*` 返回 503 |
+| `PAYROLL_PROMETHEUS_URL` | 空 | 外部 Prometheus 基址（如 `http://prometheus:9090`）；启用运行监控时必填 |
+| `PAYROLL_OPS_METRICS_CONNECT_TIMEOUT_MS` | `1000` | 连接 Prometheus 超时（毫秒） |
+| `PAYROLL_OPS_METRICS_REQUEST_TIMEOUT_MS` | `2500` | 单次查询超时（毫秒），超时按上游不可用降级 |
+| `PAYROLL_OPS_METRICS_MAX_POINTS` | `3000` | 单面板返回点数上限，超出标记「已截断」 |
+| `PAYROLL_PROMETHEUS_TOKEN` | 空 | 可选 Bearer Token；只写入请求头，不落日志 |
 | `DASHSCOPE_API_KEY` | 无 | 仅 `dashscope:` 模型必填 |
 
 启动时会预检 Ollama 服务与模型是否就绪，未启动或未拉取模型会直接给出中文提示。
@@ -948,6 +954,29 @@ GET /api/chat/sessions/{sessionId}/messages/{messageId}/traces
 > Nacos 定义重建；因此多实例部署无需共享缓存，单实例内存也不会无限增长。
 
 管理与监控端点：`/actuator/health`、`/actuator/metrics`、`/actuator/prometheus`。
+
+### 运行监控页（Prometheus 代理）
+
+`PAYROLL_OPS_METRICS_ENABLED=true` 且 `PAYROLL_PROMETHEUS_URL` 指向外部 Prometheus 后，治理工作台出现
+「运行监控」页（`/platform/ops`，需 `ops:read` 权限）。Web 只做同源代理与白名单 PromQL，不向前端暴露
+Prometheus 地址、认证头或任意查询能力；Prometheus 不可达时页面保留上次成功数据并显示降级横幅。
+
+外部 Prometheus 需抓取 Web 与 runtime 的 `/actuator/prometheus`，并用不同 `job` 区分角色：
+
+```yaml
+scrape_configs:
+  - job_name: payroll-web
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["web-1:8080", "web-2:8080"]
+  - job_name: payroll-runtime
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["runtime-1:8100", "runtime-2:8100"]
+```
+
+页面实例表按 `job` 分组展示；选中实例后用 `instance` 标签收窄查询。若 job 未区分 web/runtime，
+实例表语义会混在一起（见 `docs/ops-monitoring-ui-spec.md` D8）。
 
 ### 多节点（Web / agent-runtime 拆分）
 

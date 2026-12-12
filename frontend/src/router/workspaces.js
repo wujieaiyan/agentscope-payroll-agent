@@ -26,6 +26,7 @@ export const LEGACY_REDIRECTS = {
   '/users': '/platform/users',
   '/audit': '/platform/audit',
   '/usage': '/platform/usage',
+  '/ops': '/platform/ops',
   '/profile': '/platform/profile',
 };
 
@@ -69,13 +70,13 @@ export function menuFromRoutes(routes, hasPermission, features = {}) {
 export const PERMISSION_GROUPS = [
   { key: 'platform', title: '平台能力', codes: ['agent:manage', 'flow:manage', 'skill:manage', 'kb:read', 'kb:create', 'kb:manage'] },
   { key: 'payroll', title: '薪酬业务', codes: ['employee:read', 'employee:write', 'review:read', 'review:write', 'attendance:read', 'attendance:write', 'payroll:read', 'payroll:write', 'payroll:approve', 'approval:manage', 'import:use', 'policy:read', 'policy:write'] },
-  { key: 'governance', title: '平台治理', codes: ['user:manage', 'role:read', 'role:manage', 'department:read', 'department:manage', 'audit:read', 'usage:read', 'prompt:manage', 'profile:read', 'profile:write', 'profile:manage'] },
+  { key: 'governance', title: '平台治理', codes: ['user:manage', 'role:read', 'role:manage', 'department:read', 'department:manage', 'audit:read', 'usage:read', 'ops:read', 'prompt:manage', 'profile:read', 'profile:write', 'profile:manage'] },
   { key: 'common', title: '通用', codes: ['chat:use'] },
 ];
 
 const PLATFORM_PREFIXES = ['agent', 'flow', 'skill', 'kb', 'vector', 'team', 'model', 'usage'];
 const PAYROLL_PREFIXES = ['employee', 'review', 'attendance', 'policy', 'payroll', 'batch', 'approval', 'import'];
-const GOVERNANCE_PREFIXES = ['user', 'role', 'department', 'audit', 'settings', 'login', 'logout', 'password', 'prompt'];
+const GOVERNANCE_PREFIXES = ['user', 'role', 'department', 'audit', 'settings', 'login', 'logout', 'password', 'prompt', 'ops'];
 
 function matchesPrefix(key, prefixes) {
   return prefixes.some((prefix) => key === prefix || key.startsWith(`${prefix}.`) || key.startsWith(`${prefix}_`));

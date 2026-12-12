@@ -77,6 +77,9 @@
 | `PAYROLL_CHAT_DEFINITION_DRIFT` | 否 | 绑定智能体定义变更后的处理：`notice`（默认，保留上下文并提示）/ `reset`（重置会话上下文）/ `off`（不检测） |
 | `PAYROLL_AGENT_WARMUP_ENABLED` | 否 | `true` 时启动后异步为在线单兵智能体预建共享 Team；默认 `false` |
 | `PAYROLL_AGENT_WARMUP_MAX` | 否 | 预热数量上限，默认 `8`，代码硬顶 `32`（避免占满 64 项智能体缓存） |
+| `PAYROLL_OPS_METRICS_ENABLED` | 否 | `true` 时开放运行监控页（`ops:read`）；须同时配置 `PAYROLL_PROMETHEUS_URL`，否则启动校验失败 |
+| `PAYROLL_PROMETHEUS_URL` | 否 | 外部 Prometheus 基址；Prometheus 需抓取 Web/runtime 的 `/actuator/prometheus` 并用 `job` 区分角色 |
+| `PAYROLL_PROMETHEUS_TOKEN` | 否 | 可选 Bearer Token，仅写入查询请求头，不落日志 |
 
 ### 3.1 可选：OTel 链路上报（G5）
 
