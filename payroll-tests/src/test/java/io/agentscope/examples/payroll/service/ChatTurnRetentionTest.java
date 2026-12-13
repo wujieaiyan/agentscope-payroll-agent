@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.agentscope.examples.payroll.db.H2ChatStore;
 import io.agentscope.examples.payroll.db.H2ChatTurnStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.ChatTurn;
 import io.agentscope.examples.payroll.memory.VectorMemoryService;
 import io.agentscope.examples.payroll.team.ActiveTeamService;
@@ -27,7 +28,7 @@ class ChatTurnRetentionTest {
     void setUp() {
         PayrollDatabase database =
                 PayrollDatabase.inMemory("chat-turn-retention-" + System.nanoTime());
-        chatStore = new H2ChatStore(database);
+        chatStore = PayrollMappers.forDatabase(database).chatStore();
         turnStore = new H2ChatTurnStore(database);
         sessionId = chatStore.create(USER_ID, "保留期会话").id();
     }

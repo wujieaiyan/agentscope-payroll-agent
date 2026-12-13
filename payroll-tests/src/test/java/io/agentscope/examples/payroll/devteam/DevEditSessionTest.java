@@ -43,8 +43,9 @@ class DevEditSessionTest {
         initRepo(source);
         workspace = DevWorkspace.clone(source, temp.resolve("work/task-a"));
         PayrollDatabase database = PayrollDatabase.inMemory("dev-edit-" + System.nanoTime());
-        artifacts = new DevArtifactStore(database);
-        audit = new AuditService(PayrollMappers.forDatabase(database).auditStore(), 30);
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        artifacts = mappers.devArtifactStore();
+        audit = new AuditService(mappers.auditStore(), 30);
     }
 
     @AfterEach

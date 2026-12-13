@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.db.ModelCredentialStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.model.ModelConfigException;
 import io.agentscope.examples.payroll.model.ModelConnection;
 import io.agentscope.examples.payroll.model.ModelCredentialCipher;
@@ -39,7 +40,7 @@ class ModelCredentialServiceTest {
     @BeforeEach
     void setUp() {
         database = PayrollDatabase.inMemory("cred-" + UUID.randomUUID());
-        store = new ModelCredentialStore(database);
+        store = PayrollMappers.forDatabase(database).modelCredentialStore();
         cipher = ModelCredentialCipher.of(KEY);
         service = new ModelCredentialService(store, cipher);
     }

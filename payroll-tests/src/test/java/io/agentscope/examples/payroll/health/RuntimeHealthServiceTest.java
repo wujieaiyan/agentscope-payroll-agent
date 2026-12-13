@@ -13,9 +13,13 @@ import io.agentscope.examples.payroll.skill.LocalDiskSkillBlobStore;
 import io.agentscope.examples.payroll.skill.NacosSkillRegistry;
 import io.agentscope.examples.payroll.skill.NacosSkillSettings;
 import io.agentscope.examples.payroll.skill.SkillFileSettings;
+import com.zaxxer.hikari.HikariDataSource;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Map;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -51,13 +55,11 @@ class RuntimeHealthServiceTest {
     @Test
     @DisplayName("DB 不可用整体 DOWN，调用方应返回 503")
     void databaseFailureMarksOverallDown() throws Exception {
-        // H2 文件库的 close() 是空操作，只能把连接指向不存在的库来模拟不可达。
-        PayrollDatabase database = PayrollDatabase.inMemory("health-db-" + System.nanoTime());
-        Field url = PayrollDatabase.class.getDeclaredField("url");
-        url.setAccessible(true);
-        url.set(
-                database,
-                "jdbc:h2:mem:health-missing-" + System.nanoTime() + ";IFEXISTS=TRUE");
+        // 连接统一由 DataSource 提供，让取连直接失败即可模拟库不可达。
+        DataSource unreachable = mock(DataSource.class);
+        org.mockito.Mockito.when(unreachable.getConnection())
+                .thenThrow(new SQLException("模拟库不可达"));
+        PayrollDatabase database = databaseOver(unreachable);
         RuntimeHealthService service =
                 new RuntimeHealthService(
                         database,
@@ -189,6 +191,15 @@ class RuntimeHealthServiceTest {
                         "",
                         Duration.ofSeconds(1),
                         Duration.ofSeconds(60)));
+    }
+
+    /** 绕过初始化，仅为健康探测造一个取连即失败的实例。 */
+    private static PayrollDatabase databaseOver(DataSource dataSource) throws Exception {
+        Constructor<PayrollDatabase> constructor =
+                PayrollDatabase.class.getDeclaredConstructor(
+                        DataSource.class, String.class, HikariDataSource.class);
+        constructor.setAccessible(true);
+        return constructor.newInstance(dataSource, "jdbc:h2:mem:health-missing", null);
     }
 
     private static void setLastSuccessfulListAt(NacosSkillRegistry registry, long value)

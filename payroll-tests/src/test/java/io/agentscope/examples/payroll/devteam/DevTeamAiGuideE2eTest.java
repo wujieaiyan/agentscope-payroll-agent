@@ -77,11 +77,12 @@ class DevTeamAiGuideE2eTest {
         DevPathPolicy.loadProfile(profile);
 
         PayrollDatabase database = PayrollDatabase.inMemory("dev-e2e-ai-guide-" + token);
-        DevTaskStore taskStore = new DevTaskStore(database);
-        DevArtifactStore artifactStore = new DevArtifactStore(database);
-        DevApprovalStore approvalStore = new DevApprovalStore(database);
-        DevDeliveryStore deliveryStore = new DevDeliveryStore(database);
-        AuditService audit = new AuditService(PayrollMappers.forDatabase(database).auditStore(), 30);
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        DevTaskStore taskStore = mappers.devTaskStore();
+        DevArtifactStore artifactStore = mappers.devArtifactStore();
+        DevApprovalStore approvalStore = mappers.devApprovalStore();
+        DevDeliveryStore deliveryStore = mappers.devDeliveryStore();
+        AuditService audit = new AuditService(mappers.auditStore(), 30);
 
         DevTeamSettings settings =
                 DevTeamSettings.of(

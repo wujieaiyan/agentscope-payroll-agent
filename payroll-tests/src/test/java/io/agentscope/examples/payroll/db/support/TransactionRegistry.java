@@ -34,9 +34,9 @@ public final class TransactionRegistry {
 
     public static final List<Entry> ENTRIES =
             List.of(
-                    entry("P1", DB + "H2ChatFeedbackStore", "upsert", Level.L2, "先查存在性 → INSERT / UPDATE"),
-                    entry("P1", DB + "DevTaskStore", "replacePlan", Level.L2, "DELETE 全量 → 批量插入；失败即计划被清空"),
-                    entry("P1", DB + "DevArtifactStore", "save", Level.L2, "nextVersion SELECT → INSERT"),
+                    entry("P1", DB + "H2ChatFeedbackStore", "upsert", Level.L2, "先查存在性 → INSERT / UPDATE", true),
+                    entry("P1", DB + "DevTaskStore", "replacePlan", Level.L2, "DELETE 全量 → 批量插入；失败即计划被清空", true),
+                    entry("P1", DB + "DevArtifactStore", "save", Level.L2, "nextVersion SELECT → INSERT", true),
                     entry("P2", DB + "H2ChatTurnStore", "createWithUserMessage", Level.L2, "用户消息 → 轮次 → 会话时间"),
                     entry("P2", DB + "H2ChatTurnStore", "nextFencing", Level.L2, "SELECT 最大值 → UPDATE/INSERT 计数器 → 回读"),
                     entry("P2", DB + "H2ChatStore", "appendAssistant", Level.L2, "消息 → 提案 / 追溯 / 引用"),
@@ -81,5 +81,10 @@ public final class TransactionRegistry {
 
     private static Entry entry(String batch, String store, String method, Level level, String note) {
         return new Entry(batch, store, method, level, note, false);
+    }
+
+    private static Entry entry(
+            String batch, String store, String method, Level level, String note, boolean migrated) {
+        return new Entry(batch, store, method, level, note, migrated);
     }
 }

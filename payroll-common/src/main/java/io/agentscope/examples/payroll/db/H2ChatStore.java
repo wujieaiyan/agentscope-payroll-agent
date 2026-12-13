@@ -54,9 +54,11 @@ public final class H2ChatStore implements ChatContextStore {
             """;
 
     private final PayrollDatabase database;
+    private final H2ActionProposalStore proposalStore;
 
-    public H2ChatStore(PayrollDatabase database) {
+    public H2ChatStore(PayrollDatabase database, H2ActionProposalStore proposalStore) {
         this.database = database;
+        this.proposalStore = proposalStore;
     }
 
     public ChatSession create(long userId, String title) {
@@ -419,8 +421,7 @@ public final class H2ChatStore implements ChatContextStore {
     /** 一次查询按消息分组，历史回放不产生 N+1。 */
     private Map<Long, List<ActionProposal>> proposalsByMessage(long sessionId) {
         Map<Long, List<ActionProposal>> grouped = new HashMap<>();
-        for (ActionProposal proposal :
-                new H2ActionProposalStore(database).forSession(sessionId)) {
+        for (ActionProposal proposal : proposalStore.forSession(sessionId)) {
             if (proposal.messageId() <= 0) {
                 continue;
             }
@@ -861,7 +862,7 @@ public final class H2ChatStore implements ChatContextStore {
 
     @Override
     public int cancelPendingActions(long sessionId) {
-        return new H2ActionProposalStore(database).cancelPendingForSession(sessionId);
+        return proposalStore.cancelPendingForSession(sessionId);
     }
 
     @Override

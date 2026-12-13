@@ -5,8 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.db.H2AgentTeamStore;
-import io.agentscope.examples.payroll.db.H2ChatStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AgentDefinition;
 import io.agentscope.examples.payroll.domain.AgentTeamRun;
 import io.agentscope.examples.payroll.service.PayrollChat;
@@ -27,7 +27,8 @@ class ActiveTeamServiceTest {
     void setUp() {
         PayrollDatabase database = PayrollDatabase.inMemory("active-" + System.nanoTime());
         teamStore = new H2AgentTeamStore(database);
-        sessionId = new H2ChatStore(database).create(7L, "正式团队").id();
+        sessionId =
+                PayrollMappers.forDatabase(database).chatStore().create(7L, "正式团队").id();
         service = create(new TeamSettings(TeamMode.ACTIVE, 180, 30, 0D), TeamTestFixtures.builtinCatalog());
     }
 

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.ChatSearchMatch;
 import io.agentscope.examples.payroll.domain.ChatSearchResponse;
 import io.agentscope.examples.payroll.domain.ChatSearchResult;
@@ -23,7 +24,7 @@ class H2ChatStoreSearchTest {
     void setUp() {
         PayrollDatabase database =
                 PayrollDatabase.inMemory("chat-search-" + System.nanoTime());
-        store = new H2ChatStore(database);
+        store = PayrollMappers.forDatabase(database).chatStore();
     }
 
     @Test

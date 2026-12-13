@@ -47,7 +47,7 @@ class ChatAttachmentServiceTest {
     @BeforeEach
     void setUp() {
         PayrollDatabase database = PayrollDatabase.inMemory("chat-attachment-" + System.nanoTime());
-        chatStore = new H2ChatStore(database);
+        chatStore = PayrollMappers.forDatabase(database).chatStore();
         store = new ChatAttachmentStore(database);
         sessionId = chatStore.create(USER_ID, "附件会话").id();
         ChatSessionManager manager = new ChatSessionManager(chatStore, (session, user) -> null);

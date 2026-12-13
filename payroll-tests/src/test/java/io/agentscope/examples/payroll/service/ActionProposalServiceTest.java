@@ -8,6 +8,7 @@ import io.agentscope.examples.payroll.agent.QuestionTools;
 import io.agentscope.examples.payroll.db.H2ActionProposalStore;
 import io.agentscope.examples.payroll.db.H2ChatStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.ActionProposal;
 import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.domain.ChatMessage;
@@ -42,8 +43,9 @@ class ActionProposalServiceTest {
     void setUp() {
         PayrollDatabase database =
                 PayrollDatabase.inMemory("action-proposal-" + System.nanoTime());
-        chatStore = new H2ChatStore(database);
-        proposals = new H2ActionProposalStore(database);
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        chatStore = mappers.chatStore();
+        proposals = mappers.actionProposalStore();
         executions = new AtomicInteger();
         executor =
                 new DefaultActionExecutor(

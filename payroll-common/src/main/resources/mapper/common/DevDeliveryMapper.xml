@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.DevDeliveryMapper">
+
+    <resultMap id="deliveryRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.DevDeliveryMapper$DeliveryRow">
+        <constructor>
+            <arg column="delivery_id" javaType="java.lang.String"/>
+            <arg column="plan_id" javaType="java.lang.String"/>
+            <arg column="branch" javaType="java.lang.String"/>
+            <arg column="base_commit" javaType="java.lang.String"/>
+            <arg column="pr_title" javaType="java.lang.String"/>
+            <arg column="pr_body" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="patches_json" javaType="java.lang.String"/>
+            <arg column="commit_id" javaType="java.lang.String"/>
+            <arg column="decided_by" javaType="java.lang.String"/>
+            <arg column="note" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+            <arg column="decided_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="columns">
+        delivery_id, plan_id, branch, base_commit, pr_title, pr_body, status,
+        patches_json, commit_id, decided_by, note, created_at, decided_at
+    </sql>
+
+    <insert id="create">
+        INSERT INTO dev_deliveries
+            (delivery_id, plan_id, branch, base_commit, pr_title, pr_body, status,
+             patches_json, commit_id, decided_by, note, created_at, decided_at)
+        VALUES (#{deliveryId}, #{planId}, #{branch}, #{baseCommit}, #{prTitle}, #{prBody},
+            #{status}, #{patchesJson}, '', '', '', #{createdAt}, NULL)
+    </insert>
+
+    <select id="find" resultMap="deliveryRowMap">
+        SELECT <include refid="columns"/> FROM dev_deliveries WHERE delivery_id = #{deliveryId}
+    </select>
+
+    <select id="listByPlan" resultMap="deliveryRowMap">
+        SELECT <include refid="columns"/> FROM dev_deliveries
+        WHERE plan_id = #{planId}
+        ORDER BY created_at DESC
+    </select>
+
+    <!-- 仅 PENDING 可决策；返回 0 表示已被其他请求决策。 -->
+    <update id="decide">
+        UPDATE dev_deliveries
+        SET status = #{status}, commit_id = #{commitId}, decided_by = #{decidedBy},
+            note = #{note}, decided_at = #{decidedAt}
+        WHERE delivery_id = #{deliveryId} AND status = 'pending'
+    </update>
+</mapper>

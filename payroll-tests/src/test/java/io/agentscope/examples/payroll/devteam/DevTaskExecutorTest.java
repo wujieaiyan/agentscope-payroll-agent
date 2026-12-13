@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.db.DevTaskStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.PayrollConflictException;
 import java.time.Duration;
 import java.util.List;
@@ -24,7 +25,8 @@ class DevTaskExecutorTest {
     private static final String PLAN = "plan-exec";
 
     private final DevTaskStore store =
-            new DevTaskStore(PayrollDatabase.inMemory("dev-exec-" + System.nanoTime()));
+            PayrollMappers.forDatabase(PayrollDatabase.inMemory("dev-exec-" + System.nanoTime()))
+                    .devTaskStore();
     private final DevTaskBoard board = new DevTaskBoard(store);
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
 

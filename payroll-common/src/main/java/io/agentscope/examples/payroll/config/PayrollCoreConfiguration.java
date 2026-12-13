@@ -20,9 +20,14 @@ import io.agentscope.examples.payroll.db.JdbcAgentDefinitionRepository;
 import io.agentscope.examples.payroll.db.JdbcAgentEvalRunStore;
 import io.agentscope.examples.payroll.db.ModelCredentialStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
-import io.agentscope.examples.payroll.db.PayrollDatabaseDataSource;
+import io.agentscope.examples.payroll.db.mapper.ActionProposalMapper;
 import io.agentscope.examples.payroll.db.mapper.AuditMapper;
+import io.agentscope.examples.payroll.db.mapper.ChatFeedbackMapper;
+import io.agentscope.examples.payroll.db.mapper.JobLeaseMapper;
 import io.agentscope.examples.payroll.db.mapper.LlmUsageMapper;
+import io.agentscope.examples.payroll.db.mapper.ModelCredentialMapper;
+import io.agentscope.examples.payroll.db.mapper.SkillCreationOriginMapper;
+import io.agentscope.examples.payroll.db.mapper.SkillDataStateMapper;
 import io.agentscope.examples.payroll.domain.PayrollPolicy;
 import io.agentscope.examples.payroll.repository.AgentDefinitionRepository;
 import io.agentscope.examples.payroll.health.PayrollReadinessHealthIndicator;
@@ -139,6 +144,7 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -155,30 +161,23 @@ import org.springframework.transaction.PlatformTransactionManager;
  */
 @Configuration(proxyBeanMethods = false)
 @MapperScan("io.agentscope.examples.payroll.db.mapper")
+@Import(DataSourceConfiguration.class)
 public class PayrollCoreConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(PayrollCoreConfiguration.class);
 
+    /**
+     * 数据库引导：连接由 {@link DataSourceConfiguration} 的唯一 Hikari 池提供，这里只承担迁移与
+     * 演示数据种子（M7 再把 Flyway 交给 Boot）。
+     */
     @Bean
-    public PayrollDatabase payrollDatabase(
-            @Value("${payroll.db.url}") String url,
-            @Value("${payroll.db.user}") String user,
-            @Value("${payroll.db.password}") String password,
-            @Value("${payroll.db.pool-size:16}") int poolSize) {
-        return PayrollDatabase.open(url, user, password, poolSize);
-    }
-
-    /** MyBatis 与 Spring 事务的唯一连接来源；适配器不改变 autoCommit 语义。 */
-    @Bean
-    public DataSource dataSource(PayrollDatabase database) {
-        return new PayrollDatabaseDataSource(database);
+    public PayrollDatabase payrollDatabase(DataSource dataSource, PayrollDbProperties properties) {
+        return PayrollDatabase.fromDataSource(dataSource, properties.getUrl());
     }
 
     /**
-     * 显式声明事务管理器：Boot 的自动装配已排除，避免与手写连接路径抢同一份 DataSource 配置。
-     *
-     * <p>隔离级别由各处 {@code @Transactional(isolation = READ_COMMITTED)} 指定，不在此设默认值：
-     * MySQL 默认 REPEATABLE READ，双引擎测试会把差异掩盖掉（规格 §5.0.3）。
+     * 显式声明事务管理器：隔离级别由各处 {@code @Transactional(isolation = READ_COMMITTED)} 指定，
+     * 不在此设默认值——MySQL 默认 REPEATABLE READ，双引擎测试会把差异掩盖掉（规格 §5.0.3）。
      */
     @Bean
     public PlatformTransactionManager transactionManager(DataSource dataSource) {
@@ -187,8 +186,8 @@ public class PayrollCoreConfiguration {
 
     /** 启动/周期任务的数据库租约；多副本只允许持约节点执行。 */
     @Bean
-    public JobLeaseStore jobLeaseStore(PayrollDatabase database) {
-        return new JobLeaseStore(database);
+    public JobLeaseStore jobLeaseStore(JobLeaseMapper jobLeaseMapper) {
+        return new JobLeaseStore(jobLeaseMapper);
     }
 
     @Bean
@@ -679,14 +678,14 @@ public class PayrollCoreConfiguration {
 
     /** 技能数据工作区的最近观测状态：列表页要按状态过滤，正文与文件页也要显示它。 */
     @Bean
-    public SkillDataStateStore skillDataStateStore(PayrollDatabase database) {
-        return new JdbcSkillDataStateStore(database);
+    public SkillDataStateStore skillDataStateStore(SkillDataStateMapper mapper) {
+        return new JdbcSkillDataStateStore(mapper);
     }
 
     /** 技能创建来源（模板/空白/导入）：只在「从模板新建」写，概览页读取。 */
     @Bean
-    public SkillCreationOriginStore skillCreationOriginStore(PayrollDatabase database) {
-        return new JdbcSkillCreationOriginStore(database);
+    public SkillCreationOriginStore skillCreationOriginStore(SkillCreationOriginMapper mapper) {
+        return new JdbcSkillCreationOriginStore(mapper);
     }
 
     /** 新建技能的内置模板：从 classpath 读取，不落库、不可编辑。 */
@@ -822,8 +821,8 @@ public class PayrollCoreConfiguration {
     }
 
     @Bean
-    public H2ChatStore chatStore(PayrollDatabase database) {
-        return new H2ChatStore(database);
+    public H2ChatStore chatStore(PayrollDatabase database, H2ActionProposalStore actionProposalStore) {
+        return new H2ChatStore(database, actionProposalStore);
     }
 
     @Bean
@@ -890,8 +889,8 @@ public class PayrollCoreConfiguration {
     }
 
     @Bean
-    public H2ActionProposalStore actionProposalStore(PayrollDatabase database) {
-        return new H2ActionProposalStore(database);
+    public H2ActionProposalStore actionProposalStore(ActionProposalMapper mapper) {
+        return new H2ActionProposalStore(mapper);
     }
 
     @Bean
@@ -937,8 +936,8 @@ public class PayrollCoreConfiguration {
     }
 
     @Bean
-    public H2ChatFeedbackStore chatFeedbackStore(PayrollDatabase database) {
-        return new H2ChatFeedbackStore(database);
+    public H2ChatFeedbackStore chatFeedbackStore(ChatFeedbackMapper mapper) {
+        return new H2ChatFeedbackStore(mapper);
     }
 
     @Bean
@@ -1133,8 +1132,8 @@ public class PayrollCoreConfiguration {
     }
 
     @Bean
-    public ModelCredentialStore modelCredentialStore(PayrollDatabase database) {
-        return new ModelCredentialStore(database);
+    public ModelCredentialStore modelCredentialStore(ModelCredentialMapper modelCredentialMapper) {
+        return new ModelCredentialStore(modelCredentialMapper);
     }
 
     @Bean

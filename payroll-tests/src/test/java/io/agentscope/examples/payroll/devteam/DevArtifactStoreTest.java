@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.db.DevArtifactStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -23,7 +24,7 @@ class DevArtifactStoreTest {
     void setUp() {
         PayrollDatabase database =
                 PayrollDatabase.inMemory("dev-artifact-" + System.nanoTime());
-        store = new DevArtifactStore(database);
+        store = PayrollMappers.forDatabase(database).devArtifactStore();
     }
 
     @Test

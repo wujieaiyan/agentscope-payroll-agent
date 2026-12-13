@@ -40,10 +40,11 @@ class DevPatchApprovalFlowTest {
         initRepo(source);
 
         database = PayrollDatabase.inMemory("dev-patch-g2-" + System.nanoTime());
-        tasks = new DevTaskStore(database);
-        artifacts = new DevArtifactStore(database);
-        AuditService audit = new AuditService(PayrollMappers.forDatabase(database).auditStore(), 30);
-        approvals = new DevApprovalService(tasks, artifacts, new DevApprovalStore(database), audit);
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        tasks = mappers.devTaskStore();
+        artifacts = mappers.devArtifactStore();
+        AuditService audit = new AuditService(mappers.auditStore(), 30);
+        approvals = new DevApprovalService(tasks, artifacts, mappers.devApprovalStore(), audit);
         tasks.replacePlan(
                 "plan-g2",
                 List.of(

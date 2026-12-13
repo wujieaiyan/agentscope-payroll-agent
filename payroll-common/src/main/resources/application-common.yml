@@ -21,10 +21,9 @@ spring:
       - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
       - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
       - org.springframework.boot.autoconfigure.session.SessionAutoConfiguration
-      # DataSource/Flyway 由 PayrollDatabase 自己拥有：容器里一旦出现 DataSource Bean，
-      # Boot 会再对 classpath:db/migration 迁移一次，与 PayrollDatabase.migrate() 抢历史表。
-      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
-      - org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration
+      # 不排除 DataSource/事务管理器自动装配：显式 Bean 经 @ConditionalOnMissingBean 让 Boot 退让，
+      # 连接池指标由 DataSourcePoolMetricsAutoConfiguration 自动绑定（pool 标签取 Bean 名）。
+      # Flyway 仍由 PayrollDatabase 调用（M7 再交给 Boot），脚本初始化始终关闭。
       - org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration
       - org.springframework.boot.autoconfigure.sql.init.SqlInitializationAutoConfiguration
   jackson:
@@ -119,6 +118,8 @@ payroll:
     url: "${PAYROLL_DB_URL:jdbc:h2:file:./data/payroll;DB_CLOSE_ON_EXIT=FALSE;MODE=MySQL}"
     user: "${PAYROLL_DB_USER:sa}"
     password: "${PAYROLL_DB_PASSWORD:}"
+    # 唯一 Hikari 连接池的最大连接数；H2 与 MySQL 共用。
+    pool-size: "${PAYROLL_DB_POOL_SIZE:16}"
   output-dir: "${PAYROLL_OUTPUT_DIR:output}"
   auth:
     enabled: "${PAYROLL_AUTH_ENABLED:true}"

@@ -17,6 +17,8 @@ import io.agentscope.examples.payroll.agent.SemanticShadowRecorder;
 import io.agentscope.examples.payroll.agent.ToolSafety;
 import io.agentscope.examples.payroll.db.DevArtifactStore;
 import io.agentscope.examples.payroll.db.DevTaskStore;
+import io.agentscope.examples.payroll.db.mapper.DevArtifactMapper;
+import io.agentscope.examples.payroll.db.mapper.DevTaskMapper;
 import io.agentscope.examples.payroll.db.H2AgentTeamStore;
 import io.agentscope.examples.payroll.db.H2ChatStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
@@ -255,13 +257,13 @@ public class PayrollAgentConfiguration {
     }
 
     @Bean
-    public DevTaskStore devTaskStore(PayrollDatabase database) {
-        return new DevTaskStore(database);
+    public DevTaskStore devTaskStore(DevTaskMapper mapper) {
+        return new DevTaskStore(mapper);
     }
 
     @Bean
-    public DevArtifactStore devArtifactStore(PayrollDatabase database) {
-        return new DevArtifactStore(database);
+    public DevArtifactStore devArtifactStore(DevArtifactMapper mapper) {
+        return new DevArtifactStore(mapper);
     }
 
     /** 任务面板：状态机与依赖调度都落库，后端与执行节点按同一份数据工作。 */

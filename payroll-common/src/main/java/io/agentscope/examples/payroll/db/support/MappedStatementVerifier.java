@@ -20,8 +20,16 @@ import org.springframework.stereotype.Component;
 @Component
 public final class MappedStatementVerifier {
 
-    /** P0-8 试点：AuditMapper 4 条 + LlmUsageMapper 2 条。每接入一个仓储批次，这里同步加数。 */
-    public static final int EXPECTED_STATEMENTS = 6;
+    /**
+     * P0-8 试点：AuditMapper 4 条 + LlmUsageMapper 2 条；M2 批次 1：JobLeaseMapper 5 条；
+     * 批次 2：ModelCredentialMapper 5 条；批次 3：ChatFeedbackMapper 7 条 + ActionProposalMapper 8 条；
+     * 批次 4：SkillDataStateMapper 5 条 + SkillCreationOriginMapper 3 条；
+     * 批次 5（研发域四表）：DevTaskMapper 10 条 + DevArtifactMapper 6 条 +
+     * DevDeliveryMapper 4 条 + DevApprovalMapper 5 条；
+     * 批次 6（保留任务）：RetentionMapper 19 条。
+     * 每接入一个仓储批次，这里同步加数。
+     */
+    public static final int EXPECTED_STATEMENTS = 83;
 
     private static final String PROJECT_NAMESPACE = "io.agentscope.examples.payroll.";
     private static final Logger log = LoggerFactory.getLogger(MappedStatementVerifier.class);

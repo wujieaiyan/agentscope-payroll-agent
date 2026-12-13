@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.db.H2ChatStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.ChatSession;
 import io.agentscope.examples.payroll.domain.ChatToolTrace;
 import io.agentscope.examples.payroll.domain.TraceScope;
@@ -23,7 +24,7 @@ class H2ChatShadowTraceStoreTest {
     @BeforeEach
     void setUp() {
         PayrollDatabase database = PayrollDatabase.inMemory("shadow-trace-" + System.nanoTime());
-        store = new H2ChatStore(database);
+        store = PayrollMappers.forDatabase(database).chatStore();
         session = store.create(5L, "影子追溯");
     }
 

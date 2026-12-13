@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.agentscope.examples.payroll.db.H2AgentTeamStore;
 import io.agentscope.examples.payroll.db.H2ChatStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AgentRunRecord;
 import io.agentscope.examples.payroll.domain.AgentTeamRun;
 import io.agentscope.examples.payroll.domain.ChatSession;
@@ -34,7 +35,7 @@ class StaticRunRecorderTest {
     @BeforeEach
     void setUp() {
         PayrollDatabase database = PayrollDatabase.inMemory("static-run-" + System.nanoTime());
-        chatStore = new H2ChatStore(database);
+        chatStore = PayrollMappers.forDatabase(database).chatStore();
         teamStore = new H2AgentTeamStore(database);
         chat = new StubChat(false);
     }

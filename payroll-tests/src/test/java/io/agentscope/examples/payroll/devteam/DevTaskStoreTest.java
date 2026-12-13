@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.db.DevTaskStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,7 +21,8 @@ class DevTaskStoreTest {
 
     @BeforeEach
     void setUp() {
-        store = new DevTaskStore(PayrollDatabase.inMemory("dev-task-" + System.nanoTime()));
+        PayrollDatabase database = PayrollDatabase.inMemory("dev-task-" + System.nanoTime());
+        store = PayrollMappers.forDatabase(database).devTaskStore();
     }
 
     @Test

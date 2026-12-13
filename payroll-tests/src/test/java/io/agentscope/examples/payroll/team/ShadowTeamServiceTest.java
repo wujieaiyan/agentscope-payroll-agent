@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.agentscope.examples.payroll.db.H2AgentTeamStore;
 import io.agentscope.examples.payroll.db.H2ChatStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AgentDefinition;
 import io.agentscope.examples.payroll.domain.AgentTeamRun;
 import java.util.List;
@@ -29,7 +30,7 @@ class ShadowTeamServiceTest {
     void setUp() {
         PayrollDatabase database = PayrollDatabase.inMemory("shadow-" + System.nanoTime());
         teamStore = new H2AgentTeamStore(database);
-        chatStore = new H2ChatStore(database);
+        chatStore = PayrollMappers.forDatabase(database).chatStore();
         sessionId = chatStore.create(7L, "影子").id();
         service = create(TeamTestFixtures.builtinCatalog(), TeamMode.SHADOW, 1D);
     }

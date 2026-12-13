@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,8 +22,9 @@ class SkillDataStateStoreTest {
     @BeforeEach
     void setUp() {
         database = PayrollDatabase.inMemory("skill-console-state-" + System.nanoTime());
-        states = new JdbcSkillDataStateStore(database);
-        origins = new JdbcSkillCreationOriginStore(database);
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        states = mappers.skillDataStateStore();
+        origins = mappers.skillCreationOriginStore();
     }
 
     @Test

@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import io.agentscope.examples.payroll.db.H2ChatStore;
 import io.agentscope.examples.payroll.db.H2ChatTurnStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.ChatTurn;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import io.agentscope.examples.payroll.domain.PayrollUnavailableException;
@@ -54,7 +55,7 @@ class ChatTurnLifecycleTest {
     @BeforeEach
     void setUp() {
         database = PayrollDatabase.inMemory("chat-turn-" + System.nanoTime());
-        chatStore = new H2ChatStore(database);
+        chatStore = PayrollMappers.forDatabase(database).chatStore();
         turnStore = new H2ChatTurnStore(database);
         sharedLeases = TurnLeaseService.disabled();
         sharedBus = new InMemoryTurnEventBus();

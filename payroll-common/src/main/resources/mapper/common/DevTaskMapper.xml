@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.DevTaskMapper">
+
+    <resultMap id="taskRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.DevTaskMapper$TaskRow">
+        <constructor>
+            <arg column="row_id" javaType="_long"/>
+            <arg column="plan_id" javaType="java.lang.String"/>
+            <arg column="task_id" javaType="java.lang.String"/>
+            <arg column="title" javaType="java.lang.String"/>
+            <arg column="role" javaType="java.lang.String"/>
+            <arg column="owner_agent" javaType="java.lang.String"/>
+            <arg column="priority" javaType="_int"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="depends_on" javaType="java.lang.String"/>
+            <arg column="outputs" javaType="java.lang.String"/>
+            <arg column="acceptance" javaType="java.lang.String"/>
+            <arg column="note" javaType="java.lang.String"/>
+            <arg column="attempt" javaType="_int"/>
+            <arg column="error" javaType="java.lang.String"/>
+            <arg column="started_at" javaType="java.time.LocalDateTime"/>
+            <arg column="finished_at" javaType="java.time.LocalDateTime"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+            <arg column="updated_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="columns">
+        row_id, plan_id, task_id, title, role, owner_agent, priority, status,
+        depends_on, outputs, acceptance, note, attempt, error,
+        started_at, finished_at, created_at, updated_at
+    </sql>
+
+    <delete id="deleteByPlan">
+        DELETE FROM dev_tasks WHERE plan_id = #{planId}
+    </delete>
+
+    <insert id="insert">
+        INSERT INTO dev_tasks
+            (plan_id, task_id, title, role, owner_agent, priority, status,
+             depends_on, outputs, acceptance, note, attempt, error,
+             started_at, finished_at, created_at, updated_at)
+        VALUES (#{planId}, #{taskId}, #{title}, #{role}, #{ownerAgent}, #{priority}, #{status},
+            #{dependsOn}, #{outputs}, #{acceptance}, #{note}, #{attempt}, #{error},
+            #{startedAt,jdbcType=TIMESTAMP}, #{finishedAt,jdbcType=TIMESTAMP},
+            #{createdAt}, #{updatedAt})
+    </insert>
+
+    <select id="listByPlan" resultMap="taskRowMap">
+        SELECT <include refid="columns"/> FROM dev_tasks
+        WHERE plan_id = #{planId}
+        ORDER BY priority DESC, row_id ASC
+    </select>
+
+    <select id="find" resultMap="taskRowMap">
+        SELECT <include refid="columns"/> FROM dev_tasks
+        WHERE plan_id = #{planId} AND task_id = #{taskId}
+    </select>
+
+    <update id="updateStatus">
+        UPDATE dev_tasks SET status = #{status}, note = #{note}, updated_at = #{updatedAt}
+        WHERE plan_id = #{planId} AND task_id = #{taskId}
+    </update>
+
+    <update id="assign">
+        UPDATE dev_tasks SET owner_agent = #{ownerAgent}, updated_at = #{updatedAt}
+        WHERE plan_id = #{planId} AND task_id = #{taskId}
+    </update>
+
+    <update id="start">
+        UPDATE dev_tasks
+        SET status = #{status}, note = #{note}, error = '',
+            started_at = #{startedAt}, finished_at = NULL, updated_at = #{updatedAt}
+        WHERE plan_id = #{planId} AND task_id = #{taskId}
+    </update>
+
+    <update id="finish">
+        UPDATE dev_tasks
+        SET status = #{status}, note = #{note}, error = #{error},
+            finished_at = #{finishedAt}, updated_at = #{updatedAt}
+        WHERE plan_id = #{planId} AND task_id = #{taskId}
+    </update>
+
+    <update id="retry">
+        UPDATE dev_tasks
+        SET status = #{status}, note = #{note}, error = '',
+            attempt = attempt + 1, started_at = NULL, finished_at = NULL,
+            updated_at = #{updatedAt}
+        WHERE plan_id = #{planId} AND task_id = #{taskId}
+    </update>
+
+    <update id="recoverInterrupted">
+        UPDATE dev_tasks
+        SET status = #{status}, note = #{note}, error = #{error},
+            finished_at = #{finishedAt}, updated_at = #{updatedAt}
+        WHERE status = #{fromStatus}
+    </update>
+</mapper>

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.agentscope.examples.payroll.db.H2AgentTeamStore;
 import io.agentscope.examples.payroll.db.H2ChatFeedbackStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AgentDefinition;
 import io.agentscope.examples.payroll.domain.AgentRunRecord;
 import io.agentscope.examples.payroll.domain.AgentStats;
@@ -44,7 +45,7 @@ class AgentStatsServiceTest {
     void setUp() {
         PayrollDatabase database = PayrollDatabase.inMemory("stats-" + System.nanoTime());
         teamStore = new H2AgentTeamStore(database);
-        feedbackStore = new H2ChatFeedbackStore(database);
+        feedbackStore = PayrollMappers.forDatabase(database).chatFeedbackStore();
         service =
                 new AgentStatsService(
                         teamStore,

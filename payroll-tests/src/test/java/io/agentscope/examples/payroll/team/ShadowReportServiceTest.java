@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import io.agentscope.examples.payroll.db.H2AgentTeamStore;
 import io.agentscope.examples.payroll.db.H2ChatStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AgentTeamRun;
 import io.agentscope.examples.payroll.domain.ChatSession;
 import io.agentscope.examples.payroll.support.JsonSupport;
@@ -25,7 +26,7 @@ class ShadowReportServiceTest {
     void setUp() {
         PayrollDatabase database = PayrollDatabase.inMemory("shadow-report-" + System.nanoTime());
         teamStore = new H2AgentTeamStore(database);
-        chatStore = new H2ChatStore(database);
+        chatStore = PayrollMappers.forDatabase(database).chatStore();
         session = chatStore.create(3L, "报告");
         reportService =
                 new ShadowReportService(

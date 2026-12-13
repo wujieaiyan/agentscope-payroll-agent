@@ -2,9 +2,8 @@ package io.agentscope.examples.payroll.db;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
-import com.zaxxer.hikari.HikariPoolMXBean;
+import com.zaxxer.hikari.metrics.micrometer.MicrometerMetricsTrackerFactory;
 import io.micrometer.core.instrument.Metrics;
-import io.micrometer.core.instrument.Tags;
 import io.agentscope.examples.payroll.domain.AttendanceSummary;
 import io.agentscope.examples.payroll.domain.Employee;
 import io.agentscope.examples.payroll.domain.MonthlyVariablePay;
@@ -18,7 +17,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -30,6 +28,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 
 /**
@@ -53,82 +53,74 @@ public final class PayrollDatabase {
     private static final String DEFAULT_USER = "sa";
     private static final String DEFAULT_PASSWORD = "";
 
+    /** 测试与嵌入式场景的连接池名；容器里的池固定为 payroll-db。 */
+    private static final String LOCAL_POOL_NAME = "payroll-local";
+
     private static final Map<String, PayrollPolicy> DEMO_CITY_POLICIES = demoCityPolicies();
 
+    private final DataSource dataSource;
     private final String url;
-    private final String user;
-    private final String password;
     private final boolean mysql;
-    private final HikariDataSource pool;
+    /** 仅静态工厂自建的池需要由本类关闭；Spring 管理的池由容器负责。 */
+    private final HikariDataSource ownedPool;
 
-    private PayrollDatabase(String url, String user, String password, int poolSize) {
-        this.url = withMysqlMode(url);
-        this.user = user;
-        this.password = password;
-        this.mysql = this.url.startsWith("jdbc:mysql:");
-        this.pool = mysql ? createPool(this.url, user, password, poolSize) : null;
+    private PayrollDatabase(DataSource dataSource, String url, HikariDataSource ownedPool) {
+        this.dataSource = Objects.requireNonNull(dataSource, "dataSource");
+        this.url = url;
+        this.mysql = url.startsWith("jdbc:mysql:");
+        this.ownedPool = ownedPool;
     }
 
     /** 共享迁移含 MySQL 语法，H2 必须以 MySQL 兼容模式打开。 */
-    private static String withMysqlMode(String url) {
+    public static String mysqlCompatibleUrl(String url) {
         if (!url.startsWith("jdbc:h2:") || url.toUpperCase(Locale.ROOT).contains("MODE=")) {
             return url;
         }
         return url + (url.endsWith(";") ? "" : ";") + "MODE=MySQL";
     }
 
-    /** MySQL 使用连接池；H2 保持单写者直连，避免本地/测试创建大量池与后台线程。 */
+    /** Spring 装配：连接池由容器持有，这里只承担迁移与演示数据种子。 */
+    public static PayrollDatabase fromDataSource(DataSource dataSource, String url) {
+        PayrollDatabase database = new PayrollDatabase(dataSource, normalize(url), null);
+        database.initialize();
+        return database;
+    }
+
+    private static String normalize(String url) {
+        String value = url == null || url.isBlank() ? DEFAULT_URL : url.trim();
+        return mysqlCompatibleUrl(value);
+    }
+
+    /**
+     * 静态工厂自建的池：本地文件库、测试库与一次性迁移工具使用。
+     *
+     * <p>过渡期保留（M7 删除）：容器内连接由 {@code DataSourceConfiguration} 的唯一池提供，
+     * 这里只服务还没接 Spring 的调用方。
+     */
     private static HikariDataSource createPool(
             String url, String user, String password, int poolSize) {
         HikariConfig config = new HikariConfig();
         config.setJdbcUrl(url);
         config.setUsername(user);
         config.setPassword(password);
-        config.setPoolName("payroll-mysql");
-        config.setMaximumPoolSize(poolSize > 0 ? poolSize : envInt("PAYROLL_DB_POOL_SIZE", 16));
-        config.setMinimumIdle(2);
+        config.setPoolName(LOCAL_POOL_NAME);
+        int maxPoolSize = poolSize > 0 ? poolSize : envInt("PAYROLL_DB_POOL_SIZE", 16);
+        config.setMaximumPoolSize(Math.max(1, maxPoolSize));
+        // 测试库数量多且生命周期短，不预建连接；本地文件库同样不需要常驻空闲连接。
+        config.setMinimumIdle(0);
         config.setConnectionTimeout(10_000);
         config.setIdleTimeout(600_000);
         config.setMaxLifetime(1_800_000);
         config.setAutoCommit(true);
-        config.addDataSourceProperty("cachePrepStmts", "true");
-        config.addDataSourceProperty("prepStmtCacheSize", "250");
-        config.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
-        config.addDataSourceProperty("useServerPrepStmts", "true");
-        HikariDataSource dataSource = new HikariDataSource(config);
-        bindPoolMetrics(dataSource);
-        return dataSource;
-    }
-
-    /** 私有池不在 Spring 管理下，需手动注册 hikaricp.connections.* 供 Prometheus 抓取。 */
-    private static void bindPoolMetrics(HikariDataSource dataSource) {
-        Tags tags = Tags.of("pool", dataSource.getPoolName());
-        Metrics.gauge(
-                "hikaricp.connections.active",
-                tags,
-                dataSource,
-                ds -> connections(ds, HikariPoolMXBean::getActiveConnections));
-        Metrics.gauge(
-                "hikaricp.connections.idle",
-                tags,
-                dataSource,
-                ds -> connections(ds, HikariPoolMXBean::getIdleConnections));
-        Metrics.gauge(
-                "hikaricp.connections.total",
-                tags,
-                dataSource,
-                ds -> connections(ds, HikariPoolMXBean::getTotalConnections));
-        Metrics.gauge(
-                "hikaricp.connections.pending",
-                tags,
-                dataSource,
-                ds -> connections(ds, HikariPoolMXBean::getThreadsAwaitingConnection));
-    }
-
-    private static double connections(
-            HikariDataSource dataSource, java.util.function.ToIntFunction<HikariPoolMXBean> getter) {
-        HikariPoolMXBean bean = dataSource.getHikariPoolMXBean();
-        return bean == null ? 0 : getter.applyAsInt(bean);
+        // MySQL 驱动专属调优；H2 驱动会把未知连接属性当作错误。
+        if (url.startsWith("jdbc:mysql:")) {
+            config.addDataSourceProperty("cachePrepStmts", "true");
+            config.addDataSourceProperty("prepStmtCacheSize", "250");
+            config.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
+            config.addDataSourceProperty("useServerPrepStmts", "true");
+        }
+        config.setMetricsTrackerFactory(new MicrometerMetricsTrackerFactory(Metrics.globalRegistry));
+        return new HikariDataSource(config);
     }
 
     private static int envInt(String name, int fallback) {
@@ -156,31 +148,39 @@ public final class PayrollDatabase {
 
     /** 按显式连接参数初始化数据库，供 Spring 配置或嵌入式场景使用。 */
     public static PayrollDatabase open(String url, String user, String password, int poolSize) {
-        PayrollDatabase database =
-                new PayrollDatabase(
-                        url == null || url.isBlank() ? DEFAULT_URL : url.trim(),
+        String normalized = normalize(url);
+        HikariDataSource pool =
+                createPool(
+                        normalized,
                         user == null || user.isBlank() ? DEFAULT_USER : user,
                         password == null ? DEFAULT_PASSWORD : password,
                         poolSize);
-        database.initialize();
-        return database;
+        try {
+            PayrollDatabase database = new PayrollDatabase(pool, normalized, pool);
+            database.initialize();
+            return database;
+        } catch (RuntimeException e) {
+            pool.close();
+            throw e;
+        }
     }
 
     /** 测试使用：内存库，生命周期跟随 JVM。 */
     public static PayrollDatabase inMemory(String suffix) {
-        PayrollDatabase database =
-                new PayrollDatabase(
-                        "jdbc:h2:mem:payroll-" + suffix + ";DB_CLOSE_DELAY=-1",
-                        DEFAULT_USER,
-                        DEFAULT_PASSWORD,
-                        -1);
-        database.initialize();
-        return database;
+        return open(
+                "jdbc:h2:mem:payroll-" + suffix + ";DB_CLOSE_DELAY=-1",
+                DEFAULT_USER,
+                DEFAULT_PASSWORD);
     }
 
     public Connection connection() throws SQLException {
         DbMetrics.connectionAcquired();
-        return pool != null ? pool.getConnection() : DriverManager.getConnection(url, user, password);
+        return dataSource.getConnection();
+    }
+
+    /** 供装配自检使用：数据库背后的连接来源（Spring 池或静态工厂自建池）。 */
+    public DataSource dataSource() {
+        return dataSource;
     }
 
     public String url() {
@@ -196,10 +196,10 @@ public final class PayrollDatabase {
         return mysql ? mysqlSql : h2Sql;
     }
 
-    /** JVM 退出或 Spring 容器关闭时释放连接池。 */
+    /** JVM 退出或 Spring 容器关闭时释放静态工厂自建的连接池；容器管理的池由容器关闭。 */
     public void close() {
-        if (pool != null) {
-            pool.close();
+        if (ownedPool != null) {
+            ownedPool.close();
         }
     }
 
@@ -231,15 +231,11 @@ public final class PayrollDatabase {
         var config =
                 Flyway.configure()
                         .locations(MIGRATION_LOCATION)
-                        .table("flyway_schema_history");
-        if (pool != null) {
-            config = config.dataSource(pool);
-        } else {
+                        .table("flyway_schema_history")
+                        .dataSource(dataSource);
+        if (!mysql) {
             upgradeLegacyH2();
-            config =
-                    config.dataSource(url, user, password)
-                            .baselineOnMigrate(true)
-                            .baselineVersion(H2_BASELINE_VERSION);
+            config = config.baselineOnMigrate(true).baselineVersion(H2_BASELINE_VERSION);
         }
         try {
             config.load().migrate();
@@ -266,7 +262,7 @@ public final class PayrollDatabase {
         Flyway flyway =
                 Flyway.configure()
                         .locations(MIGRATION_LOCATION)
-                        .dataSource(url, user, password)
+                        .dataSource(dataSource)
                         .load();
         try (Connection connection = connection()) {
             for (var info : flyway.info().all()) {

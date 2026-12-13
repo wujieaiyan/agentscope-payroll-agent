@@ -9,6 +9,7 @@ import io.agentscope.examples.payroll.db.H2AgentTeamStore;
 import io.agentscope.examples.payroll.db.H2ChatFeedbackStore;
 import io.agentscope.examples.payroll.db.H2ChatStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AgentRunRecord;
 import io.agentscope.examples.payroll.domain.AgentTeamRun;
 import io.agentscope.examples.payroll.domain.ChatSession;
@@ -28,8 +29,9 @@ class H2AgentTeamStoreTest {
     void setUp() {
         PayrollDatabase database = PayrollDatabase.inMemory("team-" + System.nanoTime());
         store = new H2AgentTeamStore(database);
-        chatStore = new H2ChatStore(database);
-        feedbackStore = new H2ChatFeedbackStore(database);
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        chatStore = mappers.chatStore();
+        feedbackStore = mappers.chatFeedbackStore();
     }
 
     @Test

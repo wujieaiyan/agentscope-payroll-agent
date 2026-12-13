@@ -1,11 +1,34 @@
 package io.agentscope.examples.payroll.db.support;
 
+import io.agentscope.examples.payroll.db.DevApprovalStore;
+import io.agentscope.examples.payroll.db.DevArtifactStore;
+import io.agentscope.examples.payroll.db.DevDeliveryStore;
+import io.agentscope.examples.payroll.db.DevTaskStore;
+import io.agentscope.examples.payroll.db.H2ActionProposalStore;
 import io.agentscope.examples.payroll.db.H2AuditStore;
+import io.agentscope.examples.payroll.db.H2ChatFeedbackStore;
+import io.agentscope.examples.payroll.db.H2ChatStore;
 import io.agentscope.examples.payroll.db.H2LlmUsageStore;
+import io.agentscope.examples.payroll.db.JobLeaseStore;
+import io.agentscope.examples.payroll.db.ModelCredentialStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
 import io.agentscope.examples.payroll.db.PayrollDatabaseDataSource;
+import io.agentscope.examples.payroll.db.mapper.ActionProposalMapper;
 import io.agentscope.examples.payroll.db.mapper.AuditMapper;
+import io.agentscope.examples.payroll.db.mapper.ChatFeedbackMapper;
+import io.agentscope.examples.payroll.db.mapper.DevApprovalMapper;
+import io.agentscope.examples.payroll.db.mapper.DevArtifactMapper;
+import io.agentscope.examples.payroll.db.mapper.DevDeliveryMapper;
+import io.agentscope.examples.payroll.db.mapper.DevTaskMapper;
+import io.agentscope.examples.payroll.db.mapper.JobLeaseMapper;
 import io.agentscope.examples.payroll.db.mapper.LlmUsageMapper;
+import io.agentscope.examples.payroll.db.mapper.ModelCredentialMapper;
+import io.agentscope.examples.payroll.db.mapper.RetentionMapper;
+import io.agentscope.examples.payroll.db.mapper.SkillCreationOriginMapper;
+import io.agentscope.examples.payroll.db.mapper.SkillDataStateMapper;
+import io.agentscope.examples.payroll.retention.RetentionStore;
+import io.agentscope.examples.payroll.skill.JdbcSkillCreationOriginStore;
+import io.agentscope.examples.payroll.skill.JdbcSkillDataStateStore;
 import java.io.IOException;
 import java.util.Objects;
 import javax.sql.DataSource;
@@ -31,10 +54,12 @@ public final class PayrollMappers {
 
     private final SqlSessionFactory sqlSessionFactory;
     private final SqlSessionTemplate template;
+    private final PayrollDatabase database;
 
-    private PayrollMappers(SqlSessionFactory sqlSessionFactory) {
+    private PayrollMappers(SqlSessionFactory sqlSessionFactory, PayrollDatabase database) {
         this.sqlSessionFactory = sqlSessionFactory;
         this.template = new SqlSessionTemplate(sqlSessionFactory);
+        this.database = database;
     }
 
     /** 为一份测试库建装配；库的生命周期由调用方持有，这里不关闭它。 */
@@ -78,6 +103,54 @@ public final class PayrollMappers {
         return new H2LlmUsageStore(mapper(LlmUsageMapper.class));
     }
 
+    public JobLeaseStore jobLeaseStore() {
+        return new JobLeaseStore(mapper(JobLeaseMapper.class));
+    }
+
+    public ModelCredentialStore modelCredentialStore() {
+        return new ModelCredentialStore(mapper(ModelCredentialMapper.class));
+    }
+
+    public H2ChatFeedbackStore chatFeedbackStore() {
+        return new H2ChatFeedbackStore(mapper(ChatFeedbackMapper.class));
+    }
+
+    public H2ActionProposalStore actionProposalStore() {
+        return new H2ActionProposalStore(mapper(ActionProposalMapper.class));
+    }
+
+    public H2ChatStore chatStore() {
+        return new H2ChatStore(database, actionProposalStore());
+    }
+
+    public JdbcSkillDataStateStore skillDataStateStore() {
+        return new JdbcSkillDataStateStore(mapper(SkillDataStateMapper.class));
+    }
+
+    public JdbcSkillCreationOriginStore skillCreationOriginStore() {
+        return new JdbcSkillCreationOriginStore(mapper(SkillCreationOriginMapper.class));
+    }
+
+    public DevTaskStore devTaskStore() {
+        return new DevTaskStore(mapper(DevTaskMapper.class));
+    }
+
+    public DevArtifactStore devArtifactStore() {
+        return new DevArtifactStore(mapper(DevArtifactMapper.class));
+    }
+
+    public DevDeliveryStore devDeliveryStore() {
+        return new DevDeliveryStore(mapper(DevDeliveryMapper.class));
+    }
+
+    public DevApprovalStore devApprovalStore() {
+        return new DevApprovalStore(mapper(DevApprovalMapper.class));
+    }
+
+    public RetentionStore retentionStore() {
+        return new RetentionStore(mapper(RetentionMapper.class));
+    }
+
     public SqlSessionFactory sqlSessionFactory() {
         return sqlSessionFactory;
     }
@@ -108,7 +181,7 @@ public final class PayrollMappers {
                 // 与生产启动同一道断言：XML 漏加载在测试里也要当场炸，而不是等某个用例写出空表。
                 new MappedStatementVerifier(factory);
             }
-            return new PayrollMappers(factory);
+            return new PayrollMappers(factory, database);
         } catch (IOException e) {
             throw new IllegalStateException("读取 Mapper XML 失败：" + String.join(",", mapperLocations), e);
         } catch (Exception e) {

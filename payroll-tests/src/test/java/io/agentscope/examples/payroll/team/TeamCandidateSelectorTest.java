@@ -8,6 +8,7 @@ import io.agentscope.examples.payroll.db.H2AgentTeamStore;
 import io.agentscope.examples.payroll.db.H2ChatFeedbackStore;
 import io.agentscope.examples.payroll.db.H2ChatStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AgentDefinition;
 import io.agentscope.examples.payroll.domain.AgentRunRecord;
 import io.agentscope.examples.payroll.domain.AgentTeamRun;
@@ -25,8 +26,9 @@ class TeamCandidateSelectorTest {
     void ranksCandidatesByStatsAndCapsToTopThree() {
         PayrollDatabase database = PayrollDatabase.inMemory("selector-" + System.nanoTime());
         H2AgentTeamStore teamStore = new H2AgentTeamStore(database);
-        H2ChatStore chatStore = new H2ChatStore(database);
-        H2ChatFeedbackStore feedbackStore = new H2ChatFeedbackStore(database);
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        H2ChatStore chatStore = mappers.chatStore();
+        H2ChatFeedbackStore feedbackStore = mappers.chatFeedbackStore();
         List<AgentDefinition> catalog =
                 List.of(
                         agent("calc-a"),

@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.agentscope.examples.payroll.db.H2AgentTeamStore;
 import io.agentscope.examples.payroll.db.H2ChatStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AgentTeamRun;
 import io.agentscope.examples.payroll.memory.VectorMemoryService;
 import io.agentscope.examples.payroll.team.ActiveTeamService;
@@ -33,7 +34,7 @@ class ChatSessionManagerTeamTest {
     @BeforeEach
     void setUp() {
         PayrollDatabase database = PayrollDatabase.inMemory("session-team-" + System.nanoTime());
-        chatStore = new H2ChatStore(database);
+        chatStore = PayrollMappers.forDatabase(database).chatStore();
         teamStore = new H2AgentTeamStore(database);
         sessionId = chatStore.create(7L, "团队会话").id();
         TeamSettings settings = new TeamSettings(TeamMode.ACTIVE, 180, 30, 0D);

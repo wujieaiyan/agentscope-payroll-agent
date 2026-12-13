@@ -50,6 +50,7 @@ class DevSessionFilesystemTest {
         initRepo(root);
         workspace = DevWorkspace.open(root);
         PayrollDatabase database = PayrollDatabase.inMemory("dev-fs-" + System.nanoTime());
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
         DevEditSession session =
                 new DevEditSession(
                         "task-fs",
@@ -57,8 +58,8 @@ class DevSessionFilesystemTest {
                         "dev-backend",
                         DevPathPolicy.ROLE_IMPLEMENTER,
                         workspace,
-                        new DevArtifactStore(database),
-                        new AuditService(PayrollMappers.forDatabase(database).auditStore(), 30));
+                        mappers.devArtifactStore(),
+                        new AuditService(mappers.auditStore(), 30));
         filesystem = new DevSessionFilesystem(DevPathPolicy.ROLE_IMPLEMENTER, root, session);
     }
 

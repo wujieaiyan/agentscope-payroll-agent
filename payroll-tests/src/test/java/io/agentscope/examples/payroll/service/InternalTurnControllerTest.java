@@ -10,6 +10,7 @@ import io.agentscope.examples.payroll.config.PayrollCoreConfiguration;
 import io.agentscope.examples.payroll.db.H2ChatStore;
 import io.agentscope.examples.payroll.db.H2ChatTurnStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.ChatTurn;
 import io.agentscope.examples.payroll.memory.VectorMemoryService;
 import io.agentscope.examples.payroll.router.AgentRouter;
@@ -50,7 +51,7 @@ class InternalTurnControllerTest {
     @BeforeEach
     void setUp() {
         database = PayrollDatabase.inMemory("internal-turn-" + System.nanoTime());
-        chatStore = new H2ChatStore(database);
+        chatStore = PayrollMappers.forDatabase(database).chatStore();
         turnStore = new H2ChatTurnStore(database);
         leases = TurnLeaseService.disabled();
         bus = new InMemoryTurnEventBus();

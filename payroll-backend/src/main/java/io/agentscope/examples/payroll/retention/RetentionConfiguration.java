@@ -1,6 +1,6 @@
 package io.agentscope.examples.payroll.retention;
 
-import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.mapper.RetentionMapper;
 import io.agentscope.examples.payroll.jobs.JobLeases;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.LocalDateTime;
@@ -55,8 +55,8 @@ public class RetentionConfiguration {
     }
 
     @Bean
-    public RetentionStore retentionStore(PayrollDatabase database) {
-        return new RetentionStore(database);
+    public RetentionStore retentionStore(RetentionMapper retentionMapper) {
+        return new RetentionStore(retentionMapper);
     }
 
     @Bean

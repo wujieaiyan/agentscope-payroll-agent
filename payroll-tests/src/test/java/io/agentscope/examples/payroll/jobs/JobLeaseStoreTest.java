@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.db.JobLeaseStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -39,7 +40,7 @@ class JobLeaseStoreTest {
     @BeforeEach
     void setUp() {
         database = PayrollDatabase.inMemory("job-lease-" + System.nanoTime());
-        store = new JobLeaseStore(database);
+        store = PayrollMappers.forDatabase(database).jobLeaseStore();
     }
 
     @AfterEach

@@ -46,7 +46,13 @@ class TransactionWhitelistTest {
         assertEquals(
                 TransactionRegistry.ENTRIES.size(), TransactionRegistry.allKeys().size(),
                 "登记表存在重复的 store#method");
-        assertTrue(TransactionRegistry.migratedKeys().isEmpty(), "P0 阶段不应有已迁移行");
+        assertEquals(
+                Set.of(
+                        "io.agentscope.examples.payroll.db.H2ChatFeedbackStore#upsert",
+                        "io.agentscope.examples.payroll.db.DevTaskStore#replacePlan",
+                        "io.agentscope.examples.payroll.db.DevArtifactStore#save"),
+                TransactionRegistry.migratedKeys(),
+                "M2 批次 5 起，H2ChatFeedbackStore#upsert 与研发域两处多语句方法已迁移");
     }
 
     @Test

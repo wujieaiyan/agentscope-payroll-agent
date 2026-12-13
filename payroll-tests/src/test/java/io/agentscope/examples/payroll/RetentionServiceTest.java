@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.mapper.RetentionMapper;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.retention.RetentionService;
 import io.agentscope.examples.payroll.retention.RetentionSettings;
 import io.agentscope.examples.payroll.retention.RetentionStore;
@@ -55,7 +57,7 @@ class RetentionServiceTest {
             insertTrace(c, 200, 20, 2, RECENT);
         }
 
-        RecordingStore store = new RecordingStore(database);
+        RecordingStore store = new RecordingStore(PayrollMappers.forDatabase(database));
         RetentionService service = service(store, settings());
         RetentionService.RetentionReport report = service.run(false, null);
 
@@ -98,7 +100,7 @@ class RetentionServiceTest {
             insertTrace(c, 301, 999_993, 1, RECENT);
         }
 
-        RetentionStore store = new RetentionStore(database);
+        RetentionStore store = PayrollMappers.forDatabase(database).retentionStore();
         LocalDateTime orphanCutoff = LocalDateTime.now().minusDays(365).minusDays(1);
         assertTrue(store.selectOrphanTraces(orphanCutoff, 100).contains(300L));
         assertTrue(store.selectOrphanFeedback(orphanCutoff, 100).contains(3000L));
@@ -135,7 +137,7 @@ class RetentionServiceTest {
             insertMessage(c, 9002, 402, RECENT);
         }
 
-        RecordingStore store = new RecordingStore(database);
+        RecordingStore store = new RecordingStore(PayrollMappers.forDatabase(database));
         RetentionService service = service(store, settings());
         RetentionService.RetentionReport report = service.run(false, null);
 
@@ -161,7 +163,8 @@ class RetentionServiceTest {
         Files.createDirectories(keptFile.getParent());
         Files.writeString(keptFile, "x");
 
-        RetentionService service = service(new RetentionStore(database), settings());
+        RetentionService service =
+                service(PayrollMappers.forDatabase(database).retentionStore(), settings());
         RetentionService.RetentionReport report = service.run(false, null);
 
         assertTrue(report.completed());
@@ -177,7 +180,8 @@ class RetentionServiceTest {
         try (Connection c = database.connection()) {
             insertProposal(c, "P-pending", 1, 0, "PENDING", OLD);
         }
-        RetentionService service = service(new RetentionStore(database), settings());
+        RetentionService service =
+                service(PayrollMappers.forDatabase(database).retentionStore(), settings());
 
         RetentionService.RetentionReport first = service.run(false, null);
         assertEquals(0, table(first, "chat_action_proposals").deleted());
@@ -201,7 +205,7 @@ class RetentionServiceTest {
             insertTrace(c, 900, 101, 1, OLD);
         }
 
-        FailingStore store = new FailingStore(database);
+        FailingStore store = new FailingStore(PayrollMappers.forDatabase(database));
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
         RetentionService service =
                 new RetentionService(store, settings(), registry);
@@ -244,7 +248,8 @@ class RetentionServiceTest {
             insertKbLog(c, 800, 700, USAGE_OLD);
         }
 
-        RetentionService service = service(new RetentionStore(database), settings());
+        RetentionService service =
+                service(PayrollMappers.forDatabase(database).retentionStore(), settings());
         RetentionService.RetentionReport report = service.run(true, null);
 
         assertTrue(report.dryRun());
@@ -426,8 +431,8 @@ class RetentionServiceTest {
         private final List<String> deletes = new ArrayList<>();
         private final List<Integer> sessionBatches = new ArrayList<>();
 
-        private RecordingStore(PayrollDatabase database) {
-            super(database);
+        private RecordingStore(PayrollMappers mappers) {
+            super(mappers.mapper(RetentionMapper.class));
         }
 
         @Override
@@ -465,8 +470,8 @@ class RetentionServiceTest {
     private static final class FailingStore extends RetentionStore {
         private final List<String> calls = new ArrayList<>();
 
-        private FailingStore(PayrollDatabase database) {
-            super(database);
+        private FailingStore(PayrollMappers mappers) {
+            super(mappers.mapper(RetentionMapper.class));
         }
 
         @Override

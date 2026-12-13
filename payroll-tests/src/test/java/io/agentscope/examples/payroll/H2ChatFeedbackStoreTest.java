@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.db.H2ChatFeedbackStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.ChatFeedback;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,7 +18,8 @@ class H2ChatFeedbackStoreTest {
 
     @BeforeEach
     void setUp() {
-        store = new H2ChatFeedbackStore(PayrollDatabase.inMemory("feedback-" + System.nanoTime()));
+        PayrollDatabase database = PayrollDatabase.inMemory("feedback-" + System.nanoTime());
+        store = PayrollMappers.forDatabase(database).chatFeedbackStore();
     }
 
     @Test

@@ -28,14 +28,15 @@ class DevApprovalServiceTest {
     @BeforeEach
     void setUp() {
         PayrollDatabase database = PayrollDatabase.inMemory("dev-g2-" + System.nanoTime());
-        tasks = new DevTaskStore(database);
-        artifacts = new DevArtifactStore(database);
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        tasks = mappers.devTaskStore();
+        artifacts = mappers.devArtifactStore();
         service =
                 new DevApprovalService(
                         tasks,
                         artifacts,
-                        new DevApprovalStore(database),
-                        new AuditService(PayrollMappers.forDatabase(database).auditStore(), 30));
+                        mappers.devApprovalStore(),
+                        new AuditService(mappers.auditStore(), 30));
         tasks.replacePlan(
                 "plan-g2",
                 List.of(

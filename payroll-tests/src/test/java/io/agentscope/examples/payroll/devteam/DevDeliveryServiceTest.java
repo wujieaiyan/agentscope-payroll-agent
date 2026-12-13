@@ -52,23 +52,24 @@ class DevDeliveryServiceTest {
     void setUp() throws IOException {
         projectRoot = initRepo(temp.resolve("project"));
         PayrollDatabase database = PayrollDatabase.inMemory("dev-g3-" + System.nanoTime());
-        DevTaskStore tasks = new DevTaskStore(database);
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        DevTaskStore tasks = mappers.devTaskStore();
         tasks.replacePlan(
                 PLAN,
                 List.of(
                         task("n1", "后端实现", "impl-agent"),
                         task("n2", "前端实现", "fe-agent")));
-        artifacts = new DevArtifactStore(database);
-        AuditService audit = new AuditService(PayrollMappers.forDatabase(database).auditStore(), 30);
+        artifacts = mappers.devArtifactStore();
+        AuditService audit = new AuditService(mappers.auditStore(), 30);
         approvals =
                 new DevApprovalService(
-                        tasks, artifacts, new DevApprovalStore(database), audit);
+                        tasks, artifacts, mappers.devApprovalStore(), audit);
         service =
                 new DevDeliveryService(
                         tasks,
                         artifacts,
                         approvals,
-                        new DevDeliveryStore(database),
+                        mappers.devDeliveryStore(),
                         projectRoot,
                         temp.resolve("work"),
                         audit);

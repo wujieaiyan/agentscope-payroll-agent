@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.core.type.TypeReference;
 import io.agentscope.examples.payroll.db.DevArtifactStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.support.JsonSupport;
 import io.agentscope.examples.payroll.team.TeamIntent;
 import io.agentscope.examples.payroll.team.TeamPlan;
@@ -24,7 +25,10 @@ class DevTaskListTest {
 
     @BeforeEach
     void setUp() {
-        store = new DevArtifactStore(PayrollDatabase.inMemory("dev-task-list-" + System.nanoTime()));
+        store =
+                PayrollMappers.forDatabase(
+                                PayrollDatabase.inMemory("dev-task-list-" + System.nanoTime()))
+                        .devArtifactStore();
     }
 
     @Test

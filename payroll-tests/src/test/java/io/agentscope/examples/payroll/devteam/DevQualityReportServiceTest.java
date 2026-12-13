@@ -10,6 +10,7 @@ import io.agentscope.examples.payroll.db.DevArtifactStore;
 import io.agentscope.examples.payroll.db.DevDeliveryStore;
 import io.agentscope.examples.payroll.db.DevTaskStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import java.time.Clock;
 import java.time.Instant;
@@ -58,10 +59,11 @@ class DevQualityReportServiceTest {
     @BeforeEach
     void setUp() {
         PayrollDatabase database = PayrollDatabase.inMemory("dev-quality-" + System.nanoTime());
-        tasks = new DevTaskStore(database);
-        artifacts = new DevArtifactStore(database);
-        approvals = new DevApprovalStore(database);
-        deliveries = new DevDeliveryStore(database);
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        tasks = mappers.devTaskStore();
+        artifacts = mappers.devArtifactStore();
+        approvals = mappers.devApprovalStore();
+        deliveries = mappers.devDeliveryStore();
         service = new DevQualityReportService(tasks, artifacts, approvals, deliveries, CLOCK);
     }
 

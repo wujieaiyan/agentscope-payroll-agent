@@ -8,7 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.zaxxer.hikari.HikariDataSource;
 import io.agentscope.examples.payroll.PayrollWebApplication;
+import io.agentscope.examples.payroll.config.DataSourceConfiguration;
 import io.agentscope.examples.payroll.db.support.MappedStatementVerifier;
 import io.agentscope.examples.payroll.health.PayrollReadinessHealthIndicator;
 import java.io.IOException;
@@ -39,7 +41,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 
 /**
- * P0-4 启动冒烟：DataSource / 事务管理器由本项目装配，Boot 的 JDBC 自动配置被排除。
+ * P0-4 / M1 启动冒烟：容器里只有一个 Spring 管理的 Hikari 池，事务管理器与 MyBatis 共用它。
  *
  * <p>Flyway 只能由 {@code PayrollDatabase.migrate()} 跑一次——两套迁移共用
  * {@code flyway_schema_history} 时会以重复版本失败，这是引入 DataSource Bean 后最容易踩的坑。
@@ -77,17 +79,18 @@ class MybatisStartupSmokeTest {
     private HealthContributorRegistry healthContributors;
 
     @Test
-    @DisplayName("装配：唯一的 DataSource 是适配器，事务管理器是 DataSourceTransactionManager")
+    @DisplayName("装配：唯一的 DataSource 是 Spring 管理的 Hikari 池，事务管理器使用同一个池")
     void wiringUsesPayrollDatabase() throws SQLException {
         assertEquals(1, context.getBeansOfType(DataSource.class).size());
-        PayrollDatabaseDataSource adapter = assertInstanceOf(PayrollDatabaseDataSource.class, dataSource);
-        assertSame(database, adapter.database());
+        HikariDataSource pool = assertInstanceOf(HikariDataSource.class, dataSource);
+        assertEquals(DataSourceConfiguration.POOL_NAME, pool.getPoolName());
+        assertSame(dataSource, database.dataSource());
 
         DataSourceTransactionManager manager =
                 assertInstanceOf(DataSourceTransactionManager.class, transactionManager);
         assertSame(dataSource, manager.getDataSource());
 
-        // 非事务路径不改变 autoCommit：适配器直连 PayrollDatabase 归还/关闭的行为不变。
+        // 非事务路径不改变 autoCommit：池连接的默认值保持 true。
         try (Connection connection = dataSource.getConnection()) {
             assertTrue(connection.getAutoCommit());
         }

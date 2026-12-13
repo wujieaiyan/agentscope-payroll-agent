@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.ChatContextSnapshot;
 import io.agentscope.examples.payroll.domain.ChatMessage;
 import java.util.List;
@@ -21,7 +22,7 @@ class H2ChatContextWindowTest {
     @BeforeEach
     void setUp() {
         PayrollDatabase database = PayrollDatabase.inMemory("chat-window-" + System.nanoTime());
-        store = new H2ChatStore(database);
+        store = PayrollMappers.forDatabase(database).chatStore();
         sessionId = store.create(USER_ID, "窗口会话").id();
         for (int i = 1; i <= 10; i++) {
             store.append(sessionId, "USER", "问题" + i, List.of(), "test");

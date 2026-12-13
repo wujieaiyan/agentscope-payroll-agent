@@ -29,7 +29,9 @@ class DevLlmTaskRunnerTest {
     @DisplayName("审查输入带出依赖任务的补丁 diff 与测试报告")
     void reviewInputCarriesPatchAndTestReport() {
         DevArtifactStore artifacts =
-                new DevArtifactStore(PayrollDatabase.inMemory("dev-review-input-" + System.nanoTime()));
+                PayrollMappers.forDatabase(
+                                PayrollDatabase.inMemory("dev-review-input-" + System.nanoTime()))
+                        .devArtifactStore();
         artifacts.save(
                 "n1",
                 DevArtifactType.PATCH_BACKEND,
@@ -80,7 +82,9 @@ class DevLlmTaskRunnerTest {
     @DisplayName("依赖任务没有补丁时如实标注，不虚构审查输入")
     void reviewInputMarksMissingPatches() {
         DevArtifactStore artifacts =
-                new DevArtifactStore(PayrollDatabase.inMemory("dev-review-empty-" + System.nanoTime()));
+                PayrollMappers.forDatabase(
+                                PayrollDatabase.inMemory("dev-review-empty-" + System.nanoTime()))
+                        .devArtifactStore();
         DevTask review =
                 new DevTask(
                         0L,
@@ -194,7 +198,9 @@ class DevLlmTaskRunnerTest {
     @DisplayName("审查结论必须覆盖依赖任务补丁改动的文件")
     void coverageProblemRequiresPatchedFiles() {
         DevArtifactStore artifacts =
-                new DevArtifactStore(PayrollDatabase.inMemory("dev-review-cover-" + System.nanoTime()));
+                PayrollMappers.forDatabase(
+                                PayrollDatabase.inMemory("dev-review-cover-" + System.nanoTime()))
+                        .devArtifactStore();
         artifacts.save(
                 "n1",
                 DevArtifactType.PATCH_BACKEND,
