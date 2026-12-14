@@ -26,9 +26,9 @@ class ActiveTeamServiceTest {
     @BeforeEach
     void setUp() {
         PayrollDatabase database = PayrollDatabase.inMemory("active-" + System.nanoTime());
-        teamStore = new H2AgentTeamStore(database);
-        sessionId =
-                PayrollMappers.forDatabase(database).chatStore().create(7L, "正式团队").id();
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        teamStore = mappers.agentTeamStore();
+        sessionId = mappers.chatStore().create(7L, "正式团队").id();
         service = create(new TeamSettings(TeamMode.ACTIVE, 180, 30, 0D), TeamTestFixtures.builtinCatalog());
     }
 

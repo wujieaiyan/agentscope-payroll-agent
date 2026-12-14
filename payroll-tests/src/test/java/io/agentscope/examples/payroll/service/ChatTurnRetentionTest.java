@@ -28,8 +28,9 @@ class ChatTurnRetentionTest {
     void setUp() {
         PayrollDatabase database =
                 PayrollDatabase.inMemory("chat-turn-retention-" + System.nanoTime());
-        chatStore = PayrollMappers.forDatabase(database).chatStore();
-        turnStore = new H2ChatTurnStore(database);
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        chatStore = mappers.chatStore();
+        turnStore = mappers.chatTurnStore();
         sessionId = chatStore.create(USER_ID, "保留期会话").id();
     }
 

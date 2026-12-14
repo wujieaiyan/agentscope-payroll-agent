@@ -5,9 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.agentscope.examples.payroll.db.JdbcAgentEvalRunStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
-import io.agentscope.examples.payroll.prompt.JdbcPromptOverrideStore;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.prompt.PromptOverrideStore;
 import io.agentscope.examples.payroll.router.KbRoutePlanner;
 import io.agentscope.examples.payroll.support.JsonSupport;
@@ -114,12 +113,13 @@ class AgentEvalTest {
         String actor = System.getProperty("payroll.eval.actor", "eval");
         PayrollDatabase database = database();
         try {
-            PromptOverrideStore prompts = new JdbcPromptOverrideStore(database);
+            PayrollMappers mappers = PayrollMappers.forDatabase(database);
+            PromptOverrideStore prompts = mappers.promptOverrideStore();
             String promptVersions = prompts.definitions().stream()
                     .sorted(Comparator.comparing(PromptOverrideStore.Definition::key))
                     .map(definition -> definition.key() + "=v" + definition.currentVersionNo())
                     .collect(Collectors.joining(","));
-            AgentEvalRunStore store = new JdbcAgentEvalRunStore(database);
+            AgentEvalRunStore store = mappers.agentEvalRunStore();
             // -1 不匹配任何真实 run_id：取本次写入前的上一条同类运行当基线。
             AgentEvalRunStore.Run previous =
                     store.latestBefore(agentId, SUITE, -1L).orElse(null);

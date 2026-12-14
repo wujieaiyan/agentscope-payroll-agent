@@ -5,8 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.db.H2ApprovalStore;
-import io.agentscope.examples.payroll.db.H2PayrollRunStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AttendanceSummary;
 import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.domain.PayrollApprovalEvent;
@@ -50,8 +50,9 @@ class ApprovalServiceTest {
         Path outputDir = Files.createTempDirectory("payroll-approval-");
         services = PayrollServices.forDatabase(database, outputDir);
         runService = services.runService();
-        approvalStore = new H2ApprovalStore(database);
-        approvalService = new ApprovalService(approvalStore, new H2PayrollRunStore(database));
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        approvalStore = mappers.approvalStore();
+        approvalService = new ApprovalService(approvalStore, mappers.payrollRunStore());
     }
 
     @Test

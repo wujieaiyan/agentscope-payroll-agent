@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.db.H2UserProfileStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -25,7 +26,7 @@ class ProfileMemoryTest {
     @BeforeEach
     void setUp() {
         database = PayrollDatabase.inMemory("profile-memory-" + System.nanoTime());
-        store = new H2UserProfileStore(database);
+        store = PayrollMappers.forDatabase(database).userProfileStore();
     }
 
     @AfterEach

@@ -34,8 +34,9 @@ class ChatSessionManagerTeamTest {
     @BeforeEach
     void setUp() {
         PayrollDatabase database = PayrollDatabase.inMemory("session-team-" + System.nanoTime());
-        chatStore = PayrollMappers.forDatabase(database).chatStore();
-        teamStore = new H2AgentTeamStore(database);
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        chatStore = mappers.chatStore();
+        teamStore = mappers.agentTeamStore();
         sessionId = chatStore.create(7L, "团队会话").id();
         TeamSettings settings = new TeamSettings(TeamMode.ACTIVE, 180, 30, 0D);
         ActiveTeamService active =

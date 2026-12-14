@@ -25,8 +25,9 @@ class ShadowReportServiceTest {
     @BeforeEach
     void setUp() {
         PayrollDatabase database = PayrollDatabase.inMemory("shadow-report-" + System.nanoTime());
-        teamStore = new H2AgentTeamStore(database);
-        chatStore = PayrollMappers.forDatabase(database).chatStore();
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        teamStore = mappers.agentTeamStore();
+        chatStore = mappers.chatStore();
         session = chatStore.create(3L, "报告");
         reportService =
                 new ShadowReportService(

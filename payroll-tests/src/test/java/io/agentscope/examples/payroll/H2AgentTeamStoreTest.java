@@ -28,8 +28,8 @@ class H2AgentTeamStoreTest {
     @BeforeEach
     void setUp() {
         PayrollDatabase database = PayrollDatabase.inMemory("team-" + System.nanoTime());
-        store = new H2AgentTeamStore(database);
         PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        store = mappers.agentTeamStore();
         chatStore = mappers.chatStore();
         feedbackStore = mappers.chatFeedbackStore();
     }

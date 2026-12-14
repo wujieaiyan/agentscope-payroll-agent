@@ -17,6 +17,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mybatis.spring.boot.autoconfigure.MybatisAutoConfiguration;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.MapPropertySource;
 
@@ -106,11 +107,12 @@ class SkillDbSourceWiringTest {
         properties.put(
                 "payroll.skill.blob.root", Files.createTempDirectory("skill-wiring-blob").toString());
         properties.put("payroll.skill.invalidation.poll-ms", "0");
+        properties.put("mybatis.mapper-locations", "classpath*:mapper/**/*.xml");
         AnnotationConfigApplicationContext created = new AnnotationConfigApplicationContext();
         created.getEnvironment()
                 .getPropertySources()
                 .addFirst(new MapPropertySource("skill-db-source-wiring", properties));
-        created.register(PayrollCoreConfiguration.class);
+        created.register(PayrollCoreConfiguration.class, MybatisAutoConfiguration.class);
         created.addBeanFactoryPostProcessor(
                 factory -> {
                     for (String name : factory.getBeanDefinitionNames()) {

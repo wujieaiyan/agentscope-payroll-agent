@@ -1,0 +1,246 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.AdminMapper">
+
+    <resultMap id="roleRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.AdminMapper$RoleRow">
+        <constructor>
+            <arg column="code" javaType="java.lang.String"/>
+            <arg column="name" javaType="java.lang.String"/>
+            <arg column="description" javaType="java.lang.String"/>
+            <arg column="permissions_json" javaType="java.lang.String"/>
+            <arg column="builtin" javaType="_boolean"/>
+            <arg column="user_count" javaType="_int"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="departmentRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.AdminMapper$DepartmentRow">
+        <constructor>
+            <arg column="department_id" javaType="_long"/>
+            <arg column="name" javaType="java.lang.String"/>
+            <arg column="description" javaType="java.lang.String"/>
+            <arg column="active" javaType="_boolean"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+            <arg column="employee_count" javaType="_int"/>
+            <arg column="user_count" javaType="_int"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="userRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.AdminMapper$UserRow">
+        <constructor>
+            <arg column="user_id" javaType="_long"/>
+            <arg column="username" javaType="java.lang.String"/>
+            <arg column="display_name" javaType="java.lang.String"/>
+            <arg column="role_code" javaType="java.lang.String"/>
+            <arg column="role_name" javaType="java.lang.String"/>
+            <arg column="department_id" javaType="java.lang.Long"/>
+            <arg column="department_name" javaType="java.lang.String"/>
+            <arg column="active" javaType="_boolean"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+            <arg column="updated_at" javaType="java.time.LocalDateTime"/>
+            <arg column="last_login_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="accountRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.AdminMapper$AccountRow">
+        <constructor>
+            <arg column="user_id" javaType="_long"/>
+            <arg column="username" javaType="java.lang.String"/>
+            <arg column="display_name" javaType="java.lang.String"/>
+            <arg column="password_hash" javaType="java.lang.String"/>
+            <arg column="role_code" javaType="java.lang.String"/>
+            <arg column="department_id" javaType="java.lang.Long"/>
+            <arg column="active" javaType="_boolean"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="authRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.AdminMapper$AuthRow">
+        <constructor>
+            <arg column="user_id" javaType="_long"/>
+            <arg column="username" javaType="java.lang.String"/>
+            <arg column="display_name" javaType="java.lang.String"/>
+            <arg column="role_code" javaType="java.lang.String"/>
+            <arg column="role_name" javaType="java.lang.String"/>
+            <arg column="department_id" javaType="java.lang.Long"/>
+            <arg column="department_name" javaType="java.lang.String"/>
+            <arg column="permissions_json" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="roleColumns">
+        r.code, r.name, r.description, r.permissions_json, r.builtin,
+        (SELECT COUNT(*) FROM app_users u WHERE u.role_code = r.code) AS user_count
+    </sql>
+
+    <sql id="departmentColumns">
+        d.department_id, d.name, d.description, d.active, d.created_at,
+        (SELECT COUNT(*) FROM employees e WHERE e.department = d.name) AS employee_count,
+        (SELECT COUNT(*) FROM app_users u WHERE u.department_id = d.department_id) AS user_count
+    </sql>
+
+    <sql id="userColumns">
+        u.user_id, u.username, u.display_name, u.role_code, r.name AS role_name,
+        u.department_id, d.name AS department_name, u.active,
+        u.created_at, u.updated_at, u.last_login_at
+    </sql>
+
+    <select id="roles" resultMap="roleRowMap">
+        SELECT <include refid="roleColumns"/>
+        FROM roles r
+        ORDER BY r.builtin DESC, r.code
+    </select>
+
+    <select id="findRole" resultMap="roleRowMap">
+        SELECT <include refid="roleColumns"/>
+        FROM roles r
+        WHERE r.code = #{code}
+    </select>
+
+    <insert id="insertRole">
+        INSERT INTO roles (code, name, description, permissions_json, builtin, created_at)
+        VALUES (#{code}, #{name}, #{description}, #{permissionsJson}, FALSE, #{createdAt})
+    </insert>
+
+    <update id="updateRole">
+        UPDATE roles SET name = #{name}, description = #{description},
+            permissions_json = #{permissionsJson}
+        WHERE code = #{code}
+    </update>
+
+    <delete id="deleteRole">
+        DELETE FROM roles WHERE code = #{code}
+    </delete>
+
+    <select id="departments" resultMap="departmentRowMap">
+        SELECT <include refid="departmentColumns"/>
+        FROM departments d
+        <if test="includeInactive == false">
+            WHERE d.active = TRUE
+        </if>
+        ORDER BY d.department_id
+    </select>
+
+    <select id="findDepartment" resultMap="departmentRowMap">
+        SELECT <include refid="departmentColumns"/>
+        FROM departments d
+        WHERE d.department_id = #{id}
+    </select>
+
+    <insert id="insertDepartment" useGeneratedKeys="true" keyProperty="id" keyColumn="department_id">
+        INSERT INTO departments (name, description, active, created_at)
+        VALUES (#{name}, #{description}, TRUE, #{createdAt})
+    </insert>
+
+    <update id="updateEmployeesDepartment">
+        UPDATE employees SET department = #{nextName} WHERE department = #{previousName}
+    </update>
+
+    <update id="updateDepartment">
+        UPDATE departments SET name = #{name}, description = #{description}, active = #{active}
+        WHERE department_id = #{id}
+    </update>
+
+    <delete id="deleteDepartment">
+        DELETE FROM departments WHERE department_id = #{id}
+    </delete>
+
+    <select id="departmentNameExists" resultType="_int">
+        SELECT 1 FROM departments WHERE name = #{name}
+        <if test="excludeId != null">
+            AND department_id &lt;&gt; #{excludeId}
+        </if>
+    </select>
+
+    <select id="users" resultMap="userRowMap">
+        SELECT <include refid="userColumns"/>
+        FROM app_users u
+        LEFT JOIN roles r ON r.code = u.role_code
+        LEFT JOIN departments d ON d.department_id = u.department_id
+        ORDER BY u.user_id
+    </select>
+
+    <select id="findUsers" resultMap="userRowMap">
+        SELECT <include refid="userColumns"/>
+        FROM app_users u
+        LEFT JOIN roles r ON r.code = u.role_code
+        LEFT JOIN departments d ON d.department_id = u.department_id
+        WHERE u.user_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        ORDER BY u.user_id
+    </select>
+
+    <select id="findUser" resultMap="userRowMap">
+        SELECT <include refid="userColumns"/>
+        FROM app_users u
+        LEFT JOIN roles r ON r.code = u.role_code
+        LEFT JOIN departments d ON d.department_id = u.department_id
+        WHERE u.user_id = #{id}
+    </select>
+
+    <select id="findAccount" resultMap="accountRowMap">
+        SELECT user_id, username, display_name, password_hash, role_code, department_id, active
+        FROM app_users WHERE user_id = #{id}
+    </select>
+
+    <select id="findAccountByUsername" resultMap="accountRowMap">
+        SELECT user_id, username, display_name, password_hash, role_code, department_id, active
+        FROM app_users WHERE username = #{username}
+    </select>
+
+    <select id="passwordChangeRequired" resultType="java.lang.Boolean">
+        SELECT must_change_password FROM app_users WHERE user_id = #{id}
+    </select>
+
+    <select id="findAuthUser" resultMap="authRowMap">
+        SELECT u.user_id, u.username, u.display_name, u.role_code, r.name AS role_name,
+               u.department_id, d.name AS department_name, r.permissions_json
+        FROM app_users u
+        LEFT JOIN roles r ON r.code = u.role_code
+        LEFT JOIN departments d ON d.department_id = u.department_id
+        WHERE u.user_id = #{id} AND u.active = TRUE
+    </select>
+
+    <insert id="insertUser" useGeneratedKeys="true" keyProperty="id" keyColumn="user_id">
+        INSERT INTO app_users
+            (username, display_name, password_hash, role_code, department_id,
+             active, must_change_password, created_at, updated_at)
+        VALUES (#{username}, #{displayName}, #{passwordHash}, #{roleCode},
+            #{departmentId,jdbcType=BIGINT}, TRUE, #{mustChangePassword},
+            #{createdAt}, #{updatedAt})
+    </insert>
+
+    <update id="updateUser">
+        UPDATE app_users
+        SET display_name = #{displayName}, role_code = #{roleCode},
+            department_id = #{departmentId,jdbcType=BIGINT}, active = #{active},
+            updated_at = #{updatedAt}
+        WHERE user_id = #{id}
+    </update>
+
+    <update id="updatePassword">
+        UPDATE app_users
+        SET password_hash = #{passwordHash}, must_change_password = #{mustChangePassword},
+            updated_at = #{updatedAt}
+        WHERE user_id = #{id}
+    </update>
+
+    <update id="touchLastLogin">
+        UPDATE app_users SET last_login_at = #{loginAt} WHERE user_id = #{id}
+    </update>
+
+    <select id="countActiveAdmins" resultType="_int">
+        SELECT COUNT(*) FROM app_users
+        WHERE role_code = #{roleCode} AND active = TRUE
+    </select>
+
+    <select id="findAdmin" resultType="_int">
+        SELECT 1 FROM app_users WHERE role_code = #{roleCode} LIMIT 1
+    </select>
+</mapper>

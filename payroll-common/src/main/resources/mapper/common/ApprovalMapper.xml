@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.ApprovalMapper">
+
+    <resultMap id="flowRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.ApprovalMapper$FlowRow">
+        <constructor>
+            <arg column="flow_id" javaType="_long"/>
+            <arg column="name" javaType="java.lang.String"/>
+            <arg column="scope_type" javaType="java.lang.String"/>
+            <arg column="scope_value" javaType="java.lang.String"/>
+            <arg column="min_amount" javaType="java.math.BigDecimal"/>
+            <arg column="max_amount" javaType="java.math.BigDecimal"/>
+            <arg column="priority" javaType="_int"/>
+            <arg column="enabled" javaType="_boolean"/>
+            <arg column="description" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+            <arg column="updated_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="stepRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.ApprovalMapper$StepRow">
+        <constructor>
+            <arg column="step_order" javaType="_int"/>
+            <arg column="name" javaType="java.lang.String"/>
+            <arg column="approver_type" javaType="java.lang.String"/>
+            <arg column="approver_value" javaType="java.lang.String"/>
+            <arg column="min_amount" javaType="java.math.BigDecimal"/>
+            <arg column="max_amount" javaType="java.math.BigDecimal"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="eventRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.ApprovalMapper$EventRow">
+        <constructor>
+            <arg column="event_id" javaType="_long"/>
+            <arg column="run_id" javaType="_long"/>
+            <arg column="action" javaType="java.lang.String"/>
+            <arg column="actor_id" javaType="java.lang.Long"/>
+            <arg column="actor_name" javaType="java.lang.String"/>
+            <arg column="flow_id" javaType="java.lang.Long"/>
+            <arg column="flow_name" javaType="java.lang.String"/>
+            <arg column="comment" javaType="java.lang.String"/>
+            <arg column="snapshot_hash" javaType="java.lang.String"/>
+            <arg column="step_order" javaType="java.lang.Integer"/>
+            <arg column="step_name" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="taskRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.ApprovalMapper$TaskRow">
+        <constructor>
+            <arg column="run_id" javaType="_long"/>
+            <arg column="period" javaType="java.lang.String"/>
+            <arg column="scope" javaType="java.lang.String"/>
+            <arg column="total_net" javaType="java.math.BigDecimal"/>
+            <arg column="approval_flow_name" javaType="java.lang.String"/>
+            <arg column="submitted_by_id" javaType="java.lang.Long"/>
+            <arg column="submitted_by_name" javaType="java.lang.String"/>
+            <arg column="submitted_at" javaType="java.time.LocalDateTime"/>
+            <arg column="workflow_steps_json" javaType="java.lang.String"/>
+            <arg column="current_step" javaType="_int"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="flowColumns">
+        flow_id, name, scope_type, scope_value, min_amount, max_amount, priority, enabled,
+        description, created_at, updated_at
+    </sql>
+
+    <select id="flows" resultMap="flowRowMap">
+        SELECT <include refid="flowColumns"/>
+        FROM approval_flows ORDER BY enabled DESC, flow_id
+    </select>
+
+    <select id="findFlow" resultMap="flowRowMap">
+        SELECT <include refid="flowColumns"/>
+        FROM approval_flows WHERE flow_id = #{flowId}
+    </select>
+
+    <select id="steps" resultMap="stepRowMap">
+        SELECT step_order, name, approver_type, approver_value, min_amount, max_amount
+        FROM approval_flow_steps WHERE flow_id = #{flowId} ORDER BY step_order
+    </select>
+
+    <insert id="insertFlow"
+            parameterType="io.agentscope.examples.payroll.db.mapper.ApprovalMapper$FlowInsert"
+            useGeneratedKeys="true" keyProperty="flowId" keyColumn="flow_id">
+        INSERT INTO approval_flows
+            (name, scope_type, scope_value, min_amount, max_amount, priority, enabled,
+             description, created_at, updated_at)
+        VALUES (#{name}, #{scopeType}, #{scopeValue}, #{minAmount},
+            #{maxAmount,jdbcType=DECIMAL}, #{priority}, #{enabled}, #{description},
+            #{createdAt}, #{updatedAt})
+    </insert>
+
+    <update id="updateFlow">
+        UPDATE approval_flows
+        SET name = #{name}, scope_type = #{scopeType}, scope_value = #{scopeValue},
+            min_amount = #{minAmount}, max_amount = #{maxAmount,jdbcType=DECIMAL},
+            priority = #{priority}, enabled = #{enabled}, description = #{description},
+            updated_at = #{updatedAt}
+        WHERE flow_id = #{flowId}
+    </update>
+
+    <delete id="deleteFlow">
+        DELETE FROM approval_flows WHERE flow_id = #{flowId}
+    </delete>
+
+    <delete id="deleteSteps">
+        DELETE FROM approval_flow_steps WHERE flow_id = #{flowId}
+    </delete>
+
+    <insert id="insertStep">
+        INSERT INTO approval_flow_steps
+            (flow_id, step_order, name, approver_type, approver_value, min_amount, max_amount,
+             created_at)
+        VALUES (#{flowId}, #{stepOrder}, #{name}, #{approverType}, #{approverValue},
+            #{minAmount,jdbcType=DECIMAL}, #{maxAmount,jdbcType=DECIMAL}, #{createdAt})
+    </insert>
+
+    <update id="markSubmitted">
+        UPDATE payroll_runs
+        SET status = 'PENDING_APPROVAL', approval_flow_id = #{flowId},
+            approval_flow_name = #{flowName}, submitted_by_id = #{actorId,jdbcType=BIGINT},
+            submitted_by_name = #{actorName}, submitted_at = #{submittedAt},
+            submit_comment = #{comment,jdbcType=VARCHAR},
+            snapshot_hash = #{snapshotHash,jdbcType=VARCHAR},
+            workflow_steps_json = #{stepsJson}, current_step = 0,
+            approved_by_id = NULL, approved_by_name = NULL, approved_at = NULL,
+            approval_comment = NULL, rejected_by_id = NULL, rejected_by_name = NULL,
+            rejected_at = NULL, rejection_reason = NULL
+        WHERE run_id = #{runId} AND status IN ('DRAFT', 'REJECTED')
+    </update>
+
+    <update id="markApproved">
+        UPDATE payroll_runs
+        SET status = 'APPROVED', approved_by_id = #{actorId,jdbcType=BIGINT},
+            approved_by_name = #{actorName}, approved_at = #{approvedAt},
+            approval_comment = #{comment,jdbcType=VARCHAR}
+        WHERE run_id = #{runId} AND status = 'PENDING_APPROVAL' AND snapshot_hash = #{snapshotHash}
+            AND current_step = #{expectedStep}
+    </update>
+
+    <update id="advanceStep">
+        UPDATE payroll_runs SET current_step = #{nextStep}
+        WHERE run_id = #{runId} AND status = 'PENDING_APPROVAL' AND snapshot_hash = #{snapshotHash}
+            AND current_step = #{expectedStep}
+    </update>
+
+    <update id="markRejected">
+        UPDATE payroll_runs
+        SET status = 'REJECTED', rejected_by_id = #{actorId,jdbcType=BIGINT},
+            rejected_by_name = #{actorName}, rejected_at = #{rejectedAt},
+            rejection_reason = #{reason,jdbcType=VARCHAR}, current_step = 0,
+            approved_by_id = NULL, approved_by_name = NULL, approved_at = NULL,
+            approval_comment = NULL
+        WHERE run_id = #{runId} AND status = 'PENDING_APPROVAL'
+    </update>
+
+    <insert id="insertEvent">
+        INSERT INTO payroll_approval_events
+            (run_id, action, actor_id, actor_name, flow_id, flow_name, comment, snapshot_hash,
+             step_order, step_name, created_at)
+        VALUES (#{runId}, #{action}, #{actorId,jdbcType=BIGINT},
+            #{actorName,jdbcType=VARCHAR}, #{flowId,jdbcType=BIGINT},
+            #{flowName,jdbcType=VARCHAR}, #{comment,jdbcType=VARCHAR},
+            #{snapshotHash,jdbcType=VARCHAR}, #{stepOrder,jdbcType=INTEGER},
+            #{stepName,jdbcType=VARCHAR}, #{createdAt})
+    </insert>
+
+    <select id="events" resultMap="eventRowMap">
+        SELECT event_id, run_id, action, actor_id, actor_name, flow_id, flow_name, comment,
+               snapshot_hash, step_order, step_name, created_at
+        FROM payroll_approval_events WHERE run_id = #{runId} ORDER BY event_id
+    </select>
+
+    <select id="pendingTasks" resultMap="taskRowMap">
+        SELECT run_id, period, scope, total_net, approval_flow_name, submitted_by_id,
+               submitted_by_name, submitted_at, workflow_steps_json, current_step
+        FROM payroll_runs WHERE status = 'PENDING_APPROVAL' ORDER BY submitted_at
+    </select>
+
+    <select id="departmentExists" resultType="_int">
+        SELECT 1 FROM departments WHERE LOWER(name) = LOWER(#{name})
+    </select>
+
+    <select id="existsRole" resultType="_int">
+        SELECT 1 FROM roles WHERE code = #{code}
+    </select>
+
+    <select id="existsUsername" resultType="_int">
+        SELECT 1 FROM app_users WHERE LOWER(username) = LOWER(#{username})
+    </select>
+
+    <select id="scopeConflict" resultType="java.lang.String">
+        SELECT name FROM approval_flows
+        WHERE enabled = TRUE AND scope_type = #{scopeType} AND scope_value = #{scopeValue}
+        <if test="excludeId != null">
+            AND flow_id &lt;&gt; #{excludeId}
+        </if>
+        LIMIT 1
+    </select>
+</mapper>

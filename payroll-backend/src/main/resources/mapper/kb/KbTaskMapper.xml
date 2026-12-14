@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.KbTaskMapper">
+
+    <resultMap id="taskRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbTaskMapper$TaskRow">
+        <constructor>
+            <arg column="task_id" javaType="_long"/>
+            <arg column="series_id" javaType="_long"/>
+            <arg column="document_id" javaType="java.lang.Long"/>
+            <arg column="task_type" javaType="java.lang.String"/>
+            <arg column="task_status" javaType="java.lang.String"/>
+            <arg column="progress" javaType="_int"/>
+            <arg column="stage" javaType="java.lang.String"/>
+            <arg column="retry_count" javaType="_int"/>
+            <arg column="retry_of_task_id" javaType="java.lang.Long"/>
+            <arg column="config_version_id" javaType="java.lang.Long"/>
+            <arg column="idempotency_key" javaType="java.lang.String"/>
+            <arg column="payload" javaType="java.lang.String"/>
+            <arg column="failed_items" javaType="java.lang.String"/>
+            <arg column="error_code" javaType="java.lang.String"/>
+            <arg column="error_message" javaType="java.lang.String"/>
+            <arg column="operator_id" javaType="_long"/>
+            <arg column="started_at" javaType="java.time.Instant"/>
+            <arg column="finished_at" javaType="java.time.Instant"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+            <arg column="updated_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="taskLogRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbTaskMapper$TaskLogRow">
+        <constructor>
+            <arg column="log_id" javaType="_long"/>
+            <arg column="task_id" javaType="_long"/>
+            <arg column="stage" javaType="java.lang.String"/>
+            <arg column="log_level" javaType="java.lang.String"/>
+            <arg column="message" javaType="java.lang.String"/>
+            <arg column="cost_ms" javaType="java.lang.Integer"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="taskColumns">
+        task_id, series_id, document_id, task_type, task_status, progress, stage, retry_count,
+        retry_of_task_id, config_version_id, idempotency_key, payload, failed_items, error_code,
+        error_message, operator_id, started_at, finished_at, created_at, updated_at
+    </sql>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="taskId" keyColumn="task_id">
+        INSERT INTO kb_ingest_task
+            (series_id, document_id, task_type, task_status, progress, stage, retry_count,
+             retry_of_task_id, config_version_id, idempotency_key, payload, operator_id,
+             created_at, updated_at)
+        VALUES (#{seriesId}, #{documentId,jdbcType=BIGINT}, #{taskType}, #{taskStatus},
+            #{progress}, #{stage,jdbcType=VARCHAR}, #{retryCount},
+            #{retryOfTaskId,jdbcType=BIGINT}, #{configVersionId,jdbcType=BIGINT},
+            #{idempotencyKey}, #{payload,jdbcType=CLOB}, #{operatorId},
+            #{createdAt}, #{updatedAt})
+    </insert>
+
+    <select id="findById" resultMap="taskRowMap">
+        SELECT <include refid="taskColumns"/>
+        FROM kb_ingest_task
+        WHERE task_id = #{taskId}
+    </select>
+
+    <select id="findBySeries" resultMap="taskRowMap">
+        SELECT <include refid="taskColumns"/>
+        FROM kb_ingest_task
+        WHERE series_id = #{seriesId}
+        <if test="status != null">
+            AND task_status = #{status}
+        </if>
+        <if test="type != null">
+            AND task_type = #{type}
+        </if>
+        ORDER BY created_at DESC, task_id DESC LIMIT #{limit}
+    </select>
+
+    <select id="findByDocument" resultMap="taskRowMap">
+        SELECT <include refid="taskColumns"/>
+        FROM kb_ingest_task
+        WHERE document_id = #{documentId}
+        ORDER BY created_at DESC LIMIT #{limit}
+    </select>
+
+    <select id="findActiveTasks" resultMap="taskRowMap">
+        SELECT <include refid="taskColumns"/>
+        FROM kb_ingest_task
+        WHERE task_status IN ('QUEUED','RUNNING','CANCELING')
+        ORDER BY document_id, task_id LIMIT #{limit}
+    </select>
+
+    <select id="countActiveByDocument" resultType="_long">
+        SELECT COUNT(*) FROM kb_ingest_task WHERE document_id = #{documentId}
+        AND task_status IN ('QUEUED','RUNNING','CANCELING')
+    </select>
+
+    <update id="markRunning">
+        UPDATE kb_ingest_task SET task_status = 'RUNNING', stage = #{stage,jdbcType=VARCHAR},
+            progress = #{progress}, started_at = COALESCE(started_at, #{startedAt}),
+            updated_at = #{updatedAt}
+        WHERE task_id = #{taskId} AND task_status = 'QUEUED'
+    </update>
+
+    <update id="updateProgress">
+        UPDATE kb_ingest_task SET stage = #{stage,jdbcType=VARCHAR}, progress = #{progress},
+            updated_at = #{updatedAt}
+        WHERE task_id = #{taskId}
+    </update>
+
+    <update id="markSucceeded">
+        UPDATE kb_ingest_task SET task_status = 'SUCCEEDED', progress = 100, stage = 'DONE',
+            finished_at = #{finishedAt}, updated_at = #{updatedAt},
+            error_code = NULL, error_message = NULL
+        WHERE task_id = #{taskId}
+    </update>
+
+    <update id="markFailed">
+        UPDATE kb_ingest_task SET task_status = 'FAILED', error_code = #{errorCode},
+            error_message = #{errorMessage,jdbcType=VARCHAR},
+            failed_items = #{failedItems,jdbcType=CLOB}, finished_at = #{finishedAt},
+            updated_at = #{updatedAt}
+        WHERE task_id = #{taskId}
+    </update>
+
+    <update id="markCanceled">
+        UPDATE kb_ingest_task SET task_status = 'CANCELED', finished_at = #{finishedAt},
+            updated_at = #{updatedAt}
+        WHERE task_id = #{taskId}
+    </update>
+
+    <update id="requestCancel">
+        UPDATE kb_ingest_task SET task_status = 'CANCELING', updated_at = #{updatedAt}
+        WHERE task_id = #{taskId} AND task_status IN ('QUEUED','RUNNING')
+    </update>
+
+    <select id="findStatus" resultType="java.lang.String">
+        SELECT task_status FROM kb_ingest_task WHERE task_id = #{taskId}
+    </select>
+
+    <insert id="appendLog">
+        INSERT INTO kb_task_log (task_id, stage, log_level, message, cost_ms, created_at)
+        VALUES (#{taskId}, #{stage}, #{level}, #{message,jdbcType=VARCHAR},
+            #{costMs,jdbcType=INTEGER}, #{createdAt})
+    </insert>
+
+    <select id="findLogs" resultMap="taskLogRowMap">
+        SELECT log_id, task_id, stage, log_level, message, cost_ms, created_at
+        FROM kb_task_log
+        WHERE task_id = #{taskId}
+        ORDER BY created_at, log_id LIMIT #{limit}
+    </select>
+
+    <delete id="deleteLogsBySeries">
+        DELETE FROM kb_task_log WHERE task_id IN
+        (SELECT task_id FROM kb_ingest_task WHERE series_id = #{seriesId})
+    </delete>
+
+    <delete id="deleteBySeries">
+        DELETE FROM kb_ingest_task WHERE series_id = #{seriesId}
+    </delete>
+</mapper>

@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.KbChunkMapper">
+
+    <resultMap id="chunkRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbChunkMapper$ChunkRow">
+        <constructor>
+            <arg column="chunk_id" javaType="_long"/>
+            <arg column="series_id" javaType="_long"/>
+            <arg column="document_id" javaType="_long"/>
+            <arg column="parent_chunk_id" javaType="java.lang.Long"/>
+            <arg column="chunk_level" javaType="java.lang.String"/>
+            <arg column="seq" javaType="_int"/>
+            <arg column="content" javaType="java.lang.String"/>
+            <arg column="content_hash" javaType="java.lang.String"/>
+            <arg column="token_count" javaType="_int"/>
+            <arg column="char_start" javaType="java.lang.Integer"/>
+            <arg column="char_end" javaType="java.lang.Integer"/>
+            <arg column="page_no" javaType="java.lang.Integer"/>
+            <arg column="bbox" javaType="java.lang.String"/>
+            <arg column="title_path" javaType="java.lang.String"/>
+            <arg column="metadata" javaType="java.lang.String"/>
+            <arg column="vector" javaType="java.lang.String"/>
+            <arg column="vector_source" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="contentRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbChunkMapper$ContentRow">
+        <constructor>
+            <arg column="chunk_id" javaType="_long"/>
+            <arg column="content" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="vectorRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbChunkMapper$VectorRow">
+        <constructor>
+            <arg column="chunk_id" javaType="_long"/>
+            <arg column="vector" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="chunkColumns">
+        chunk_id, series_id, document_id, parent_chunk_id, chunk_level, seq, content,
+        content_hash, token_count, char_start, char_end, page_no, bbox, title_path, metadata,
+        vector, vector_source, status, created_at
+    </sql>
+
+    <sql id="metaColumns">
+        chunk_id, series_id, document_id, parent_chunk_id, chunk_level, seq, content,
+        content_hash, token_count, char_start, char_end, page_no, bbox, title_path, metadata,
+        vector_source, status, created_at
+    </sql>
+
+    <sql id="keyColumns">
+        chunk_id, series_id, document_id, parent_chunk_id, chunk_level, seq,
+        content_hash, token_count, char_start, char_end, page_no, bbox, title_path, metadata,
+        vector_source, status, created_at
+    </sql>
+
+    <select id="findByDocument" resultMap="chunkRowMap">
+        SELECT <include refid="chunkColumns"/>
+        FROM kb_chunk
+        WHERE document_id = #{documentId}
+        ORDER BY seq, chunk_id
+    </select>
+
+    <select id="findActiveBySeries" resultMap="chunkRowMap">
+        SELECT <include refid="chunkColumns"/>
+        FROM kb_chunk
+        WHERE series_id = #{seriesId} AND status = 'ACTIVE' AND chunk_level &lt;&gt; 'PARENT'
+        ORDER BY document_id, seq
+    </select>
+
+    <select id="findActiveMetaBySeries" resultMap="chunkRowMap">
+        SELECT <include refid="metaColumns"/>, NULL AS vector
+        FROM kb_chunk
+        WHERE series_id = #{seriesId} AND status = 'ACTIVE' AND chunk_level &lt;&gt; 'PARENT'
+        ORDER BY document_id, seq LIMIT #{limit}
+    </select>
+
+    <select id="findActiveKeysBySeries" resultMap="chunkRowMap">
+        SELECT <include refid="keyColumns"/>, NULL AS content, NULL AS vector
+        FROM kb_chunk
+        WHERE series_id = #{seriesId} AND status = 'ACTIVE' AND chunk_level &lt;&gt; 'PARENT'
+        ORDER BY document_id, seq LIMIT #{limit}
+    </select>
+
+    <select id="findContentByIds" resultMap="contentRowMap">
+        SELECT chunk_id, content FROM kb_chunk
+        WHERE chunk_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="findVectorsByIds" resultMap="vectorRowMap">
+        SELECT chunk_id, vector FROM kb_chunk
+        WHERE chunk_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        AND vector IS NOT NULL
+    </select>
+
+    <select id="findByIds" resultMap="chunkRowMap">
+        SELECT <include refid="chunkColumns"/>
+        FROM kb_chunk
+        WHERE chunk_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="findById" resultMap="chunkRowMap">
+        SELECT <include refid="chunkColumns"/>
+        FROM kb_chunk
+        WHERE chunk_id = #{chunkId}
+    </select>
+
+    <select id="findChildren" resultMap="chunkRowMap">
+        SELECT <include refid="chunkColumns"/>
+        FROM kb_chunk
+        WHERE parent_chunk_id = #{parentChunkId}
+        ORDER BY seq, chunk_id
+    </select>
+
+    <select id="countByDocument" resultType="_long">
+        SELECT COUNT(*) FROM kb_chunk WHERE document_id = #{documentId}
+    </select>
+
+    <select id="countBySeries" resultType="_long">
+        SELECT COUNT(*) FROM kb_chunk WHERE series_id = #{seriesId} AND chunk_level &lt;&gt; 'PARENT'
+    </select>
+
+    <delete id="deleteByDocument">
+        DELETE FROM kb_chunk WHERE document_id = #{documentId}
+    </delete>
+
+    <delete id="deleteBySeries">
+        DELETE FROM kb_chunk WHERE series_id = #{seriesId}
+    </delete>
+
+    <update id="updateVectors">
+        UPDATE kb_chunk
+        SET vector = CASE chunk_id
+            <foreach collection="rows" item="row">
+                WHEN #{row.chunkId} THEN #{row.vector}
+            </foreach>
+            END,
+            vector_source = #{vectorSource}
+        WHERE chunk_id IN
+        <foreach collection="rows" item="row" open="(" separator="," close=")">
+            #{row.chunkId}
+        </foreach>
+    </update>
+
+    <update id="updateStatusByDocument">
+        UPDATE kb_chunk SET status = #{status} WHERE document_id = #{documentId}
+    </update>
+
+    <insert id="insertBatch" useGeneratedKeys="true" keyProperty="id" keyColumn="chunk_id">
+        INSERT INTO kb_chunk
+            (series_id, document_id, parent_chunk_id, chunk_level, seq, content, content_hash,
+             token_count, char_start, char_end, page_no, bbox, title_path, metadata, vector,
+             vector_source, status, created_at)
+        VALUES
+        <foreach collection="list" item="c" separator=",">
+            (#{c.seriesId}, #{c.documentId}, #{c.parentChunkId,jdbcType=BIGINT},
+            #{c.chunkLevel}, #{c.seq}, #{c.content}, #{c.contentHash}, #{c.tokenCount},
+            #{c.charStart,jdbcType=INTEGER}, #{c.charEnd,jdbcType=INTEGER},
+            #{c.pageNo,jdbcType=INTEGER}, #{c.bbox,jdbcType=VARCHAR},
+            #{c.titlePath,jdbcType=VARCHAR}, #{c.metadata,jdbcType=CLOB},
+            #{c.vector,jdbcType=CLOB}, #{c.vectorSource}, #{c.status}, #{c.createdAt})
+        </foreach>
+    </insert>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="chunk_id">
+        INSERT INTO kb_chunk
+            (series_id, document_id, parent_chunk_id, chunk_level, seq, content, content_hash,
+             token_count, char_start, char_end, page_no, bbox, title_path, metadata, vector,
+             vector_source, status, created_at)
+        VALUES (#{seriesId}, #{documentId}, #{parentChunkId,jdbcType=BIGINT},
+            #{chunkLevel}, #{seq}, #{content}, #{contentHash}, #{tokenCount},
+            #{charStart,jdbcType=INTEGER}, #{charEnd,jdbcType=INTEGER},
+            #{pageNo,jdbcType=INTEGER}, #{bbox,jdbcType=VARCHAR},
+            #{titlePath,jdbcType=VARCHAR}, #{metadata,jdbcType=CLOB},
+            #{vector,jdbcType=CLOB}, #{vectorSource}, #{status}, #{createdAt})
+    </insert>
+</mapper>

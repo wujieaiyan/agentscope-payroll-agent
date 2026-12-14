@@ -47,8 +47,9 @@ class ChatAttachmentServiceTest {
     @BeforeEach
     void setUp() {
         PayrollDatabase database = PayrollDatabase.inMemory("chat-attachment-" + System.nanoTime());
-        chatStore = PayrollMappers.forDatabase(database).chatStore();
-        store = new ChatAttachmentStore(database);
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        chatStore = mappers.chatStore();
+        store = mappers.chatAttachmentStore();
         sessionId = chatStore.create(USER_ID, "附件会话").id();
         ChatSessionManager manager = new ChatSessionManager(chatStore, (session, user) -> null);
         KbOcrService ocr = new KbOcrService(false, "tesseract", "", "chi_sim+eng", 200, 60, 0, 2, 600);

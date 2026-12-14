@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.PayrollConflictException;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import java.util.List;
@@ -20,12 +21,12 @@ class JdbcPromptOverrideStoreTest {
     private static final String KEY = "common-rules";
     private static final String BASELINE_PATH = "prompts/common-rules.md";
 
-    private JdbcPromptOverrideStore store;
+    private PromptOverrideStore store;
 
     @BeforeEach
     void setUp() {
         PayrollDatabase database = PayrollDatabase.inMemory("jdbc-prompt-" + System.nanoTime());
-        store = new JdbcPromptOverrideStore(database);
+        store = PayrollMappers.forDatabase(database).promptOverrideStore();
     }
 
     @Test

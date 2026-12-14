@@ -22,8 +22,8 @@ import org.junit.jupiter.api.Test;
 /**
  * ActionProposalMapper 的边界：空结果、可空列、时间精度与条件 UPDATE 的幂等语义。
  *
- * <p>Mapper 刻意不提供 insert（提案落库仍走 H2ChatStore 的同事务静态方法），
- * 这里用裸 JDBC 播种数据。
+ * <p>M3c 起 insert 由 Mapper 提供（在 H2ChatStore 的助手消息事务内调用），这里仍用裸 JDBC
+ * 播种，以便独立控制可空列与时间列。
  */
 class ActionProposalMapperTest {
 

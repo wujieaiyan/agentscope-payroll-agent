@@ -1,8 +1,8 @@
 package io.agentscope.examples.payroll.service;
 
 import io.agentscope.examples.payroll.db.H2PayrollRepository;
-import io.agentscope.examples.payroll.db.H2PayrollRunStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.DbMappers;
 import io.agentscope.examples.payroll.domain.PayrollPolicy;
 import java.nio.file.Path;
 
@@ -43,7 +43,8 @@ public final class PayrollServices {
     /** 传入自定义对话实现，便于测试管理台接口而不依赖真实模型。 */
     public static PayrollServices forDatabase(
             PayrollDatabase database, Path outputDir, PayrollChat chat) {
-        H2PayrollRepository repository = new H2PayrollRepository(database);
+        DbMappers mappers = DbMappers.forDatabase(database);
+        H2PayrollRepository repository = mappers.payrollRepository();
         PayrollPolicy defaultPolicy = repository.policyFor("默认");
         if (defaultPolicy == null) {
             throw new IllegalStateException("默认城市政策缺失，无法启动");
@@ -53,7 +54,7 @@ public final class PayrollServices {
                 new PayrollRunService(
                         engine,
                         repository,
-                        new H2PayrollRunStore(database),
+                        mappers.payrollRunStore(),
                         new ExcelExporter(),
                         new DryRunEmailGateway(),
                         outputDir);

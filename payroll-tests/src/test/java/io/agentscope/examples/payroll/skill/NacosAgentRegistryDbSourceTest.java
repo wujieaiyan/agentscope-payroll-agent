@@ -6,8 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import io.agentscope.examples.payroll.db.JdbcAgentDefinitionRepository;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AgentDefinition;
 import io.agentscope.examples.payroll.domain.PayrollConflictException;
 import io.agentscope.examples.payroll.repository.AgentDefinitionRepository;
@@ -35,7 +35,7 @@ class NacosAgentRegistryDbSourceTest {
     @BeforeEach
     void setUp() {
         database = PayrollDatabase.inMemory("agent-registry-db-" + System.nanoTime());
-        repository = new JdbcAgentDefinitionRepository(database);
+        repository = PayrollMappers.forDatabase(database).agentDefinitionRepository();
     }
 
     @AfterEach

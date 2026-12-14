@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.db.H2UserProfileStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -29,7 +30,7 @@ class H2UserProfileStoreTest {
     @BeforeEach
     void setUp() {
         database = PayrollDatabase.inMemory("profile-store-" + System.nanoTime());
-        store = new H2UserProfileStore(database);
+        store = PayrollMappers.forDatabase(database).userProfileStore();
     }
 
     @Test

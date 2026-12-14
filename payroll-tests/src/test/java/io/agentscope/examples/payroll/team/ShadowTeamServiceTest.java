@@ -29,8 +29,9 @@ class ShadowTeamServiceTest {
     @BeforeEach
     void setUp() {
         PayrollDatabase database = PayrollDatabase.inMemory("shadow-" + System.nanoTime());
-        teamStore = new H2AgentTeamStore(database);
-        chatStore = PayrollMappers.forDatabase(database).chatStore();
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        teamStore = mappers.agentTeamStore();
+        chatStore = mappers.chatStore();
         sessionId = chatStore.create(7L, "影子").id();
         service = create(TeamTestFixtures.builtinCatalog(), TeamMode.SHADOW, 1D);
     }

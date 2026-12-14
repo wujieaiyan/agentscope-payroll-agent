@@ -1,31 +1,77 @@
 package io.agentscope.examples.payroll.db.support;
 
+import io.agentscope.examples.payroll.agent.AgentEvalRunStore;
+import io.agentscope.examples.payroll.db.ChatAttachmentStore;
+import io.agentscope.examples.payroll.db.ChatDataService;
 import io.agentscope.examples.payroll.db.DevApprovalStore;
 import io.agentscope.examples.payroll.db.DevArtifactStore;
 import io.agentscope.examples.payroll.db.DevDeliveryStore;
 import io.agentscope.examples.payroll.db.DevTaskStore;
+import io.agentscope.examples.payroll.db.EmployeeBindingStore;
 import io.agentscope.examples.payroll.db.H2ActionProposalStore;
+import io.agentscope.examples.payroll.db.H2AdminRepository;
+import io.agentscope.examples.payroll.db.H2AgentTeamStore;
+import io.agentscope.examples.payroll.db.H2ApprovalStore;
 import io.agentscope.examples.payroll.db.H2AuditStore;
 import io.agentscope.examples.payroll.db.H2ChatFeedbackStore;
 import io.agentscope.examples.payroll.db.H2ChatStore;
+import io.agentscope.examples.payroll.db.H2ChatTurnStore;
 import io.agentscope.examples.payroll.db.H2LlmUsageStore;
+import io.agentscope.examples.payroll.db.H2PayrollRepository;
+import io.agentscope.examples.payroll.db.H2PayrollRunStore;
+import io.agentscope.examples.payroll.db.H2UserProfileStore;
+import io.agentscope.examples.payroll.db.JdbcAgentDefinitionRepository;
+import io.agentscope.examples.payroll.db.JdbcAgentEvalRunStore;
 import io.agentscope.examples.payroll.db.JobLeaseStore;
 import io.agentscope.examples.payroll.db.ModelCredentialStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
 import io.agentscope.examples.payroll.db.PayrollDatabaseDataSource;
 import io.agentscope.examples.payroll.db.mapper.ActionProposalMapper;
+import io.agentscope.examples.payroll.db.mapper.AdminMapper;
+import io.agentscope.examples.payroll.db.mapper.AgentDefinitionMapper;
+import io.agentscope.examples.payroll.db.mapper.AgentEvalRunMapper;
+import io.agentscope.examples.payroll.db.mapper.AgentTeamMapper;
+import io.agentscope.examples.payroll.db.mapper.ApprovalMapper;
 import io.agentscope.examples.payroll.db.mapper.AuditMapper;
+import io.agentscope.examples.payroll.db.mapper.ChatAttachmentMapper;
 import io.agentscope.examples.payroll.db.mapper.ChatFeedbackMapper;
+import io.agentscope.examples.payroll.db.mapper.ChatMapper;
+import io.agentscope.examples.payroll.db.mapper.ChatTurnMapper;
 import io.agentscope.examples.payroll.db.mapper.DevApprovalMapper;
 import io.agentscope.examples.payroll.db.mapper.DevArtifactMapper;
 import io.agentscope.examples.payroll.db.mapper.DevDeliveryMapper;
 import io.agentscope.examples.payroll.db.mapper.DevTaskMapper;
+import io.agentscope.examples.payroll.db.mapper.EmployeeBindingMapper;
+import io.agentscope.examples.payroll.db.mapper.HealthProbeMapper;
 import io.agentscope.examples.payroll.db.mapper.JobLeaseMapper;
+import io.agentscope.examples.payroll.db.mapper.KbChunkMapper;
+import io.agentscope.examples.payroll.db.mapper.KbConfigMapper;
+import io.agentscope.examples.payroll.db.mapper.KbDirectoryMapper;
+import io.agentscope.examples.payroll.db.mapper.KbDocumentMapper;
+import io.agentscope.examples.payroll.db.mapper.KbMemberMapper;
+import io.agentscope.examples.payroll.db.mapper.KbSeriesMapper;
+import io.agentscope.examples.payroll.db.mapper.KbTagMapper;
+import io.agentscope.examples.payroll.db.mapper.KbTaskMapper;
 import io.agentscope.examples.payroll.db.mapper.LlmUsageMapper;
 import io.agentscope.examples.payroll.db.mapper.ModelCredentialMapper;
+import io.agentscope.examples.payroll.db.mapper.PayrollRepositoryMapper;
+import io.agentscope.examples.payroll.db.mapper.PayrollRunMapper;
+import io.agentscope.examples.payroll.db.mapper.PromptOverrideMapper;
 import io.agentscope.examples.payroll.db.mapper.RetentionMapper;
 import io.agentscope.examples.payroll.db.mapper.SkillCreationOriginMapper;
 import io.agentscope.examples.payroll.db.mapper.SkillDataStateMapper;
+import io.agentscope.examples.payroll.db.mapper.UserProfileMapper;
+import io.agentscope.examples.payroll.kb.KbChunkStore;
+import io.agentscope.examples.payroll.kb.KbConfigStore;
+import io.agentscope.examples.payroll.kb.KbDirectoryStore;
+import io.agentscope.examples.payroll.kb.KbDocumentStore;
+import io.agentscope.examples.payroll.kb.KbMemberStore;
+import io.agentscope.examples.payroll.kb.KbSeriesStore;
+import io.agentscope.examples.payroll.kb.KbTagStore;
+import io.agentscope.examples.payroll.kb.KbTaskStore;
+import io.agentscope.examples.payroll.prompt.JdbcPromptOverrideStore;
+import io.agentscope.examples.payroll.prompt.PromptOverrideStore;
+import io.agentscope.examples.payroll.repository.AgentDefinitionRepository;
 import io.agentscope.examples.payroll.retention.RetentionStore;
 import io.agentscope.examples.payroll.skill.JdbcSkillCreationOriginStore;
 import io.agentscope.examples.payroll.skill.JdbcSkillDataStateStore;
@@ -40,6 +86,8 @@ import org.mybatis.spring.SqlSessionFactoryBean;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * 测试侧唯一的 MyBatis 装配入口（规格 §5.0.5）：一个测试里不再各自写 {@code SqlSessionFactory}，
@@ -54,12 +102,13 @@ public final class PayrollMappers {
 
     private final SqlSessionFactory sqlSessionFactory;
     private final SqlSessionTemplate template;
-    private final PayrollDatabase database;
+    private final PlatformTransactionManager transactionManager;
 
-    private PayrollMappers(SqlSessionFactory sqlSessionFactory, PayrollDatabase database) {
+    private PayrollMappers(
+            SqlSessionFactory sqlSessionFactory, PlatformTransactionManager transactionManager) {
         this.sqlSessionFactory = sqlSessionFactory;
         this.template = new SqlSessionTemplate(sqlSessionFactory);
-        this.database = database;
+        this.transactionManager = transactionManager;
     }
 
     /** 为一份测试库建装配；库的生命周期由调用方持有，这里不关闭它。 */
@@ -120,7 +169,39 @@ public final class PayrollMappers {
     }
 
     public H2ChatStore chatStore() {
-        return new H2ChatStore(database, actionProposalStore());
+        return DbMappers.transactional(
+                new H2ChatStore(
+                        mapper(ChatMapper.class),
+                        actionProposalStore(),
+                        chatAttachmentStore(),
+                        chatDataService()),
+                transactionManager);
+    }
+
+    public ChatMapper chatMapper() {
+        return mapper(ChatMapper.class);
+    }
+
+    public ChatTurnMapper chatTurnMapper() {
+        return mapper(ChatTurnMapper.class);
+    }
+
+    public H2ChatTurnStore chatTurnStore() {
+        return DbMappers.transactional(
+                new H2ChatTurnStore(mapper(ChatMapper.class), mapper(ChatTurnMapper.class)),
+                transactionManager);
+    }
+
+    public ChatDataService chatDataService() {
+        return DbMappers.transactional(
+                new ChatDataService(
+                        mapper(ChatMapper.class),
+                        mapper(ChatTurnMapper.class),
+                        mapper(ActionProposalMapper.class),
+                        mapper(ChatAttachmentMapper.class),
+                        mapper(AgentTeamMapper.class),
+                        mapper(ChatFeedbackMapper.class)),
+                transactionManager);
     }
 
     public JdbcSkillDataStateStore skillDataStateStore() {
@@ -151,8 +232,106 @@ public final class PayrollMappers {
         return new RetentionStore(mapper(RetentionMapper.class));
     }
 
+    public AgentEvalRunStore agentEvalRunStore() {
+        return new JdbcAgentEvalRunStore(mapper(AgentEvalRunMapper.class));
+    }
+
+    /** 带 {@code @Transactional} 的仓储走注解事务代理，并发用例才能命中真实行锁。 */
+    public PromptOverrideStore promptOverrideStore() {
+        return DbMappers.transactional(
+                new JdbcPromptOverrideStore(mapper(PromptOverrideMapper.class)),
+                transactionManager);
+    }
+
+    public AgentDefinitionRepository agentDefinitionRepository() {
+        return DbMappers.transactional(
+                new JdbcAgentDefinitionRepository(mapper(AgentDefinitionMapper.class)),
+                transactionManager);
+    }
+
+    public HealthProbeMapper healthProbeMapper() {
+        return mapper(HealthProbeMapper.class);
+    }
+
+    public H2AdminRepository adminRepository() {
+        return DbMappers.transactional(
+                new H2AdminRepository(mapper(AdminMapper.class)), transactionManager);
+    }
+
+    public H2UserProfileStore userProfileStore() {
+        return DbMappers.transactional(
+                new H2UserProfileStore(mapper(UserProfileMapper.class)), transactionManager);
+    }
+
+    public EmployeeBindingStore employeeBindingStore() {
+        return DbMappers.transactional(
+                new EmployeeBindingStore(mapper(EmployeeBindingMapper.class)), transactionManager);
+    }
+
+    public H2PayrollRepository payrollRepository() {
+        return new H2PayrollRepository(mapper(PayrollRepositoryMapper.class));
+    }
+
+    public H2PayrollRunStore payrollRunStore() {
+        return DbMappers.transactional(
+                new H2PayrollRunStore(mapper(PayrollRunMapper.class)), transactionManager);
+    }
+
+    public H2ApprovalStore approvalStore() {
+        return DbMappers.transactional(
+                new H2ApprovalStore(mapper(ApprovalMapper.class)), transactionManager);
+    }
+
+    public H2AgentTeamStore agentTeamStore() {
+        return DbMappers.transactional(
+                new H2AgentTeamStore(mapper(AgentTeamMapper.class)), transactionManager);
+    }
+
+    public ChatAttachmentStore chatAttachmentStore() {
+        return DbMappers.transactional(
+                new ChatAttachmentStore(mapper(ChatAttachmentMapper.class)), transactionManager);
+    }
+
+    /** KB 层保持无事务语义，直接绑定 Mapper，不走事务代理。 */
+    public KbSeriesStore kbSeriesStore() {
+        return new KbSeriesStore(mapper(KbSeriesMapper.class));
+    }
+
+    public KbMemberStore kbMemberStore() {
+        return new KbMemberStore(mapper(KbMemberMapper.class));
+    }
+
+    public KbConfigStore kbConfigStore() {
+        return new KbConfigStore(mapper(KbConfigMapper.class));
+    }
+
+    public KbDirectoryStore kbDirectoryStore() {
+        return new KbDirectoryStore(mapper(KbDirectoryMapper.class));
+    }
+
+    public KbTagStore kbTagStore() {
+        return new KbTagStore(mapper(KbTagMapper.class));
+    }
+
+    public KbDocumentStore kbDocumentStore() {
+        return new KbDocumentStore(mapper(KbDocumentMapper.class));
+    }
+
+    public KbChunkStore kbChunkStore() {
+        return new KbChunkStore(mapper(KbChunkMapper.class));
+    }
+
+    public KbTaskStore kbTaskStore() {
+        return new KbTaskStore(mapper(KbTaskMapper.class));
+    }
+
     public SqlSessionFactory sqlSessionFactory() {
         return sqlSessionFactory;
+    }
+
+    /** 故障注入用例需要把被测对象包进与 SqlSessionFactory 同一 DataSource 的事务代理。 */
+    public PlatformTransactionManager transactionManager() {
+        return transactionManager;
     }
 
     public SqlSessionTemplate template() {
@@ -181,7 +360,8 @@ public final class PayrollMappers {
                 // 与生产启动同一道断言：XML 漏加载在测试里也要当场炸，而不是等某个用例写出空表。
                 new MappedStatementVerifier(factory);
             }
-            return new PayrollMappers(factory, database);
+            return new PayrollMappers(
+                    factory, new DataSourceTransactionManager(dataSource));
         } catch (IOException e) {
             throw new IllegalStateException("读取 Mapper XML 失败：" + String.join(",", mapperLocations), e);
         } catch (Exception e) {

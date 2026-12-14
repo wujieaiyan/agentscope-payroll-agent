@@ -109,7 +109,8 @@ L3 会话自称（「我叫…」）——不可信，P0 不参与回答；P1 �
 
 - Spring profile：`application-common.yml` 为基础；`mysql`、`redis`、`prod` 叠加；
   生产档由 `TopologyGuard` 启动期强校验，缺失依赖直接失败（见 [`deployment-matrix.md`](deployment-matrix.md)）。
-- 所有新表只写一份 Flyway 迁移（`db/migration/common`），H2（`MODE=MySQL`）与 MySQL 共用，SQL 需双方言可执行；
+- 数据访问：单一 `HikariDataSource`（`payroll-db`）供 MyBatis、事务管理器与 `PayrollDatabase` 共用；仓储 SQL 统一放在 `classpath*:mapper/**/*.xml`，采用 **统一 MySQL 方言 + H2（`MODE=MySQL`）兼容执行 + 双引擎测试**；事务分层与白名单由 `TransactionWhitelistTest` 守卫（PRD §5.0.1）。
+- 所有新表只写一份 Flyway 迁移（`db/migration/common`），H2（`MODE=MySQL`）与 MySQL 共用；
   旧库启动时由 `PayrollDatabase` 幂等回放迁移后基线到 V21，再增量执行新版本。
 
 ## 6. 质量门

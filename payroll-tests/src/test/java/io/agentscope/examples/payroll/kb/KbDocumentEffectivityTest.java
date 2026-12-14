@@ -59,7 +59,7 @@ class KbDocumentEffectivityTest {
     @DisplayName("时效字段落库并递增 row_version，旧版本号更新返回 false")
     void effectivityRoundTripAndOptimisticLock() {
         PayrollDatabase database = PayrollDatabase.inMemory("kb-effectivity-" + System.nanoTime());
-        KbDocumentStore store = new KbDocumentStore(database);
+        KbDocumentStore store = PayrollMappers.forDatabase(database).kbDocumentStore();
         Document inserted = store.insert(draft());
         assertEquals(1L, inserted.contentVersion());
         assertNull(inserted.effectiveFrom());
@@ -93,7 +93,7 @@ class KbDocumentEffectivityTest {
     @DisplayName("服务层按 row_version 更新时效，冲突抛 PayrollConflictException")
     void serviceThrowsConflictOnStaleRowVersion() {
         PayrollDatabase database = PayrollDatabase.inMemory("kb-effectivity-svc-" + System.nanoTime());
-        KbDocumentStore store = new KbDocumentStore(database);
+        KbDocumentStore store = PayrollMappers.forDatabase(database).kbDocumentStore();
         Document inserted = store.insert(draft());
         KbDocumentService service = service(store, database);
 

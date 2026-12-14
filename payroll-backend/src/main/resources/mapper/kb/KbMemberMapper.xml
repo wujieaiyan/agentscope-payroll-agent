@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.KbMemberMapper">
+
+    <resultMap id="memberRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbMemberMapper$MemberRow">
+        <constructor>
+            <arg column="member_id" javaType="_long"/>
+            <arg column="series_id" javaType="_long"/>
+            <arg column="subject_type" javaType="java.lang.String"/>
+            <arg column="subject_id" javaType="_long"/>
+            <arg column="member_role" javaType="java.lang.String"/>
+            <arg column="granted_by" javaType="_long"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+            <arg column="updated_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="columns">
+        member_id, series_id, subject_type, subject_id, member_role, granted_by,
+        created_at, updated_at
+    </sql>
+
+    <select id="findBySeries" resultMap="memberRowMap">
+        SELECT <include refid="columns"/>
+        FROM kb_member
+        WHERE series_id = #{seriesId}
+        ORDER BY created_at, member_id
+    </select>
+
+    <select id="findBySubject" resultMap="memberRowMap">
+        SELECT <include refid="columns"/>
+        FROM kb_member
+        WHERE subject_type = #{subjectType} AND subject_id = #{subjectId}
+    </select>
+
+    <select id="findOne" resultMap="memberRowMap">
+        SELECT <include refid="columns"/>
+        FROM kb_member
+        WHERE series_id = #{seriesId} AND subject_type = #{subjectType}
+          AND subject_id = #{subjectId}
+    </select>
+
+    <select id="findById" resultMap="memberRowMap">
+        SELECT <include refid="columns"/>
+        FROM kb_member
+        WHERE member_id = #{memberId} AND series_id = #{seriesId}
+    </select>
+
+    <insert id="insert"
+            parameterType="io.agentscope.examples.payroll.db.mapper.KbMemberMapper$MemberInsert"
+            useGeneratedKeys="true" keyProperty="memberId" keyColumn="member_id">
+        INSERT INTO kb_member
+            (series_id, subject_type, subject_id, member_role, granted_by, created_at, updated_at)
+        VALUES (#{seriesId}, #{subjectType}, #{subjectId}, #{memberRole}, #{grantedBy},
+            #{createdAt}, #{updatedAt})
+    </insert>
+
+    <update id="updateRole">
+        UPDATE kb_member SET member_role = #{memberRole}, updated_at = #{updatedAt}
+        WHERE member_id = #{memberId}
+    </update>
+
+    <delete id="delete">
+        DELETE FROM kb_member WHERE member_id = #{memberId}
+    </delete>
+
+    <delete id="deleteBySeries">
+        DELETE FROM kb_member WHERE series_id = #{seriesId}
+    </delete>
+
+    <select id="countAdmins" resultType="_long">
+        SELECT COUNT(*) FROM kb_member
+        WHERE series_id = #{seriesId} AND member_role IN ('OWNER','ADMIN')
+    </select>
+
+    <select id="countOwners" resultType="_long">
+        SELECT COUNT(*) FROM kb_member
+        WHERE series_id = #{seriesId} AND member_role = 'OWNER'
+    </select>
+</mapper>

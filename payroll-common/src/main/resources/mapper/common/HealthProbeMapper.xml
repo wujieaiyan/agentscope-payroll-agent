@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.HealthProbeMapper">
+
+    <select id="ping" resultType="java.lang.Integer" timeout="1">
+        SELECT 1
+    </select>
+
+    <select id="pingReadiness" resultType="java.lang.Integer" timeout="2">
+        SELECT 1
+    </select>
+</mapper>

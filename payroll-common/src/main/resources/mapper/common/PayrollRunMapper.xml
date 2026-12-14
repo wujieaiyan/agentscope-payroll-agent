@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.PayrollRunMapper">
+
+    <resultMap id="runRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.PayrollRunMapper$RunRow">
+        <constructor>
+            <arg column="run_id" javaType="_long"/>
+            <arg column="period" javaType="java.lang.String"/>
+            <arg column="scope" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="employee_count" javaType="_int"/>
+            <arg column="total_gross" javaType="java.math.BigDecimal"/>
+            <arg column="total_deductions" javaType="java.math.BigDecimal"/>
+            <arg column="total_net" javaType="java.math.BigDecimal"/>
+            <arg column="total_employer_cost" javaType="java.math.BigDecimal"/>
+            <arg column="excel_path" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+            <arg column="finalized_at" javaType="java.time.LocalDateTime"/>
+            <arg column="approval_flow_id" javaType="java.lang.Long"/>
+            <arg column="approval_flow_name" javaType="java.lang.String"/>
+            <arg column="submitted_by_id" javaType="java.lang.Long"/>
+            <arg column="submitted_by_name" javaType="java.lang.String"/>
+            <arg column="submitted_at" javaType="java.time.LocalDateTime"/>
+            <arg column="submit_comment" javaType="java.lang.String"/>
+            <arg column="approved_by_id" javaType="java.lang.Long"/>
+            <arg column="approved_by_name" javaType="java.lang.String"/>
+            <arg column="approved_at" javaType="java.time.LocalDateTime"/>
+            <arg column="approval_comment" javaType="java.lang.String"/>
+            <arg column="rejected_by_id" javaType="java.lang.Long"/>
+            <arg column="rejected_by_name" javaType="java.lang.String"/>
+            <arg column="rejected_at" javaType="java.time.LocalDateTime"/>
+            <arg column="rejection_reason" javaType="java.lang.String"/>
+            <arg column="snapshot_hash" javaType="java.lang.String"/>
+            <arg column="workflow_steps_json" javaType="java.lang.String"/>
+            <arg column="current_step" javaType="_int"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="detailRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.PayrollRunMapper$DetailRow">
+        <constructor>
+            <arg column="employee_id" javaType="java.lang.String"/>
+            <arg column="employee_name" javaType="java.lang.String"/>
+            <arg column="department" javaType="java.lang.String"/>
+            <arg column="city" javaType="java.lang.String"/>
+            <arg column="email" javaType="java.lang.String"/>
+            <arg column="adjustment_json" javaType="java.lang.String"/>
+            <arg column="result_json" javaType="java.lang.String"/>
+            <arg column="email_status" javaType="java.lang.String"/>
+            <arg column="email_reason" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="failureRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.PayrollRunMapper$FailureRow">
+        <constructor>
+            <arg column="employee_id" javaType="java.lang.String"/>
+            <arg column="message" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="runColumns">
+        run_id, period, scope, status, employee_count, total_gross, total_deductions, total_net,
+        total_employer_cost, excel_path, created_at, finalized_at, approval_flow_id,
+        approval_flow_name, submitted_by_id, submitted_by_name, submitted_at, submit_comment,
+        approved_by_id, approved_by_name, approved_at, approval_comment, rejected_by_id,
+        rejected_by_name, rejected_at, rejection_reason, snapshot_hash, workflow_steps_json,
+        current_step
+    </sql>
+
+    <insert id="insertRun"
+            parameterType="io.agentscope.examples.payroll.db.mapper.PayrollRunMapper$RunInsert"
+            useGeneratedKeys="true" keyProperty="runId" keyColumn="run_id">
+        INSERT INTO payroll_runs
+            (period, scope, status, employee_count, total_gross, total_deductions, total_net,
+             total_employer_cost, created_at)
+        VALUES (#{period}, #{scope}, 'DRAFT', #{employeeCount}, #{totalGross},
+            #{totalDeductions}, #{totalNet}, #{totalEmployerCost}, #{createdAt})
+    </insert>
+
+    <insert id="insertDetail">
+        INSERT INTO payroll_details
+            (run_id, employee_id, employee_name, department, city, email, adjustment_json,
+             result_json, email_status, email_reason)
+        VALUES (#{runId}, #{employeeId}, #{employeeName,jdbcType=VARCHAR},
+            #{department,jdbcType=VARCHAR}, #{city,jdbcType=VARCHAR}, #{email,jdbcType=VARCHAR},
+            #{adjustmentJson,jdbcType=CLOB}, #{resultJson}, #{emailStatus},
+            #{emailReason,jdbcType=VARCHAR})
+    </insert>
+
+    <insert id="insertFailure">
+        INSERT INTO payroll_run_failures (run_id, employee_id, message)
+        VALUES (#{runId}, #{employeeId}, #{message,jdbcType=VARCHAR})
+    </insert>
+
+    <select id="findRun" resultMap="runRowMap">
+        SELECT <include refid="runColumns"/>
+        FROM payroll_runs WHERE run_id = #{runId}
+    </select>
+
+    <select id="runs" resultMap="runRowMap">
+        SELECT <include refid="runColumns"/>
+        FROM payroll_runs ORDER BY run_id DESC
+    </select>
+
+    <select id="items" resultMap="detailRowMap">
+        SELECT employee_id, employee_name, department, city, email, adjustment_json, result_json,
+               email_status, email_reason
+        FROM payroll_details WHERE run_id = #{runId} ORDER BY employee_id
+    </select>
+
+    <select id="failures" resultMap="failureRowMap">
+        SELECT employee_id, message
+        FROM payroll_run_failures WHERE run_id = #{runId} ORDER BY employee_id
+    </select>
+
+    <update id="markFinalized">
+        UPDATE payroll_runs
+        SET status = 'FINALIZED', excel_path = #{excelPath}, finalized_at = #{finalizedAt}
+        WHERE run_id = #{runId} AND status = 'APPROVED'
+    </update>
+
+    <update id="updateResult">
+        UPDATE payroll_details SET result_json = #{resultJson}
+        WHERE run_id = #{runId} AND employee_id = #{employeeId}
+    </update>
+
+    <update id="updateExcelPath">
+        UPDATE payroll_runs SET excel_path = #{excelPath} WHERE run_id = #{runId}
+    </update>
+
+    <update id="markStatus">
+        UPDATE payroll_runs SET status = #{status} WHERE run_id = #{runId}
+    </update>
+
+    <update id="updateEmailStatus">
+        UPDATE payroll_details SET email_status = #{status}, email_reason = #{reason,jdbcType=VARCHAR}
+        WHERE run_id = #{runId} AND employee_id = #{employeeId}
+    </update>
+
+    <insert id="insertEmailDelivery">
+        INSERT INTO email_deliveries (run_id, employee_id, email, status, reason, created_at)
+        VALUES (#{runId}, #{employeeId}, #{email,jdbcType=VARCHAR}, #{status},
+            #{reason,jdbcType=VARCHAR}, #{createdAt})
+    </insert>
+</mapper>

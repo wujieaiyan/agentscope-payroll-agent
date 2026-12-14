@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.db.H2PayrollRepository;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AttendanceSummary;
 import io.agentscope.examples.payroll.domain.CityPolicy;
 import io.agentscope.examples.payroll.domain.Employee;
@@ -33,7 +34,7 @@ class H2PayrollRepositoryTest {
     @BeforeEach
     void setUp() {
         database = PayrollDatabase.inMemory("repo-" + System.nanoTime());
-        repository = new H2PayrollRepository(database);
+        repository = PayrollMappers.forDatabase(database).payrollRepository();
     }
 
     @Test

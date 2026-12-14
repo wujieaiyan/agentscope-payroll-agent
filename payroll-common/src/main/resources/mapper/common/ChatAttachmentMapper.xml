@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.ChatAttachmentMapper">
+
+    <resultMap id="attachmentRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.ChatAttachmentMapper$AttachmentRow">
+        <constructor>
+            <arg column="attachment_id" javaType="_long"/>
+            <arg column="session_id" javaType="_long"/>
+            <arg column="user_id" javaType="_long"/>
+            <arg column="message_id" javaType="java.lang.Long"/>
+            <arg column="name" javaType="java.lang.String"/>
+            <arg column="ext" javaType="java.lang.String"/>
+            <arg column="size_bytes" javaType="_long"/>
+            <arg column="storage_key" javaType="java.lang.String"/>
+            <arg column="text_chars" javaType="_int"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="error" javaType="java.lang.String"/>
+            <arg column="progress" javaType="_int"/>
+            <arg column="extraction_meta" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="refRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.ChatAttachmentMapper$RefRow">
+        <constructor>
+            <arg column="attachment_id" javaType="_long"/>
+            <arg column="message_id" javaType="java.lang.Long"/>
+            <arg column="name" javaType="java.lang.String"/>
+            <arg column="ext" javaType="java.lang.String"/>
+            <arg column="size_bytes" javaType="_long"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="text_chars" javaType="_int"/>
+            <arg column="error" javaType="java.lang.String"/>
+            <arg column="progress" javaType="_int"/>
+            <arg column="extraction_meta" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="attachmentColumns">
+        attachment_id, session_id, user_id, message_id, name, ext, size_bytes, storage_key,
+        text_chars, status, error, progress, extraction_meta, created_at
+    </sql>
+
+    <sql id="refColumns">
+        attachment_id, message_id, name, ext, size_bytes, status, text_chars, error, progress,
+        extraction_meta
+    </sql>
+
+    <insert id="insert"
+            parameterType="io.agentscope.examples.payroll.db.mapper.ChatAttachmentMapper$AttachmentInsert"
+            useGeneratedKeys="true" keyProperty="attachmentId" keyColumn="attachment_id">
+        INSERT INTO chat_attachments
+            (session_id, user_id, message_id, name, ext, size_bytes, storage_key, text_chars,
+             status, error, created_at)
+        VALUES (#{sessionId}, #{userId}, NULL, #{name}, #{ext}, #{sizeBytes}, #{storageKey}, 0,
+            #{status}, NULL, #{createdAt})
+    </insert>
+
+    <update id="markReady">
+        UPDATE chat_attachments
+        SET status = #{status}, text_chars = #{textChars}, error = NULL, progress = 100,
+            extraction_meta = #{extractionMeta,jdbcType=VARCHAR}
+        WHERE session_id = #{sessionId} AND attachment_id = #{attachmentId}
+    </update>
+
+    <update id="markParsing">
+        UPDATE chat_attachments
+        SET status = #{status}, text_chars = 0, error = NULL, progress = 0, extraction_meta = NULL
+        WHERE session_id = #{sessionId} AND attachment_id = #{attachmentId}
+          AND message_id IS NULL
+    </update>
+
+    <update id="updateProgress">
+        UPDATE chat_attachments SET progress = #{progress}
+        WHERE session_id = #{sessionId} AND attachment_id = #{attachmentId} AND status = #{status}
+    </update>
+
+    <update id="markFailed">
+        UPDATE chat_attachments
+        SET status = #{status}, error = #{error,jdbcType=VARCHAR},
+            extraction_meta = #{extractionMeta,jdbcType=VARCHAR}
+        WHERE session_id = #{sessionId} AND attachment_id = #{attachmentId}
+    </update>
+
+    <select id="find" resultMap="attachmentRowMap">
+        SELECT <include refid="attachmentColumns"/>
+        FROM chat_attachments WHERE session_id = #{sessionId} AND attachment_id = #{attachmentId}
+    </select>
+
+    <select id="findByStatus" resultMap="attachmentRowMap">
+        SELECT <include refid="attachmentColumns"/>
+        FROM chat_attachments WHERE status = #{status} ORDER BY attachment_id LIMIT #{limit}
+    </select>
+
+    <select id="pending" resultMap="attachmentRowMap">
+        SELECT <include refid="attachmentColumns"/>
+        FROM chat_attachments
+        WHERE session_id = #{sessionId} AND user_id = #{userId} AND message_id IS NULL
+        ORDER BY attachment_id
+    </select>
+
+    <select id="countPending" resultType="_int">
+        SELECT COUNT(*) FROM chat_attachments WHERE session_id = #{sessionId} AND message_id IS NULL
+    </select>
+
+    <update id="bindOne">
+        UPDATE chat_attachments SET message_id = #{messageId}
+        WHERE session_id = #{sessionId} AND user_id = #{userId} AND attachment_id = #{attachmentId}
+          AND message_id IS NULL AND status = #{status}
+    </update>
+
+    <delete id="deletePending">
+        DELETE FROM chat_attachments
+        WHERE session_id = #{sessionId} AND user_id = #{userId} AND attachment_id = #{attachmentId}
+          AND message_id IS NULL
+    </delete>
+
+    <select id="refsByMessage" resultMap="refRowMap">
+        SELECT attachment_id, message_id, name, ext, size_bytes, status, text_chars, error,
+               progress, NULL AS extraction_meta
+        FROM chat_attachments
+        WHERE session_id = #{sessionId} AND message_id IS NOT NULL
+        ORDER BY attachment_id
+    </select>
+
+    <select id="refs" resultMap="refRowMap">
+        SELECT <include refid="refColumns"/>
+        FROM chat_attachments
+        WHERE session_id = #{sessionId} AND message_id = #{messageId}
+        ORDER BY attachment_id
+    </select>
+
+    <delete id="deleteBySession">
+        DELETE FROM chat_attachments WHERE session_id = #{sessionId}
+    </delete>
+</mapper>

@@ -44,8 +44,9 @@ class AgentStatsServiceTest {
     @BeforeEach
     void setUp() {
         PayrollDatabase database = PayrollDatabase.inMemory("stats-" + System.nanoTime());
-        teamStore = new H2AgentTeamStore(database);
-        feedbackStore = PayrollMappers.forDatabase(database).chatFeedbackStore();
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        teamStore = mappers.agentTeamStore();
+        feedbackStore = mappers.chatFeedbackStore();
         service =
                 new AgentStatsService(
                         teamStore,

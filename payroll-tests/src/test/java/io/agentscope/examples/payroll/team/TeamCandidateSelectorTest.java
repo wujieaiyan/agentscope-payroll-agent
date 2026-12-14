@@ -25,8 +25,8 @@ class TeamCandidateSelectorTest {
     @DisplayName("每个角色最多保留 3 个候选，按统计得分排序")
     void ranksCandidatesByStatsAndCapsToTopThree() {
         PayrollDatabase database = PayrollDatabase.inMemory("selector-" + System.nanoTime());
-        H2AgentTeamStore teamStore = new H2AgentTeamStore(database);
         PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        H2AgentTeamStore teamStore = mappers.agentTeamStore();
         H2ChatStore chatStore = mappers.chatStore();
         H2ChatFeedbackStore feedbackStore = mappers.chatFeedbackStore();
         List<AgentDefinition> catalog =

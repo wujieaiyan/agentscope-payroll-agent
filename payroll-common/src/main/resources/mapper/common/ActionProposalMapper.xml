@@ -36,6 +36,36 @@
         result_json, error_message
     </sql>
 
+    <insert id="insert">
+        INSERT INTO chat_action_proposals (proposal_id, user_id, session_id, message_id,
+            agent_path, tool_name, params_json, summary, risk_level, safety_source, status,
+            idempotency_key, snapshot_hash, created_at, expires_at, confirmed_by,
+            confirmed_at, executed_at, result_json, error_message)
+        VALUES (#{proposalId}, #{userId}, #{sessionId}, #{messageId}, #{agentPath},
+            #{toolName},
+            <choose>
+                <when test="paramsJson != null and paramsJson != ''">
+                    #{paramsJson,jdbcType=CLOB}
+                </when>
+                <otherwise>NULL</otherwise>
+            </choose>,
+            #{summary}, #{riskLevel}, #{safetySource}, #{status},
+            #{idempotencyKey,jdbcType=VARCHAR}, #{snapshotHash,jdbcType=VARCHAR},
+            #{createdAt}, #{expiresAt},
+            <choose>
+                <when test="confirmedBy > 0">#{confirmedBy}</when>
+                <otherwise>NULL</otherwise>
+            </choose>,
+            #{confirmedAt}, #{executedAt},
+            <choose>
+                <when test="resultJson != null and resultJson != ''">
+                    #{resultJson,jdbcType=CLOB}
+                </when>
+                <otherwise>NULL</otherwise>
+            </choose>,
+            #{errorMessage,jdbcType=VARCHAR})
+    </insert>
+
     <select id="find" resultMap="proposalMap">
         SELECT <include refid="columns"/> FROM chat_action_proposals
         WHERE proposal_id = #{proposalId}
@@ -87,4 +117,8 @@
         SET status = 'CANCELED'
         WHERE session_id = #{sessionId} AND status = 'PENDING'
     </update>
+
+    <delete id="deleteBySession">
+        DELETE FROM chat_action_proposals WHERE session_id = #{sessionId}
+    </delete>
 </mapper>

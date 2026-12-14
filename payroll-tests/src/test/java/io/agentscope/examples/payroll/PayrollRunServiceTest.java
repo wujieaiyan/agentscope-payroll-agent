@@ -6,9 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.agentscope.examples.payroll.db.H2ApprovalStore;
-import io.agentscope.examples.payroll.db.H2PayrollRunStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.domain.EmailStatus;
 import io.agentscope.examples.payroll.domain.Employee;
@@ -45,9 +44,8 @@ class PayrollRunServiceTest {
         outputDir = Files.createTempDirectory("payroll-output-");
         services = PayrollServices.forDatabase(database, outputDir);
         runService = services.runService();
-        approvalService =
-                new ApprovalService(
-                        new H2ApprovalStore(database), new H2PayrollRunStore(database));
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        approvalService = new ApprovalService(mappers.approvalStore(), mappers.payrollRunStore());
     }
 
     /** 走完整审批链路：自动审批通过后返回批次 ID。 */

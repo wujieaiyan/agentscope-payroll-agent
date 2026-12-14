@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.db.H2ApprovalStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.ApprovalFlow;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import java.math.BigDecimal;
@@ -20,7 +21,10 @@ class H2ApprovalStoreTest {
 
     @BeforeEach
     void setUp() {
-        store = new H2ApprovalStore(PayrollDatabase.inMemory("flow-" + UUID.randomUUID()));
+        store =
+                PayrollMappers.forDatabase(
+                                PayrollDatabase.inMemory("flow-" + UUID.randomUUID()))
+                        .approvalStore();
     }
 
     @Test

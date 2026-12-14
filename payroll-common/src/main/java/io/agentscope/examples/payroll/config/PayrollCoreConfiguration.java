@@ -7,6 +7,7 @@ import io.agentscope.examples.payroll.db.H2ApprovalStore;
 import io.agentscope.examples.payroll.db.H2AuditStore;
 import io.agentscope.examples.payroll.db.H2ChatFeedbackStore;
 import io.agentscope.examples.payroll.db.ChatAttachmentStore;
+import io.agentscope.examples.payroll.db.ChatDataService;
 import io.agentscope.examples.payroll.db.EmployeeBindingStore;
 import io.agentscope.examples.payroll.db.H2ChatStore;
 import io.agentscope.examples.payroll.db.H2ChatTurnStore;
@@ -21,13 +22,28 @@ import io.agentscope.examples.payroll.db.JdbcAgentEvalRunStore;
 import io.agentscope.examples.payroll.db.ModelCredentialStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
 import io.agentscope.examples.payroll.db.mapper.ActionProposalMapper;
+import io.agentscope.examples.payroll.db.mapper.AdminMapper;
+import io.agentscope.examples.payroll.db.mapper.AgentDefinitionMapper;
+import io.agentscope.examples.payroll.db.mapper.AgentEvalRunMapper;
+import io.agentscope.examples.payroll.db.mapper.AgentTeamMapper;
+import io.agentscope.examples.payroll.db.mapper.ApprovalMapper;
 import io.agentscope.examples.payroll.db.mapper.AuditMapper;
+import io.agentscope.examples.payroll.db.mapper.ChatAttachmentMapper;
 import io.agentscope.examples.payroll.db.mapper.ChatFeedbackMapper;
+import io.agentscope.examples.payroll.db.mapper.ChatMapper;
+import io.agentscope.examples.payroll.db.mapper.ChatTurnMapper;
+import io.agentscope.examples.payroll.db.mapper.EmployeeBindingMapper;
+import io.agentscope.examples.payroll.db.mapper.HealthProbeMapper;
 import io.agentscope.examples.payroll.db.mapper.JobLeaseMapper;
 import io.agentscope.examples.payroll.db.mapper.LlmUsageMapper;
 import io.agentscope.examples.payroll.db.mapper.ModelCredentialMapper;
+import io.agentscope.examples.payroll.db.mapper.PayrollRepositoryMapper;
+import io.agentscope.examples.payroll.db.mapper.PayrollRunMapper;
+import io.agentscope.examples.payroll.db.mapper.PromptOverrideMapper;
 import io.agentscope.examples.payroll.db.mapper.SkillCreationOriginMapper;
 import io.agentscope.examples.payroll.db.mapper.SkillDataStateMapper;
+import io.agentscope.examples.payroll.db.mapper.SkillMapper;
+import io.agentscope.examples.payroll.db.mapper.UserProfileMapper;
 import io.agentscope.examples.payroll.domain.PayrollPolicy;
 import io.agentscope.examples.payroll.repository.AgentDefinitionRepository;
 import io.agentscope.examples.payroll.health.PayrollReadinessHealthIndicator;
@@ -98,6 +114,7 @@ import io.agentscope.examples.payroll.skill.SkillFileSettings;
 import io.agentscope.examples.payroll.skill.SkillImportService;
 import io.agentscope.examples.payroll.skill.SkillImportSettings;
 import io.agentscope.examples.payroll.skill.SkillTemplates;
+import io.agentscope.examples.payroll.skill.SkillWriteDao;
 import io.agentscope.examples.payroll.skill.JdbcSkillCreationOriginStore;
 import io.agentscope.examples.payroll.skill.JdbcSkillDataStateStore;
 import io.agentscope.core.skill.repository.AgentSkillRepository;
@@ -144,6 +161,7 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.DependsOn;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -232,26 +250,26 @@ public class PayrollCoreConfiguration {
     /** readiness 只查 DB + Redis；ES/Nacos 留在各自详情里，不参与摘流。 */
     @Bean(name = "payrollReadiness")
     public PayrollReadinessHealthIndicator payrollReadiness(
-            PayrollDatabase database,
+            HealthProbeMapper healthProbeMapper,
             RedisHealthProbe redisHealthProbe,
             DeploymentMode deploymentMode,
             @Value("${payroll.health.readiness-deps:db,redis}") String readinessDeps,
             MeterRegistry registry) {
         return new PayrollReadinessHealthIndicator(
-                database, redisHealthProbe, deploymentMode, readinessDeps, registry);
+                healthProbeMapper, redisHealthProbe, deploymentMode, readinessDeps, registry);
     }
 
     /** /health 的组件快照：db/redis/skills/es，只回状态，不暴露地址与账号。 */
     @Bean
     public RuntimeHealthService runtimeHealthService(
-            PayrollDatabase database,
+            HealthProbeMapper healthProbeMapper,
             RedisHealthProbe redisHealthProbe,
             DeploymentMode deploymentMode,
             SkillStore skillStore,
             VectorMemoryService vectorMemoryService,
             @Value("${payroll.health.skills-stale-seconds:300}") long skillsStaleSeconds) {
         return new RuntimeHealthService(
-                database,
+                healthProbeMapper,
                 redisHealthProbe,
                 deploymentMode,
                 skillStore,
@@ -301,8 +319,8 @@ public class PayrollCoreConfiguration {
     }
 
     @Bean
-    public H2ChatTurnStore chatTurnStore(PayrollDatabase database) {
-        return new H2ChatTurnStore(database);
+    public H2ChatTurnStore chatTurnStore(ChatMapper chatMapper, ChatTurnMapper turnMapper) {
+        return new H2ChatTurnStore(chatMapper, turnMapper);
     }
 
     /** 轮次租约：30 秒 TTL + 10 秒心跳，节点崩溃后可被其它实例接管。 */
@@ -425,8 +443,8 @@ public class PayrollCoreConfiguration {
     }
 
     @Bean
-    public H2PayrollRepository payrollRepository(PayrollDatabase database) {
-        return new H2PayrollRepository(database);
+    public H2PayrollRepository payrollRepository(PayrollRepositoryMapper mapper) {
+        return new H2PayrollRepository(mapper);
     }
 
     @Bean
@@ -439,8 +457,8 @@ public class PayrollCoreConfiguration {
     }
 
     @Bean
-    public H2PayrollRunStore payrollRunStore(PayrollDatabase database) {
-        return new H2PayrollRunStore(database);
+    public H2PayrollRunStore payrollRunStore(PayrollRunMapper mapper) {
+        return new H2PayrollRunStore(mapper);
     }
 
     @Bean
@@ -459,8 +477,8 @@ public class PayrollCoreConfiguration {
     }
 
     @Bean
-    public H2ApprovalStore approvalStore(PayrollDatabase database) {
-        return new H2ApprovalStore(database);
+    public H2ApprovalStore approvalStore(ApprovalMapper mapper) {
+        return new H2ApprovalStore(mapper);
     }
 
     @Bean
@@ -478,8 +496,8 @@ public class PayrollCoreConfiguration {
 
     /** M5.1：定义来源数据库时的持久化端口；Nacos 模式也注册，便于回滚演练。 */
     @Bean
-    public AgentDefinitionRepository agentDefinitionRepository(PayrollDatabase database) {
-        return new JdbcAgentDefinitionRepository(database);
+    public AgentDefinitionRepository agentDefinitionRepository(AgentDefinitionMapper mapper) {
+        return new JdbcAgentDefinitionRepository(mapper);
     }
 
     /**
@@ -547,25 +565,36 @@ public class PayrollCoreConfiguration {
         return new LocalDiskSkillBlobStore(root, maxBlobBytes);
     }
 
+    /** 技能写路径的事务组件：公开入口落盘 blob 后在这里登记版本、清单与指针。 */
+    @Bean
+    public SkillWriteDao skillWriteDao(SkillMapper mapper) {
+        return new SkillWriteDao(mapper);
+    }
+
     /**
      * 技能表仓储。Nacos 源也注册：§11.3 的切换前对账与 §11.4 的回滚演练都要在还没切库时读一次库，
      * 而构造本身不开连接——只有目录创建那一次落盘。
      */
     @Bean
-    public JdbcSkillStore jdbcSkillStore(PayrollDatabase database, SkillBlobStore skillBlobStore) {
-        return new JdbcSkillStore(database, skillBlobStore);
+    public JdbcSkillStore jdbcSkillStore(
+            PayrollDatabase database,
+            SkillMapper mapper,
+            SkillWriteDao writeDao,
+            SkillBlobStore skillBlobStore) {
+        return new JdbcSkillStore(
+                database, mapper, writeDao, skillBlobStore, SkillFileSettings.fromEnvironment());
     }
 
     /** 提示词覆盖（G2）：管理台写入与 runtime 快照刷新共用同一端口；默认开关关闭时只建实例不读行。 */
     @Bean
-    public PromptOverrideStore promptOverrideStore(PayrollDatabase database) {
-        return new JdbcPromptOverrideStore(database);
+    public PromptOverrideStore promptOverrideStore(PromptOverrideMapper mapper) {
+        return new JdbcPromptOverrideStore(mapper);
     }
 
     /** 效果评测记录（G5）：eval 用例写入、管理台只读；不参与在线保存路径。 */
     @Bean
-    public AgentEvalRunStore agentEvalRunStore(PayrollDatabase database) {
-        return new JdbcAgentEvalRunStore(database);
+    public AgentEvalRunStore agentEvalRunStore(AgentEvalRunMapper mapper) {
+        return new JdbcAgentEvalRunStore(mapper);
     }
 
     /** Nacos 侧技能注册表：现网默认源的管理面读写实现，也是 {@code @Primary SkillStore} 的取值之一。 */
@@ -804,12 +833,14 @@ public class PayrollCoreConfiguration {
         return new BCryptPasswordEncoder();
     }
 
+    /** 管理员引导在 Bean 创建期就要查库，必须排在 {@code payrollDatabase} 的 Flyway 迁移之后。 */
     @Bean
+    @DependsOn("payrollDatabase")
     public H2AdminRepository adminRepository(
-            PayrollDatabase database,
+            AdminMapper mapper,
             PasswordEncoder passwordEncoder,
             @Value("${payroll.auth.admin-password:admin123}") String adminPassword) {
-        H2AdminRepository repository = new H2AdminRepository(database);
+        H2AdminRepository repository = new H2AdminRepository(mapper);
         if (repository.ensureAdminUser(passwordEncoder.encode(adminPassword))) {
             if ("admin123".equals(adminPassword)) {
                 log.warn("已创建默认管理员 admin / admin123，请登录后立即修改密码");
@@ -821,23 +852,45 @@ public class PayrollCoreConfiguration {
     }
 
     @Bean
-    public H2ChatStore chatStore(PayrollDatabase database, H2ActionProposalStore actionProposalStore) {
-        return new H2ChatStore(database, actionProposalStore);
+    public ChatDataService chatDataService(
+            ChatMapper chatMapper,
+            ChatTurnMapper turnMapper,
+            ActionProposalMapper actionProposalMapper,
+            ChatAttachmentMapper chatAttachmentMapper,
+            AgentTeamMapper agentTeamMapper,
+            ChatFeedbackMapper chatFeedbackMapper) {
+        return new ChatDataService(
+                chatMapper,
+                turnMapper,
+                actionProposalMapper,
+                chatAttachmentMapper,
+                agentTeamMapper,
+                chatFeedbackMapper);
     }
 
     @Bean
-    public EmployeeBindingStore employeeBindingStore(PayrollDatabase database) {
-        return new EmployeeBindingStore(database);
+    public H2ChatStore chatStore(
+            ChatMapper chatMapper,
+            H2ActionProposalStore actionProposalStore,
+            ChatAttachmentStore chatAttachmentStore,
+            ChatDataService chatDataService) {
+        return new H2ChatStore(
+                chatMapper, actionProposalStore, chatAttachmentStore, chatDataService);
     }
 
     @Bean
-    public ChatAttachmentStore chatAttachmentStore(PayrollDatabase database) {
-        return new ChatAttachmentStore(database);
+    public EmployeeBindingStore employeeBindingStore(EmployeeBindingMapper mapper) {
+        return new EmployeeBindingStore(mapper);
     }
 
     @Bean
-    public UserProfileStore userProfileStore(PayrollDatabase database) {
-        return new H2UserProfileStore(database);
+    public ChatAttachmentStore chatAttachmentStore(ChatAttachmentMapper mapper) {
+        return new ChatAttachmentStore(mapper);
+    }
+
+    @Bean
+    public UserProfileStore userProfileStore(UserProfileMapper mapper) {
+        return new H2UserProfileStore(mapper);
     }
 
     /** 注入读路径的静态装配；开关关闭时读取一律返回空块，自助接口另行按开关拒绝。 */
@@ -884,8 +937,8 @@ public class PayrollCoreConfiguration {
     }
 
     @Bean
-    public H2AgentTeamStore agentTeamStore(PayrollDatabase database) {
-        return new H2AgentTeamStore(database);
+    public H2AgentTeamStore agentTeamStore(AgentTeamMapper mapper) {
+        return new H2AgentTeamStore(mapper);
     }
 
     @Bean

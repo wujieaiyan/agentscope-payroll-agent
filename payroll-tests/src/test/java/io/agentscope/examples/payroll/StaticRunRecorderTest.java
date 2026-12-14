@@ -35,8 +35,9 @@ class StaticRunRecorderTest {
     @BeforeEach
     void setUp() {
         PayrollDatabase database = PayrollDatabase.inMemory("static-run-" + System.nanoTime());
-        chatStore = PayrollMappers.forDatabase(database).chatStore();
-        teamStore = new H2AgentTeamStore(database);
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        chatStore = mappers.chatStore();
+        teamStore = mappers.agentTeamStore();
         chat = new StubChat(false);
     }
 

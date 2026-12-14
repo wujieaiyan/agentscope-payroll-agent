@@ -5,7 +5,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * docs/mybatis-migration-prd.md §5.0.1 的 29 行事务登记表（27 L2 + 2 L1）。
+ * docs/mybatis-migration-prd.md §5.0.1 的 39 行事务登记表（37 L2 + 2 L1）。
  *
  * <p>这是唯一权威副本：文档里的表与本文件必须逐条对应。{@code migrated=false} 表示该
  * store 尚未迁到 MyBatis，此时给它加 {@code @Transactional} 是错的——Spring 事务绑定的是
@@ -31,38 +31,49 @@ public final class TransactionRegistry {
 
     private static final String DB = "io.agentscope.examples.payroll.db.";
     private static final String SKILL = "io.agentscope.examples.payroll.skill.";
+    private static final String PROMPT = "io.agentscope.examples.payroll.prompt.";
 
     public static final List<Entry> ENTRIES =
             List.of(
                     entry("P1", DB + "H2ChatFeedbackStore", "upsert", Level.L2, "先查存在性 → INSERT / UPDATE", true),
                     entry("P1", DB + "DevTaskStore", "replacePlan", Level.L2, "DELETE 全量 → 批量插入；失败即计划被清空", true),
                     entry("P1", DB + "DevArtifactStore", "save", Level.L2, "nextVersion SELECT → INSERT", true),
-                    entry("P2", DB + "H2ChatTurnStore", "createWithUserMessage", Level.L2, "用户消息 → 轮次 → 会话时间"),
-                    entry("P2", DB + "H2ChatTurnStore", "nextFencing", Level.L2, "SELECT 最大值 → UPDATE/INSERT 计数器 → 回读"),
-                    entry("P2", DB + "H2ChatStore", "appendAssistant", Level.L2, "消息 → 提案 / 追溯 / 引用"),
-                    entry("P2", DB + "H2ChatStore", "appendTraces", Level.L2, "循环 INSERT 追溯"),
-                    entry("P2", DB + "H2ChatStore", "delete", Level.L1, "上移 ChatDataService；4 个 deleteForSession + 会话"),
-                    entry("P2", DB + "H2ChatStore", "clear", Level.L1, "上移 ChatDataService；现状无事务，语义改为全成全败"),
-                    entry("P2", DB + "ChatAttachmentStore", "bind", Level.L2, "循环条件 UPDATE"),
-                    entry("P2", DB + "H2AgentTeamStore", "markPrimary", Level.L2, "SELECT 运行 → 清主标记 → 置主标记"),
-                    entry("P2", DB + "H2PayrollRunStore", "createDraft", Level.L2, "批次 → 明细 → 失败行"),
-                    entry("P2", DB + "H2PayrollRunStore", "recordEmailResults", Level.L2, "明细批量 UPDATE → email_deliveries 批量 INSERT"),
-                    entry("P2", DB + "H2ApprovalStore", "createFlow", Level.L2, "INSERT 链 → 原子替换节点"),
-                    entry("P2", DB + "H2ApprovalStore", "updateFlow", Level.L2, "UPDATE 链 → 原子替换节点"),
-                    entry("P2", DB + "H2ApprovalStore", "deleteFlow", Level.L2, "DELETE 节点 → DELETE 链"),
-                    entry("P2", DB + "H2AdminRepository", "updateDepartment", Level.L2, "UPDATE 员工部门名 → UPDATE departments"),
-                    entry("P2", DB + "H2UserProfileStore", "upsert", Level.L2, "upsert 条目 → 回读"),
-                    entry("P2", DB + "H2UserProfileStore", "purge", Level.L2, "DELETE 条目 → DELETE 抽取记录"),
-                    entry("P2", DB + "H2UserProfileStore", "complete", Level.L2, "循环 upsert → 置抽取记录 DONE"),
-                    entry("P2", DB + "JdbcAgentDefinitionRepository", "save", Level.L2, "lockRevisions → INSERT / UPDATE"),
-                    entry("P2", DB + "JdbcAgentDefinitionRepository", "delete", Level.L2, "lockRevisions → DELETE"),
-                    entry("P2", DB + "JdbcAgentDefinitionRepository", "importIfEmpty", Level.L2, "lockRevisions → 循环 INSERT"),
-                    entry("P4", SKILL + "JdbcSkillStore", "rollback", Level.L2, "锁行 → 追加版本 → 重建清单"),
-                    entry("P4", SKILL + "JdbcSkillStore", "replaceFiles", Level.L2, "锁行 → 重建清单与 blob 指针"),
-                    entry("P4", SKILL + "JdbcSkillStore", "deleteFile", Level.L2, "锁行 → 删清单行 → 刷新定义"),
-                    entry("P4", SKILL + "JdbcSkillStore", "writeFile", Level.L2, "锁行 → 删旧行 → 写新行 → 刷新定义"),
-                    entry("P4", SKILL + "JdbcSkillStore", "delete", Level.L2, "删清单 → 删版本 → 删定义"),
-                    entry("P4", SKILL + "JdbcSkillStore", "write", Level.L2, "私有方法；P4 先拆公开入口再标注"));
+                    entry("P2", DB + "H2ChatTurnStore", "createWithUserMessage", Level.L2, "用户消息 → 轮次 → 会话时间", true),
+                    entry("P2", DB + "H2ChatTurnStore", "nextFencing", Level.L2, "SELECT 最大值 → UPDATE/INSERT 计数器 → 回读", true),
+                    entry("P2", DB + "H2ChatStore", "appendAssistant", Level.L2, "消息 → 提案 / 追溯 / 引用", true),
+                    entry("P2", DB + "H2ChatStore", "appendTraces", Level.L2, "循环 INSERT 追溯", true),
+                    entry("P2", DB + "ChatDataService", "delete", Level.L1, "跨会话子表 → 会话；同一事务全成全败", true),
+                    entry("P2", DB + "ChatDataService", "clear", Level.L1, "跨会话子表 → 重置上下文；原无事务，语义改为全成全败", true),
+                    entry("P2", DB + "ChatAttachmentStore", "bind", Level.L2, "循环条件 UPDATE", true),
+                    entry("P2", DB + "H2AgentTeamStore", "markPrimary", Level.L2, "SELECT 运行 → 清主标记 → 置主标记", true),
+                    entry("P2", DB + "H2PayrollRunStore", "createDraft", Level.L2, "批次 → 明细 → 失败行", true),
+                    entry("P2", DB + "H2PayrollRunStore", "recordEmailResults", Level.L2, "明细批量 UPDATE → email_deliveries 批量 INSERT", true),
+                    entry("P2", DB + "H2ApprovalStore", "createFlow", Level.L2, "INSERT 链 → 原子替换节点", true),
+                    entry("P2", DB + "H2ApprovalStore", "updateFlow", Level.L2, "UPDATE 链 → 原子替换节点", true),
+                    entry("P2", DB + "H2ApprovalStore", "deleteFlow", Level.L2, "DELETE 节点 → DELETE 链", true),
+                    entry("P2", DB + "H2AdminRepository", "updateDepartment", Level.L2, "UPDATE 员工部门名 → UPDATE departments", true),
+                    entry("P2", DB + "H2UserProfileStore", "upsert", Level.L2, "upsert 条目 → 回读", true),
+                    entry("P2", DB + "H2UserProfileStore", "purge", Level.L2, "DELETE 条目 → DELETE 抽取记录", true),
+                    entry("P2", DB + "H2UserProfileStore", "complete", Level.L2, "循环 upsert → 置抽取记录 DONE", true),
+                    entry("P2", DB + "EmployeeBindingStore", "upsert", Level.L2, "按 revision UPDATE → INSERT 兜底 → 回读", true),
+                    entry("P2", DB + "EmployeeBindingStore", "revoke", Level.L2, "按 revision 置 REVOKED → 回读", true),
+                    entry("P2", DB + "JdbcAgentDefinitionRepository", "save", Level.L2, "lockRevisions → INSERT / UPDATE", true),
+                    entry("P2", DB + "JdbcAgentDefinitionRepository", "delete", Level.L2, "lockRevisions → DELETE", true),
+                    entry("P2", DB + "JdbcAgentDefinitionRepository", "rollback", Level.L2, "lockRevisions → 恢复版本内容", true),
+                    entry("P2", DB + "JdbcAgentDefinitionRepository", "importIfEmpty", Level.L2, "lockRevisions → 循环 INSERT", true),
+                    entry("P2", PROMPT + "JdbcPromptOverrideStore", "save", Level.L2, "lockRevisions → INSERT / UPDATE", true),
+                    entry("P2", PROMPT + "JdbcPromptOverrideStore", "rollback", Level.L2, "lockRevisions → 恢复版本内容", true),
+                    entry("P2", PROMPT + "JdbcPromptOverrideStore", "clear", Level.L2, "lockRevisions → DELETE", true),
+                    entry("M5", SKILL + "SkillWriteDao", "write", Level.L2, "锁定义行 → 版本/清单/blob 指针 → 定义派生列", true),
+                    entry("M5", SKILL + "SkillWriteDao", "replaceFiles", Level.L2, "锁行 → 重建清单与 blob 指针", true),
+                    entry("M5", SKILL + "SkillWriteDao", "deleteFile", Level.L2, "锁行 → 删清单行 → 刷新定义", true),
+                    entry("M5", SKILL + "SkillWriteDao", "writeFile", Level.L2, "锁行 → 删旧行 → 写新行 → 刷新定义", true),
+                    entry("M5", SKILL + "SkillWriteDao", "delete", Level.L2, "删清单 → 删版本 → 删定义", true),
+                    entry("M5", SKILL + "SkillWriteDao", "rollback", Level.L2, "锁行 → 追加版本 → 重建清单", true),
+                    entry("M5", SKILL + "SkillWriteDao", "stagePublish", Level.L2, "锁行 → 追加版本 → upsert 待审行", true),
+                    entry("M5", SKILL + "SkillWriteDao", "approvePublish", Level.L2, "前移指针 → 派生列 → 终态标记", true),
+                    entry("M5", SKILL + "SkillWriteDao", "rejectPublish", Level.L2, "锁待审行 → 终态标记", true),
+                    entry("M5", SKILL + "SkillWriteDao", "withdrawPublish", Level.L2, "锁待审行 → 终态标记", true));
 
     private TransactionRegistry() {
     }

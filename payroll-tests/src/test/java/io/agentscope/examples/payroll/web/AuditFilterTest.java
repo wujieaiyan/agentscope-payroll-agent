@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.agentscope.examples.payroll.db.H2AdminRepository;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
 import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AuditEntry;
@@ -38,7 +37,7 @@ class AuditFilterTest {
         auditService = new AuditService(PayrollMappers.forDatabase(database).auditStore(), 180);
         AuthService authService =
                 new AuthService(
-                        new H2AdminRepository(database),
+                        PayrollMappers.forDatabase(database).adminRepository(),
                         new BCryptPasswordEncoder(),
                         false);
         filter = new AuditFilter(auditService, authService);

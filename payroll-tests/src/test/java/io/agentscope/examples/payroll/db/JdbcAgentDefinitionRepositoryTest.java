@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AgentDefinition;
 import io.agentscope.examples.payroll.domain.PayrollConflictException;
 import io.agentscope.examples.payroll.domain.PayrollException;
@@ -25,12 +26,12 @@ import org.junit.jupiter.api.Test;
 class JdbcAgentDefinitionRepositoryTest {
 
     private PayrollDatabase database;
-    private JdbcAgentDefinitionRepository repository;
+    private AgentDefinitionRepository repository;
 
     @BeforeEach
     void setUp() {
         database = PayrollDatabase.inMemory("agent-def-" + System.nanoTime());
-        repository = new JdbcAgentDefinitionRepository(database);
+        repository = PayrollMappers.forDatabase(database).agentDefinitionRepository();
     }
 
     @Test

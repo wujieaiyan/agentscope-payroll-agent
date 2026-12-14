@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.agent.AgentEvalRunStore;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -16,7 +17,9 @@ class AgentEvalRunStoreTest {
 
     @BeforeEach
     void setUp() {
-        store = new JdbcAgentEvalRunStore(PayrollDatabase.inMemory("eval-run-" + System.nanoTime()));
+        store =
+                PayrollMappers.forDatabase(PayrollDatabase.inMemory("eval-run-" + System.nanoTime()))
+                        .agentEvalRunStore();
     }
 
     @Test

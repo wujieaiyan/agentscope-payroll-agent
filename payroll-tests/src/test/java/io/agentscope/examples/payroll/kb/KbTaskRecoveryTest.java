@@ -9,8 +9,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.agentscope.examples.payroll.db.H2AdminRepository;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import io.agentscope.examples.payroll.kb.KbEnums.DocStatus;
@@ -40,6 +40,7 @@ class KbTaskRecoveryTest {
             new AuthUser(7L, "kbowner", "库管理员", "ADMIN", "管理员", null, null, Set.of());
 
     private PayrollDatabase database;
+    private PayrollMappers mappers;
     private KbTaskStore taskStore;
     private KbDocumentStore documentStore;
     private RecordingExecutor executor;
@@ -49,8 +50,9 @@ class KbTaskRecoveryTest {
     @BeforeEach
     void setUp() {
         database = PayrollDatabase.inMemory("kb-recovery-" + UUID.randomUUID());
-        taskStore = new KbTaskStore(database);
-        documentStore = new KbDocumentStore(database);
+        mappers = PayrollMappers.forDatabase(database);
+        taskStore = mappers.kbTaskStore();
+        documentStore = mappers.kbDocumentStore();
         executor = new RecordingExecutor();
         ingestService = mock(KbIngestService.class);
         service =
@@ -60,7 +62,7 @@ class KbTaskRecoveryTest {
                         mock(KbSeriesService.class),
                         mock(KbPermissionService.class),
                         ingestService,
-                        new H2AdminRepository(database),
+                        mappers.adminRepository(),
                         mock(AuditService.class),
                         new ObjectMapper(),
                         executor,
@@ -214,7 +216,7 @@ class KbTaskRecoveryTest {
                         mock(KbSeriesService.class),
                         mock(KbPermissionService.class),
                         ingestService,
-                        new H2AdminRepository(database),
+                        mappers.adminRepository(),
                         mock(AuditService.class),
                         new ObjectMapper(),
                         closed,

@@ -1,0 +1,243 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.AgentTeamMapper">
+
+    <resultMap id="runRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.AgentTeamMapper$RunRow">
+        <constructor>
+            <arg column="run_id" javaType="_long"/>
+            <arg column="plan_id" javaType="java.lang.String"/>
+            <arg column="session_id" javaType="_long"/>
+            <arg column="message_id" javaType="_long"/>
+            <arg column="user_id" javaType="_long"/>
+            <arg column="run_mode" javaType="java.lang.String"/>
+            <arg column="task_type" javaType="java.lang.String"/>
+            <arg column="template_id" javaType="java.lang.String"/>
+            <arg column="plan_json" javaType="java.lang.String"/>
+            <arg column="catalog_snapshot_json" javaType="java.lang.String"/>
+            <arg column="score_snapshot_json" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="fallback_reason" javaType="java.lang.String"/>
+            <arg column="baseline_run_id" javaType="java.lang.Long"/>
+            <arg column="fallback_of_run_id" javaType="java.lang.Long"/>
+            <arg column="retry_of_run_id" javaType="java.lang.Long"/>
+            <arg column="is_primary" javaType="_boolean"/>
+            <arg column="total_ms" javaType="_long"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+            <arg column="closed_at" javaType="java.time.LocalDateTime"/>
+            <arg column="archived_at" javaType="java.time.LocalDateTime"/>
+            <arg column="deleted_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="recordRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.AgentTeamMapper$RecordRow">
+        <constructor>
+            <arg column="record_id" javaType="_long"/>
+            <arg column="run_id" javaType="_long"/>
+            <arg column="node_id" javaType="java.lang.String"/>
+            <arg column="stage_key" javaType="java.lang.String"/>
+            <arg column="agent_id" javaType="java.lang.String"/>
+            <arg column="agent_role" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="tool_calls" javaType="_int"/>
+            <arg column="tool_errors" javaType="_int"/>
+            <arg column="validation_passed" javaType="java.lang.Boolean"/>
+            <arg column="output_chars" javaType="_int"/>
+            <arg column="duration_ms" javaType="_long"/>
+            <arg column="trace_ids_json" javaType="java.lang.String"/>
+            <arg column="input_digest" javaType="java.lang.String"/>
+            <arg column="message_json" javaType="java.lang.String"/>
+            <arg column="error_message" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="runRefRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.AgentTeamMapper$RunRefRow">
+        <constructor>
+            <arg column="session_id" javaType="_long"/>
+            <arg column="message_id" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="executedAgentRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.AgentTeamMapper$ExecutedAgentRow">
+        <constructor>
+            <arg column="message_id" javaType="_long"/>
+            <arg column="agent_id" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="runColumns">
+        run_id, plan_id, session_id, message_id, user_id, run_mode, task_type, template_id,
+        plan_json, catalog_snapshot_json, score_snapshot_json, status, fallback_reason,
+        baseline_run_id, fallback_of_run_id, retry_of_run_id, is_primary, total_ms,
+        created_at, closed_at, archived_at, deleted_at
+    </sql>
+
+    <sql id="recordColumns">
+        record_id, run_id, node_id, stage_key, agent_id, agent_role, status, tool_calls,
+        tool_errors, validation_passed, output_chars, duration_ms, trace_ids_json,
+        input_digest, message_json, error_message, created_at
+    </sql>
+
+    <insert id="insertRun"
+            parameterType="io.agentscope.examples.payroll.db.mapper.AgentTeamMapper$RunInsert"
+            useGeneratedKeys="true" keyProperty="runId" keyColumn="run_id">
+        INSERT INTO agent_team_runs
+            (plan_id, session_id, message_id, user_id, run_mode, task_type, template_id, plan_json,
+             catalog_snapshot_json, score_snapshot_json, status, fallback_reason, baseline_run_id,
+             fallback_of_run_id, retry_of_run_id, is_primary, total_ms, created_at)
+        VALUES (#{planId}, #{sessionId}, #{messageId}, #{userId}, #{runMode},
+            #{taskType,jdbcType=VARCHAR}, #{templateId,jdbcType=VARCHAR}, #{planJson},
+            #{catalogSnapshotJson,jdbcType=CLOB}, #{scoreSnapshotJson,jdbcType=CLOB}, #{status},
+            #{fallbackReason,jdbcType=VARCHAR}, #{baselineRunId,jdbcType=BIGINT},
+            #{fallbackOfRunId,jdbcType=BIGINT}, #{retryOfRunId,jdbcType=BIGINT}, #{primary},
+            #{totalMs}, #{createdAt})
+    </insert>
+
+    <update id="bindMessage">
+        UPDATE agent_team_runs SET message_id = #{messageId} WHERE run_id = #{runId}
+    </update>
+
+    <update id="linkFallback">
+        UPDATE agent_team_runs SET fallback_of_run_id = #{fallbackOfRunId} WHERE run_id = #{runId}
+    </update>
+
+    <update id="finishRun">
+        UPDATE agent_team_runs
+        SET status = #{status}, fallback_reason = #{fallbackReason,jdbcType=VARCHAR},
+            total_ms = #{totalMs}, closed_at = #{closedAt}
+        WHERE run_id = #{runId}
+    </update>
+
+    <select id="selectRunRef" resultMap="runRefRowMap">
+        SELECT session_id, message_id FROM agent_team_runs WHERE run_id = #{runId}
+    </select>
+
+    <update id="clearPrimary">
+        UPDATE agent_team_runs SET is_primary = FALSE
+        WHERE session_id = #{sessionId} AND message_id = #{messageId}
+    </update>
+
+    <update id="setPrimary">
+        UPDATE agent_team_runs SET is_primary = TRUE WHERE run_id = #{runId}
+    </update>
+
+    <select id="findRun" resultMap="runRowMap">
+        SELECT <include refid="runColumns"/> FROM agent_team_runs WHERE run_id = #{runId}
+    </select>
+
+    <select id="runs" resultMap="runRowMap">
+        SELECT <include refid="runColumns"/>
+        FROM agent_team_runs
+        WHERE session_id = #{sessionId} AND message_id = #{messageId} AND deleted_at IS NULL
+        ORDER BY run_id DESC
+    </select>
+
+    <select id="runsBySession" resultMap="runRowMap">
+        SELECT <include refid="runColumns"/>
+        FROM agent_team_runs
+        WHERE session_id = #{sessionId} AND deleted_at IS NULL
+        ORDER BY run_id DESC
+    </select>
+
+    <select id="shadowRunsSince" resultMap="runRowMap">
+        SELECT <include refid="runColumns"/>
+        FROM agent_team_runs
+        WHERE run_mode = #{mode} AND created_at &gt;= #{since} AND deleted_at IS NULL
+        ORDER BY run_id DESC
+    </select>
+
+    <select id="recentRuns" resultMap="runRowMap">
+        SELECT <include refid="runColumns"/>
+        FROM agent_team_runs
+        WHERE created_at &gt;= #{since} AND deleted_at IS NULL
+        <if test="mode != null">
+            AND run_mode = #{mode}
+        </if>
+        <if test="status != null">
+            AND status = #{status}
+        </if>
+        ORDER BY run_id DESC LIMIT #{limit}
+    </select>
+
+    <select id="findRuns" resultMap="runRowMap">
+        SELECT <include refid="runColumns"/>
+        FROM agent_team_runs
+        WHERE run_id IN
+        <foreach collection="runIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="primaryRun" resultMap="runRowMap">
+        SELECT <include refid="runColumns"/>
+        FROM agent_team_runs
+        WHERE session_id = #{sessionId} AND message_id = #{messageId} AND is_primary = TRUE
+              AND deleted_at IS NULL
+        ORDER BY run_id DESC LIMIT 1
+    </select>
+
+    <insert id="insertRecord"
+            parameterType="io.agentscope.examples.payroll.db.mapper.AgentTeamMapper$RecordInsert"
+            useGeneratedKeys="true" keyProperty="recordId" keyColumn="record_id">
+        INSERT INTO agent_run_records
+            (run_id, node_id, stage_key, agent_id, agent_role, status, tool_calls, tool_errors,
+             validation_passed, output_chars, duration_ms, trace_ids_json, input_digest,
+             message_json, error_message, created_at)
+        VALUES (#{runId}, #{nodeId}, #{stageKey,jdbcType=VARCHAR}, #{agentId,jdbcType=VARCHAR},
+            #{agentRole,jdbcType=VARCHAR}, #{status}, #{toolCalls}, #{toolErrors},
+            #{validationPassed,jdbcType=BOOLEAN}, #{outputChars}, #{durationMs},
+            #{traceIdsJson,jdbcType=CLOB}, #{inputDigest,jdbcType=VARCHAR},
+            #{messageJson,jdbcType=CLOB}, #{errorMessage,jdbcType=VARCHAR}, #{createdAt})
+    </insert>
+
+    <update id="attachTraceIds">
+        UPDATE agent_run_records SET trace_ids_json = #{traceIdsJson,jdbcType=CLOB}
+        WHERE record_id = #{recordId}
+    </update>
+
+    <select id="records" resultMap="recordRowMap">
+        SELECT <include refid="recordColumns"/>
+        FROM agent_run_records WHERE run_id = #{runId} ORDER BY record_id
+    </select>
+
+    <select id="recordsSince" resultMap="recordRowMap">
+        SELECT <include refid="recordColumns"/>
+        FROM agent_run_records
+        WHERE created_at &gt;= #{since}
+          AND run_id IN (SELECT run_id FROM agent_team_runs WHERE deleted_at IS NULL)
+        ORDER BY record_id DESC
+    </select>
+
+    <select id="primaryExecutedAgents" resultMap="executedAgentRowMap">
+        SELECT r.message_id, rec.agent_id
+        FROM agent_run_records rec
+        JOIN agent_team_runs r ON r.run_id = rec.run_id
+        WHERE r.is_primary = TRUE AND r.deleted_at IS NULL
+          AND rec.status &lt;&gt; #{skippedStatus}
+          AND rec.agent_id IS NOT NULL
+          AND r.message_id IN
+        <foreach collection="messageIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <update id="archiveExpired">
+        UPDATE agent_team_runs
+        SET archived_at = #{now}, deleted_at = #{now}
+        WHERE created_at &lt; #{cutoff} AND deleted_at IS NULL
+    </update>
+
+    <delete id="deleteRecordsBySession">
+        DELETE FROM agent_run_records
+        WHERE run_id IN (SELECT run_id FROM agent_team_runs WHERE session_id = #{sessionId})
+    </delete>
+
+    <delete id="deleteRunsBySession">
+        DELETE FROM agent_team_runs WHERE session_id = #{sessionId}
+    </delete>
+</mapper>

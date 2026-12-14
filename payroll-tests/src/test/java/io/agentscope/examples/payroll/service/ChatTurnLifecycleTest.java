@@ -55,8 +55,9 @@ class ChatTurnLifecycleTest {
     @BeforeEach
     void setUp() {
         database = PayrollDatabase.inMemory("chat-turn-" + System.nanoTime());
-        chatStore = PayrollMappers.forDatabase(database).chatStore();
-        turnStore = new H2ChatTurnStore(database);
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        chatStore = mappers.chatStore();
+        turnStore = mappers.chatTurnStore();
         sharedLeases = TurnLeaseService.disabled();
         sharedBus = new InMemoryTurnEventBus();
         sessionId = chatStore.create(USER_ID, "轮次会话").id();

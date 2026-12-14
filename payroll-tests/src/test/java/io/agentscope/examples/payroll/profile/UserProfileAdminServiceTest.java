@@ -34,7 +34,7 @@ class UserProfileAdminServiceTest {
     @BeforeEach
     void setUp() {
         database = PayrollDatabase.inMemory("profile-admin-" + System.nanoTime());
-        store = new H2UserProfileStore(database);
+        store = PayrollMappers.forDatabase(database).userProfileStore();
         auditStore = PayrollMappers.forDatabase(database).auditStore();
         service = new UserProfileAdminService(store, new AuditService(auditStore, 180), true);
     }

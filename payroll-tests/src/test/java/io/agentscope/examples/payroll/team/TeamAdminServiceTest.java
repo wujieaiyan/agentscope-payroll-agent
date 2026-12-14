@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.db.H2AgentTeamStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AgentTeamRun;
 import java.time.LocalDateTime;
 import java.util.Set;
@@ -22,7 +23,7 @@ class TeamAdminServiceTest {
     @BeforeEach
     void setUp() {
         PayrollDatabase database = PayrollDatabase.inMemory("team-admin-" + System.nanoTime());
-        teamStore = new H2AgentTeamStore(database);
+        teamStore = PayrollMappers.forDatabase(database).agentTeamStore();
         adminService =
                 new TeamAdminService(
                         new TeamSettings(TeamMode.ACTIVE, 90, 14, 0.5D, Set.of(7L), Set.of()),

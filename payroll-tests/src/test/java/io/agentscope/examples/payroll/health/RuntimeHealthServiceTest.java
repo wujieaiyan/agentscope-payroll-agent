@@ -7,19 +7,17 @@ import static org.mockito.Mockito.mock;
 
 import io.agentscope.examples.payroll.config.DeploymentMode;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.mapper.HealthProbeMapper;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.memory.VectorMemoryService;
 import io.agentscope.examples.payroll.skill.JdbcSkillStore;
 import io.agentscope.examples.payroll.skill.LocalDiskSkillBlobStore;
 import io.agentscope.examples.payroll.skill.NacosSkillRegistry;
 import io.agentscope.examples.payroll.skill.NacosSkillSettings;
 import io.agentscope.examples.payroll.skill.SkillFileSettings;
-import com.zaxxer.hikari.HikariDataSource;
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
-import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Map;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -29,10 +27,9 @@ class RuntimeHealthServiceTest {
     @Test
     @DisplayName("组件快照只含状态，未配置的技能来源/Redis/ES 报 SKIPPED")
     void reportsComponentsWithoutAddresses() {
-        PayrollDatabase database = PayrollDatabase.inMemory("health-up-" + System.nanoTime());
         RuntimeHealthService service =
                 new RuntimeHealthService(
-                        database,
+                        probe(PayrollDatabase.inMemory("health-up-" + System.nanoTime())),
                         new RedisHealthProbe(null, DeploymentMode.SINGLE, null),
                         DeploymentMode.SINGLE,
                         disabledSkills(),
@@ -54,15 +51,13 @@ class RuntimeHealthServiceTest {
 
     @Test
     @DisplayName("DB 不可用整体 DOWN，调用方应返回 503")
-    void databaseFailureMarksOverallDown() throws Exception {
-        // 连接统一由 DataSource 提供，让取连直接失败即可模拟库不可达。
-        DataSource unreachable = mock(DataSource.class);
-        org.mockito.Mockito.when(unreachable.getConnection())
-                .thenThrow(new SQLException("模拟库不可达"));
-        PayrollDatabase database = databaseOver(unreachable);
+    void databaseFailureMarksOverallDown() {
+        HealthProbeMapper failing = mock(HealthProbeMapper.class);
+        org.mockito.Mockito.when(failing.ping())
+                .thenThrow(new IllegalStateException("模拟库不可达"));
         RuntimeHealthService service =
                 new RuntimeHealthService(
-                        database,
+                        failing,
                         new RedisHealthProbe(null, DeploymentMode.SINGLE, null),
                         DeploymentMode.SINGLE,
                         disabledSkills(),
@@ -109,7 +104,7 @@ class RuntimeHealthServiceTest {
         setLastSuccessfulListAt(skills, System.currentTimeMillis() - 600_000L);
         RuntimeHealthService service =
                 new RuntimeHealthService(
-                        PayrollDatabase.inMemory("health-skills-" + System.nanoTime()),
+                        probe(PayrollDatabase.inMemory("health-skills-" + System.nanoTime())),
                         new RedisHealthProbe(null, DeploymentMode.SINGLE, null),
                         DeploymentMode.SINGLE,
                         skills,
@@ -134,7 +129,7 @@ class RuntimeHealthServiceTest {
                         SkillFileSettings.defaults());
         RuntimeHealthService service =
                 new RuntimeHealthService(
-                        PayrollDatabase.inMemory("health-db-skills2-" + System.nanoTime()),
+                        probe(PayrollDatabase.inMemory("health-db-skills2-" + System.nanoTime())),
                         new RedisHealthProbe(null, DeploymentMode.SINGLE, null),
                         DeploymentMode.SINGLE,
                         skills,
@@ -151,12 +146,16 @@ class RuntimeHealthServiceTest {
 
     private RuntimeHealthService service(RedisHealthProbe probe, DeploymentMode mode) {
         return new RuntimeHealthService(
-                PayrollDatabase.inMemory("health-redis-" + System.nanoTime()),
+                probe(PayrollDatabase.inMemory("health-redis-" + System.nanoTime())),
                 probe,
                 mode,
                 disabledSkills(),
                 VectorMemoryService.disabled(),
                 300);
+    }
+
+    private static HealthProbeMapper probe(PayrollDatabase database) {
+        return PayrollMappers.forDatabase(database).healthProbeMapper();
     }
 
     /** Redis 不可达时：mock 模板调用即抛出，探针保持 reachable=false。 */
@@ -191,15 +190,6 @@ class RuntimeHealthServiceTest {
                         "",
                         Duration.ofSeconds(1),
                         Duration.ofSeconds(60)));
-    }
-
-    /** 绕过初始化，仅为健康探测造一个取连即失败的实例。 */
-    private static PayrollDatabase databaseOver(DataSource dataSource) throws Exception {
-        Constructor<PayrollDatabase> constructor =
-                PayrollDatabase.class.getDeclaredConstructor(
-                        DataSource.class, String.class, HikariDataSource.class);
-        constructor.setAccessible(true);
-        return constructor.newInstance(dataSource, "jdbc:h2:mem:health-missing", null);
     }
 
     private static void setLastSuccessfulListAt(NacosSkillRegistry registry, long value)

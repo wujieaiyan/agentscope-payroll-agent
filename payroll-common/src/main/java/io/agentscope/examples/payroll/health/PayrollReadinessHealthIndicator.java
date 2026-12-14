@@ -1,11 +1,9 @@
 package io.agentscope.examples.payroll.health;
 
 import io.agentscope.examples.payroll.config.DeploymentMode;
-import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.mapper.HealthProbeMapper;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
-import java.sql.Connection;
-import java.sql.SQLException;
 import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Set;
@@ -21,7 +19,7 @@ import org.springframework.boot.actuate.health.HealthIndicator;
  */
 public final class PayrollReadinessHealthIndicator implements HealthIndicator {
 
-    private final PayrollDatabase database;
+    private final HealthProbeMapper probe;
     private final RedisHealthProbe redis;
     private final DeploymentMode mode;
     private final Set<String> deps;
@@ -30,12 +28,12 @@ public final class PayrollReadinessHealthIndicator implements HealthIndicator {
     private final AtomicInteger redisFailing = new AtomicInteger(0);
 
     public PayrollReadinessHealthIndicator(
-            PayrollDatabase database,
+            HealthProbeMapper probe,
             RedisHealthProbe redis,
             DeploymentMode mode,
             String readinessDeps,
             MeterRegistry registry) {
-        this.database = database;
+        this.probe = probe;
         this.redis = redis;
         this.mode = mode == null ? DeploymentMode.SINGLE : mode;
         this.deps = parseDeps(readinessDeps);
@@ -91,9 +89,9 @@ public final class PayrollReadinessHealthIndicator implements HealthIndicator {
     }
 
     private String checkDatabase() {
-        try (Connection connection = database.connection()) {
-            return connection.isValid(2) ? "UP" : "DOWN";
-        } catch (SQLException | RuntimeException e) {
+        try {
+            return probe.pingReadiness() == null ? "DOWN" : "UP";
+        } catch (RuntimeException e) {
             return "DOWN";
         }
     }

@@ -51,8 +51,9 @@ class InternalTurnControllerTest {
     @BeforeEach
     void setUp() {
         database = PayrollDatabase.inMemory("internal-turn-" + System.nanoTime());
-        chatStore = PayrollMappers.forDatabase(database).chatStore();
-        turnStore = new H2ChatTurnStore(database);
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        chatStore = mappers.chatStore();
+        turnStore = mappers.chatTurnStore();
         leases = TurnLeaseService.disabled();
         bus = new InMemoryTurnEventBus();
         registry = new SimpleMeterRegistry();

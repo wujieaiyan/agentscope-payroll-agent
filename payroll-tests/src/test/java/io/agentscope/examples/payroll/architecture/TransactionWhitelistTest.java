@@ -28,8 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * docs/mybatis-migration-prd.md §5.0.1：@Transactional 只能出现在登记表 migrated=true 的行上。
  *
- * <p>P0 阶段集合为空（试点两个仓储都是 L3）。给未迁移 store 加注解不仅不生效，还会多占一条
- * 连接，因此「多一个」与「少一个」都判失败。
+ * <p>已迁移 store 的 {@code @Transactional} 与登记表逐条相等；给未迁移 store 加注解不仅不生效，
+ * 还会多占一条连接，因此「多一个」与「少一个」都判失败。
  */
 class TransactionWhitelistTest {
 
@@ -40,9 +40,9 @@ class TransactionWhitelistTest {
     };
 
     @Test
-    @DisplayName("登记表 29 行且方法键唯一")
-    void registryHas29UniqueMethods() {
-        assertEquals(29, TransactionRegistry.ENTRIES.size());
+    @DisplayName("登记表 39 行且方法键唯一")
+    void registryHas39UniqueMethods() {
+        assertEquals(39, TransactionRegistry.ENTRIES.size());
         assertEquals(
                 TransactionRegistry.ENTRIES.size(), TransactionRegistry.allKeys().size(),
                 "登记表存在重复的 store#method");
@@ -50,9 +50,45 @@ class TransactionWhitelistTest {
                 Set.of(
                         "io.agentscope.examples.payroll.db.H2ChatFeedbackStore#upsert",
                         "io.agentscope.examples.payroll.db.DevTaskStore#replacePlan",
-                        "io.agentscope.examples.payroll.db.DevArtifactStore#save"),
+                        "io.agentscope.examples.payroll.db.DevArtifactStore#save",
+                        "io.agentscope.examples.payroll.db.H2AdminRepository#updateDepartment",
+                        "io.agentscope.examples.payroll.db.H2UserProfileStore#upsert",
+                        "io.agentscope.examples.payroll.db.H2UserProfileStore#purge",
+                        "io.agentscope.examples.payroll.db.H2UserProfileStore#complete",
+                        "io.agentscope.examples.payroll.db.EmployeeBindingStore#upsert",
+                        "io.agentscope.examples.payroll.db.EmployeeBindingStore#revoke",
+                        "io.agentscope.examples.payroll.db.ChatAttachmentStore#bind",
+                        "io.agentscope.examples.payroll.db.H2AgentTeamStore#markPrimary",
+                        "io.agentscope.examples.payroll.db.H2PayrollRunStore#createDraft",
+                        "io.agentscope.examples.payroll.db.H2PayrollRunStore#recordEmailResults",
+                        "io.agentscope.examples.payroll.db.H2ApprovalStore#createFlow",
+                        "io.agentscope.examples.payroll.db.H2ApprovalStore#updateFlow",
+                        "io.agentscope.examples.payroll.db.H2ApprovalStore#deleteFlow",
+                        "io.agentscope.examples.payroll.db.JdbcAgentDefinitionRepository#save",
+                        "io.agentscope.examples.payroll.db.JdbcAgentDefinitionRepository#delete",
+                        "io.agentscope.examples.payroll.db.JdbcAgentDefinitionRepository#rollback",
+                        "io.agentscope.examples.payroll.db.JdbcAgentDefinitionRepository#importIfEmpty",
+                        "io.agentscope.examples.payroll.prompt.JdbcPromptOverrideStore#save",
+                        "io.agentscope.examples.payroll.prompt.JdbcPromptOverrideStore#rollback",
+                        "io.agentscope.examples.payroll.prompt.JdbcPromptOverrideStore#clear",
+                        "io.agentscope.examples.payroll.db.H2ChatTurnStore#createWithUserMessage",
+                        "io.agentscope.examples.payroll.db.H2ChatTurnStore#nextFencing",
+                        "io.agentscope.examples.payroll.db.H2ChatStore#appendAssistant",
+                        "io.agentscope.examples.payroll.db.H2ChatStore#appendTraces",
+                        "io.agentscope.examples.payroll.db.ChatDataService#delete",
+                        "io.agentscope.examples.payroll.db.ChatDataService#clear",
+                        "io.agentscope.examples.payroll.skill.SkillWriteDao#write",
+                        "io.agentscope.examples.payroll.skill.SkillWriteDao#replaceFiles",
+                        "io.agentscope.examples.payroll.skill.SkillWriteDao#deleteFile",
+                        "io.agentscope.examples.payroll.skill.SkillWriteDao#writeFile",
+                        "io.agentscope.examples.payroll.skill.SkillWriteDao#delete",
+                        "io.agentscope.examples.payroll.skill.SkillWriteDao#rollback",
+                        "io.agentscope.examples.payroll.skill.SkillWriteDao#stagePublish",
+                        "io.agentscope.examples.payroll.skill.SkillWriteDao#approvePublish",
+                        "io.agentscope.examples.payroll.skill.SkillWriteDao#rejectPublish",
+                        "io.agentscope.examples.payroll.skill.SkillWriteDao#withdrawPublish"),
                 TransactionRegistry.migratedKeys(),
-                "M2 批次 5 起，H2ChatFeedbackStore#upsert 与研发域两处多语句方法已迁移");
+                "M3a + M3b + M3c + M5 批次：管理、画像、绑定、智能体定义、提示词、批次/审批/团队/附件、对话轮次、对话核心与技能写路径的多语句方法已迁移");
     }
 
     @Test

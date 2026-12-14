@@ -1,11 +1,8 @@
 package io.agentscope.examples.payroll.db;
 
 import io.agentscope.examples.payroll.db.mapper.ActionProposalMapper;
+import io.agentscope.examples.payroll.db.mapper.ActionProposalMapper.ProposalInsert;
 import io.agentscope.examples.payroll.domain.ActionProposal;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.SQLException;
-import java.sql.Types;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -14,8 +11,7 @@ import java.util.Optional;
  * 写操作提案的持久化。状态流转全部使用条件 UPDATE（{@code WHERE status = 'PENDING'}），
  * 只有真正更新到的请求才继续执行，因此重复确认与多标签页并发点击天然幂等。
  *
- * <p>{@link #insert} / {@link #deleteForSession} 仍是接收外部连接的静态方法：调用方
- * {@link H2ChatStore} 把它们纳入自己的事务，待 M3 该仓储迁到 Mapper 后一并收回。
+ * <p>{@link #insert} 在助手消息落库的同一事务内调用，由 {@code H2ChatStore} 提供事务边界。
  */
 public final class H2ActionProposalStore {
 
@@ -36,48 +32,30 @@ public final class H2ActionProposalStore {
     }
 
     /** 助手消息落库时与消息同事务写入提案，避免“有卡片无消息”的半条记录。 */
-    static void insert(
-            Connection connection,
-            long sessionId,
-            long messageId,
-            ActionProposal proposal,
-            LocalDateTime now)
-            throws SQLException {
-        String sql =
-                """
-                INSERT INTO chat_action_proposals (proposal_id, user_id, session_id, message_id,
-                    agent_path, tool_name, params_json, summary, risk_level, safety_source, status,
-                    idempotency_key, snapshot_hash, created_at, expires_at, confirmed_by,
-                    confirmed_at, executed_at, result_json, error_message)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """;
-        try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, proposal.proposalId());
-            statement.setLong(2, proposal.userId());
-            statement.setLong(3, sessionId);
-            statement.setLong(4, messageId);
-            statement.setString(5, proposal.agentPath());
-            statement.setString(6, proposal.toolName());
-            setClob(statement, 7, proposal.paramsJson());
-            statement.setString(8, proposal.summary());
-            statement.setString(9, proposal.riskLevel());
-            statement.setString(10, proposal.safetySource());
-            statement.setString(11, proposal.status());
-            statement.setString(12, proposal.idempotencyKey());
-            statement.setString(13, proposal.snapshotHash());
-            statement.setObject(14, now);
-            statement.setObject(15, proposal.expiresAt());
-            if (proposal.confirmedBy() > 0) {
-                statement.setLong(16, proposal.confirmedBy());
-            } else {
-                statement.setNull(16, Types.BIGINT);
-            }
-            statement.setObject(17, proposal.confirmedAt());
-            statement.setObject(18, proposal.executedAt());
-            setClob(statement, 19, proposal.resultJson());
-            statement.setString(20, proposal.errorMessage());
-            statement.executeUpdate();
-        }
+    public void insert(
+            long sessionId, long messageId, ActionProposal proposal, LocalDateTime now) {
+        mapper.insert(
+                new ProposalInsert(
+                        proposal.proposalId(),
+                        proposal.userId(),
+                        sessionId,
+                        messageId,
+                        proposal.agentPath(),
+                        proposal.toolName(),
+                        proposal.paramsJson(),
+                        proposal.summary(),
+                        proposal.riskLevel(),
+                        proposal.safetySource(),
+                        proposal.status(),
+                        proposal.idempotencyKey(),
+                        proposal.snapshotHash(),
+                        now,
+                        proposal.expiresAt(),
+                        proposal.confirmedBy(),
+                        proposal.confirmedAt(),
+                        proposal.executedAt(),
+                        proposal.resultJson(),
+                        proposal.errorMessage()));
     }
 
     /** PENDING → CONFIRMED；返回 true 表示本次请求真正赢得了执行权。 */
@@ -112,26 +90,7 @@ public final class H2ActionProposalStore {
         return mapper.cancelPendingForSession(sessionId);
     }
 
-    /** 会话删除时的物理清理；与消息、trace、团队数据同一事务。 */
-    static void deleteForSession(Connection connection, long sessionId) throws SQLException {
-        try (PreparedStatement statement =
-                connection.prepareStatement(
-                        "DELETE FROM chat_action_proposals WHERE session_id = ?")) {
-            statement.setLong(1, sessionId);
-            statement.executeUpdate();
-        }
-    }
-
     private static String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value;
-    }
-
-    private static void setClob(PreparedStatement statement, int index, String value)
-            throws SQLException {
-        if (value == null || value.isBlank()) {
-            statement.setNull(index, Types.CLOB);
-        } else {
-            statement.setString(index, value);
-        }
     }
 }

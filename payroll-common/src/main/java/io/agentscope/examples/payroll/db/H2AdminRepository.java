@@ -1,5 +1,13 @@
 package io.agentscope.examples.payroll.db;
 
+import io.agentscope.examples.payroll.db.mapper.AdminMapper;
+import io.agentscope.examples.payroll.db.mapper.AdminMapper.AccountRow;
+import io.agentscope.examples.payroll.db.mapper.AdminMapper.AuthRow;
+import io.agentscope.examples.payroll.db.mapper.AdminMapper.DepartmentInsert;
+import io.agentscope.examples.payroll.db.mapper.AdminMapper.DepartmentRow;
+import io.agentscope.examples.payroll.db.mapper.AdminMapper.RoleRow;
+import io.agentscope.examples.payroll.db.mapper.AdminMapper.UserInsert;
+import io.agentscope.examples.payroll.db.mapper.AdminMapper.UserRow;
 import io.agentscope.examples.payroll.domain.AppUser;
 import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.domain.Department;
@@ -8,11 +16,6 @@ import io.agentscope.examples.payroll.domain.Role;
 import io.agentscope.examples.payroll.domain.UserAccount;
 import io.agentscope.examples.payroll.support.JsonSupport;
 import io.agentscope.examples.payroll.support.Permissions;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -22,79 +25,42 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
-/** 用户、角色、部门与登录认证的 H2 仓储。 */
-public final class H2AdminRepository {
+/** 用户、角色、部门与登录认证的仓储：SQL 在 {@link AdminMapper}，这里保留校验与 JSON 清洗。 */
+public class H2AdminRepository {
 
     private static final Pattern USERNAME = Pattern.compile("[a-z0-9_.-]{3,32}");
     private static final Pattern ROLE_CODE = Pattern.compile("[A-Z][A-Z0-9_]{1,31}");
     private static final int MIN_PASSWORD = 6;
 
-    private static final String ROLE_SELECT =
-            """
-            SELECT r.code, r.name, r.description, r.permissions_json, r.builtin,
-                   (SELECT COUNT(*) FROM app_users u WHERE u.role_code = r.code) AS user_count
-            FROM roles r
-            """;
+    private final AdminMapper mapper;
 
-    private static final String USER_SELECT =
-            """
-            SELECT u.user_id, u.username, u.display_name, u.role_code, r.name AS role_name,
-                   u.department_id, d.name AS department_name, u.active,
-                   u.created_at, u.updated_at, u.last_login_at
-            FROM app_users u
-            LEFT JOIN roles r ON r.code = u.role_code
-            LEFT JOIN departments d ON d.department_id = u.department_id
-            """;
-
-    private static final String DEPARTMENT_SELECT =
-            """
-            SELECT d.department_id, d.name, d.description, d.active, d.created_at,
-                   (SELECT COUNT(*) FROM employees e WHERE e.department = d.name)
-                       AS employee_count,
-                   (SELECT COUNT(*) FROM app_users u WHERE u.department_id = d.department_id)
-                       AS user_count
-            FROM departments d
-            """;
-
-    private final PayrollDatabase database;
-
-    public H2AdminRepository(PayrollDatabase database) {
-        this.database = database;
+    public H2AdminRepository(AdminMapper mapper) {
+        this.mapper = mapper;
     }
 
     // ---------------------------------------------------------------- 角色
 
     public List<Role> roles() {
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(ROLE_SELECT + " ORDER BY r.builtin DESC, r.code");
-                ResultSet rs = statement.executeQuery()) {
-            List<Role> roles = new ArrayList<>();
-            while (rs.next()) {
-                roles.add(mapRole(rs));
-            }
-            return List.copyOf(roles);
-        } catch (SQLException e) {
-            throw new IllegalStateException("查询角色失败：" + e.getMessage(), e);
-        }
+        return call(
+                "查询角色失败：",
+                () -> mapper.roles().stream().map(H2AdminRepository::toRole).toList());
     }
 
     public Optional<Role> findRole(String code) {
         if (code == null || code.isBlank()) {
             return Optional.empty();
         }
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(ROLE_SELECT + " WHERE r.code = ?")) {
-            statement.setString(1, code.trim().toUpperCase(Locale.ROOT));
-            try (ResultSet rs = statement.executeQuery()) {
-                return rs.next() ? Optional.of(mapRole(rs)) : Optional.empty();
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("查询角色失败：" + e.getMessage(), e);
-        }
+        return call(
+                "查询角色失败：",
+                () ->
+                        Optional.ofNullable(mapper.findRole(code.trim().toUpperCase(Locale.ROOT)))
+                                .map(H2AdminRepository::toRole));
     }
 
     public Role createRole(String code, String name, String description, Set<String> permissions) {
@@ -102,22 +68,15 @@ public final class H2AdminRepository {
         if (findRole(normalized).isPresent()) {
             throw new PayrollException("角色编码已存在：" + normalized);
         }
-        String sql =
-                """
-                INSERT INTO roles (code, name, description, permissions_json, builtin, created_at)
-                VALUES (?, ?, ?, ?, FALSE, ?)
-                """;
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, normalized);
-            statement.setString(2, requireText(name, "角色名称", 64));
-            statement.setString(3, optionalText(description, 200));
-            statement.setString(4, JsonSupport.toJson(Permissions.sanitize(permissions)));
-            statement.setObject(5, LocalDateTime.now());
-            statement.executeUpdate();
-        } catch (SQLException e) {
-            throw new IllegalStateException("创建角色失败：" + e.getMessage(), e);
-        }
+        call(
+                "创建角色失败：",
+                () ->
+                        mapper.insertRole(
+                                normalized,
+                                requireText(name, "角色名称", 64),
+                                optionalText(description, 200),
+                                JsonSupport.toJson(Permissions.sanitize(permissions)),
+                                LocalDateTime.now()));
         return findRole(normalized).orElseThrow(() -> new IllegalStateException("角色保存后无法读取"));
     }
 
@@ -126,21 +85,14 @@ public final class H2AdminRepository {
         if (existing.builtin()) {
             throw new PayrollException("内置角色不允许修改");
         }
-        String sql =
-                """
-                UPDATE roles SET name = ?, description = ?, permissions_json = ?
-                WHERE code = ?
-                """;
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, requireText(name, "角色名称", 64));
-            statement.setString(2, optionalText(description, 200));
-            statement.setString(3, JsonSupport.toJson(Permissions.sanitize(permissions)));
-            statement.setString(4, existing.code());
-            statement.executeUpdate();
-        } catch (SQLException e) {
-            throw new IllegalStateException("更新角色失败：" + e.getMessage(), e);
-        }
+        call(
+                "更新角色失败：",
+                () ->
+                        mapper.updateRole(
+                                existing.code(),
+                                requireText(name, "角色名称", 64),
+                                optionalText(description, 200),
+                                JsonSupport.toJson(Permissions.sanitize(permissions))));
         return findRole(existing.code()).orElseThrow();
     }
 
@@ -152,48 +104,24 @@ public final class H2AdminRepository {
         if (role.userCount() > 0) {
             throw new PayrollException("仍有用户使用角色 " + role.code() + "，请先调整用户角色");
         }
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement("DELETE FROM roles WHERE code = ?")) {
-            statement.setString(1, role.code());
-            statement.executeUpdate();
-        } catch (SQLException e) {
-            throw new IllegalStateException("删除角色失败：" + e.getMessage(), e);
-        }
+        call("删除角色失败：", () -> mapper.deleteRole(role.code()));
     }
 
     // ---------------------------------------------------------------- 部门
 
     public List<Department> departments(boolean includeInactive) {
-        String sql =
-                DEPARTMENT_SELECT
-                        + (includeInactive ? "" : " WHERE d.active = TRUE")
-                        + " ORDER BY d.department_id";
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql);
-                ResultSet rs = statement.executeQuery()) {
-            List<Department> departments = new ArrayList<>();
-            while (rs.next()) {
-                departments.add(mapDepartment(rs));
-            }
-            return List.copyOf(departments);
-        } catch (SQLException e) {
-            throw new IllegalStateException("查询部门失败：" + e.getMessage(), e);
-        }
+        return call(
+                "查询部门失败：",
+                () ->
+                        mapper.departments(includeInactive).stream()
+                                .map(H2AdminRepository::toDepartment)
+                                .toList());
     }
 
     public Optional<Department> findDepartment(long id) {
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(
-                                DEPARTMENT_SELECT + " WHERE d.department_id = ?")) {
-            statement.setLong(1, id);
-            try (ResultSet rs = statement.executeQuery()) {
-                return rs.next() ? Optional.of(mapDepartment(rs)) : Optional.empty();
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("查询部门失败：" + e.getMessage(), e);
-        }
+        return call(
+                "查询部门失败：",
+                () -> Optional.ofNullable(mapper.findDepartment(id)).map(H2AdminRepository::toDepartment));
     }
 
     public Department createDepartment(String name, String description) {
@@ -201,29 +129,13 @@ public final class H2AdminRepository {
         if (departmentNameExists(normalized, null)) {
             throw new PayrollException("部门已存在：" + normalized);
         }
-        String sql =
-                """
-                INSERT INTO departments (name, description, active, created_at)
-                VALUES (?, ?, TRUE, ?)
-                """;
-        long id;
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            statement.setString(1, normalized);
-            statement.setString(2, optionalText(description, 200));
-            statement.setObject(3, LocalDateTime.now());
-            statement.executeUpdate();
-            try (ResultSet keys = statement.getGeneratedKeys()) {
-                keys.next();
-                id = keys.getLong(1);
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("创建部门失败：" + e.getMessage(), e);
-        }
-        return findDepartment(id).orElseThrow();
+        DepartmentInsert insert =
+                new DepartmentInsert(normalized, optionalText(description, 200), LocalDateTime.now());
+        call("创建部门失败：", () -> mapper.insertDepartment(insert));
+        return findDepartment(insert.getId()).orElseThrow();
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Department updateDepartment(
             long id, String name, String description, boolean active) {
         Department existing =
@@ -232,38 +144,15 @@ public final class H2AdminRepository {
         if (departmentNameExists(normalized, id)) {
             throw new PayrollException("部门已存在：" + normalized);
         }
-        try (Connection connection = database.connection()) {
-            connection.setAutoCommit(false);
-            try {
-                if (!existing.name().equals(normalized)) {
-                    try (PreparedStatement statement =
-                            connection.prepareStatement(
-                                    "UPDATE employees SET department = ? WHERE department = ?")) {
-                        statement.setString(1, normalized);
-                        statement.setString(2, existing.name());
-                        statement.executeUpdate();
+        call(
+                "更新部门失败：",
+                () -> {
+                    if (!existing.name().equals(normalized)) {
+                        mapper.updateEmployeesDepartment(normalized, existing.name());
                     }
-                }
-                try (PreparedStatement statement =
-                        connection.prepareStatement(
-                                """
-                                UPDATE departments SET name = ?, description = ?, active = ?
-                                WHERE department_id = ?
-                                """)) {
-                    statement.setString(1, normalized);
-                    statement.setString(2, optionalText(description, 200));
-                    statement.setBoolean(3, active);
-                    statement.setLong(4, id);
-                    statement.executeUpdate();
-                }
-                connection.commit();
-            } catch (SQLException | RuntimeException e) {
-                connection.rollback();
-                throw e;
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("更新部门失败：" + e.getMessage(), e);
-        }
+                    return mapper.updateDepartment(
+                            id, normalized, optionalText(description, 200), active);
+                });
         return findDepartment(id).orElseThrow();
     }
 
@@ -276,174 +165,66 @@ public final class H2AdminRepository {
         if (department.employeeCount() > 0) {
             throw new PayrollException("仍有员工归属部门 " + department.name() + "，请先调整员工档案");
         }
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(
-                                "DELETE FROM departments WHERE department_id = ?")) {
-            statement.setLong(1, id);
-            statement.executeUpdate();
-        } catch (SQLException e) {
-            throw new IllegalStateException("删除部门失败：" + e.getMessage(), e);
-        }
+        call("删除部门失败：", () -> mapper.deleteDepartment(id));
     }
 
     private boolean departmentNameExists(String name, Long excludeId) {
-        String sql =
-                excludeId == null
-                        ? "SELECT 1 FROM departments WHERE name = ?"
-                        : "SELECT 1 FROM departments WHERE name = ? AND department_id <> ?";
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, name);
-            if (excludeId != null) {
-                statement.setLong(2, excludeId);
-            }
-            try (ResultSet rs = statement.executeQuery()) {
-                return rs.next();
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("校验部门名称失败：" + e.getMessage(), e);
-        }
+        return call(
+                "校验部门名称失败：", () -> mapper.departmentNameExists(name, excludeId) != null);
     }
 
     // ---------------------------------------------------------------- 用户
 
     public List<AppUser> users() {
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(USER_SELECT + " ORDER BY u.user_id");
-                ResultSet rs = statement.executeQuery()) {
-            List<AppUser> users = new ArrayList<>();
-            while (rs.next()) {
-                users.add(mapUser(rs));
-            }
-            return List.copyOf(users);
-        } catch (SQLException e) {
-            throw new IllegalStateException("查询用户失败：" + e.getMessage(), e);
-        }
+        return call(
+                "查询用户失败：",
+                () -> mapper.users().stream().map(H2AdminRepository::toUser).toList());
     }
 
     public List<AppUser> findUsers(Collection<Long> ids) {
         if (ids == null || ids.isEmpty()) {
             return List.of();
         }
-        String placeholders = String.join(",", ids.stream().map(id -> "?").toList());
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(
-                                USER_SELECT + " WHERE u.user_id IN (" + placeholders + ")")) {
-            int index = 1;
-            for (Long id : ids) {
-                statement.setLong(index++, id);
-            }
-            try (ResultSet rs = statement.executeQuery()) {
-                List<AppUser> users = new ArrayList<>();
-                while (rs.next()) {
-                    users.add(mapUser(rs));
-                }
-                return List.copyOf(users);
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("查询用户失败：" + e.getMessage(), e);
-        }
+        return call(
+                "查询用户失败：",
+                () -> mapper.findUsers(new ArrayList<>(ids)).stream()
+                        .map(H2AdminRepository::toUser)
+                        .toList());
     }
 
     public Optional<AppUser> findUser(long id) {
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(USER_SELECT + " WHERE u.user_id = ?")) {
-            statement.setLong(1, id);
-            try (ResultSet rs = statement.executeQuery()) {
-                return rs.next() ? Optional.of(mapUser(rs)) : Optional.empty();
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("查询用户失败：" + e.getMessage(), e);
-        }
+        return call(
+                "查询用户失败：",
+                () -> Optional.ofNullable(mapper.findUser(id)).map(H2AdminRepository::toUser));
     }
 
     public Optional<UserAccount> findAccount(long id) {
-        String sql =
-                """
-                SELECT user_id, username, display_name, password_hash, role_code,
-                       department_id, active
-                FROM app_users WHERE user_id = ?
-                """;
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setLong(1, id);
-            try (ResultSet rs = statement.executeQuery()) {
-                return rs.next() ? Optional.of(mapAccount(rs)) : Optional.empty();
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("查询用户失败：" + e.getMessage(), e);
-        }
+        return call(
+                "查询用户失败：",
+                () ->
+                        Optional.ofNullable(mapper.findAccount(id))
+                                .map(H2AdminRepository::toAccount));
     }
 
     public Optional<UserAccount> findAccountByUsername(String username) {
         String normalized = normalizeUsername(username);
-        String sql =
-                """
-                SELECT user_id, username, display_name, password_hash, role_code,
-                       department_id, active
-                FROM app_users WHERE username = ?
-                """;
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, normalized);
-            try (ResultSet rs = statement.executeQuery()) {
-                return rs.next() ? Optional.of(mapAccount(rs)) : Optional.empty();
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("查询用户失败：" + e.getMessage(), e);
-        }
+        return call(
+                "查询用户失败：",
+                () ->
+                        Optional.ofNullable(mapper.findAccountByUsername(normalized))
+                                .map(H2AdminRepository::toAccount));
     }
 
     /** 是否需要先修改初始密码；未知用户按不需要处理。 */
     public boolean isPasswordChangeRequired(long id) {
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(
-                                "SELECT must_change_password FROM app_users WHERE user_id = ?")) {
-            statement.setLong(1, id);
-            try (ResultSet rs = statement.executeQuery()) {
-                return rs.next() && rs.getBoolean(1);
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("查询改密标记失败：" + e.getMessage(), e);
-        }
+        Boolean required = call("查询改密标记失败：", () -> mapper.passwordChangeRequired(id));
+        return required != null && required;
     }
 
     public Optional<AuthUser> findAuthUser(long id) {
-        String sql =
-                """
-                SELECT u.user_id, u.username, u.display_name, u.role_code, r.name AS role_name,
-                       u.department_id, d.name AS department_name, r.permissions_json
-                FROM app_users u
-                LEFT JOIN roles r ON r.code = u.role_code
-                LEFT JOIN departments d ON d.department_id = u.department_id
-                WHERE u.user_id = ? AND u.active = TRUE
-                """;
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setLong(1, id);
-            try (ResultSet rs = statement.executeQuery()) {
-                if (!rs.next()) {
-                    return Optional.empty();
-                }
-                return Optional.of(
-                        new AuthUser(
-                                rs.getLong("user_id"),
-                                rs.getString("username"),
-                                rs.getString("display_name"),
-                                rs.getString("role_code"),
-                                rs.getString("role_name"),
-                                nullableLong(rs, "department_id"),
-                                rs.getString("department_name"),
-                                permissions(rs.getString("permissions_json"))));
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("查询用户权限失败：" + e.getMessage(), e);
-        }
+        return call(
+                "查询用户权限失败：",
+                () -> Optional.ofNullable(mapper.findAuthUser(id)).map(H2AdminRepository::toAuthUser));
     }
 
     public AppUser createUser(
@@ -459,39 +240,19 @@ public final class H2AdminRepository {
         }
         requireRole(roleCode);
         requireDepartment(departmentId);
-        String sql =
-                """
-                INSERT INTO app_users
-                    (username, display_name, password_hash, role_code, department_id,
-                     active, must_change_password, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, TRUE, ?, ?, ?)
-                """;
-        long id;
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            statement.setString(1, normalized);
-            statement.setString(2, requireText(displayName, "姓名", 64));
-            statement.setString(3, passwordHash);
-            statement.setString(4, roleCode);
-            if (departmentId == null) {
-                statement.setNull(5, java.sql.Types.BIGINT);
-            } else {
-                statement.setLong(5, departmentId);
-            }
-            statement.setBoolean(6, mustChangePassword);
-            LocalDateTime now = LocalDateTime.now();
-            statement.setObject(7, now);
-            statement.setObject(8, now);
-            statement.executeUpdate();
-            try (ResultSet keys = statement.getGeneratedKeys()) {
-                keys.next();
-                id = keys.getLong(1);
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("创建用户失败：" + e.getMessage(), e);
-        }
-        return findUser(id).orElseThrow();
+        LocalDateTime now = LocalDateTime.now();
+        UserInsert insert =
+                new UserInsert(
+                        normalized,
+                        requireText(displayName, "姓名", 64),
+                        passwordHash,
+                        roleCode,
+                        departmentId,
+                        mustChangePassword,
+                        now,
+                        now);
+        call("创建用户失败：", () -> mapper.insertUser(insert));
+        return findUser(insert.getId()).orElseThrow();
     }
 
     public AppUser updateUser(
@@ -517,28 +278,16 @@ public final class H2AdminRepository {
         if (losesAdmin && target.active() && countActiveAdmins() <= 1) {
             throw new PayrollException("系统至少需要保留一名启用状态的管理员");
         }
-        String sql =
-                """
-                UPDATE app_users
-                SET display_name = ?, role_code = ?, department_id = ?, active = ?, updated_at = ?
-                WHERE user_id = ?
-                """;
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, requireText(displayName, "姓名", 64));
-            statement.setString(2, roleCode);
-            if (departmentId == null) {
-                statement.setNull(3, java.sql.Types.BIGINT);
-            } else {
-                statement.setLong(3, departmentId);
-            }
-            statement.setBoolean(4, active);
-            statement.setObject(5, LocalDateTime.now());
-            statement.setLong(6, id);
-            statement.executeUpdate();
-        } catch (SQLException e) {
-            throw new IllegalStateException("更新用户失败：" + e.getMessage(), e);
-        }
+        call(
+                "更新用户失败：",
+                () ->
+                        mapper.updateUser(
+                                id,
+                                requireText(displayName, "姓名", 64),
+                                roleCode,
+                                departmentId,
+                                active,
+                                LocalDateTime.now()));
         return findUser(id).orElseThrow();
     }
 
@@ -553,69 +302,26 @@ public final class H2AdminRepository {
     }
 
     private void updatePassword(long id, String passwordHash, boolean mustChangePassword) {
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(
-                                """
-                                UPDATE app_users
-                                SET password_hash = ?, must_change_password = ?, updated_at = ?
-                                WHERE user_id = ?
-                                """)) {
-            statement.setString(1, passwordHash);
-            statement.setBoolean(2, mustChangePassword);
-            statement.setObject(3, LocalDateTime.now());
-            statement.setLong(4, id);
-            statement.executeUpdate();
-        } catch (SQLException e) {
-            throw new IllegalStateException("更新密码失败：" + e.getMessage(), e);
-        }
+        call(
+                "更新密码失败：",
+                () ->
+                        mapper.updatePassword(
+                                id, passwordHash, mustChangePassword, LocalDateTime.now()));
     }
 
     public void touchLastLogin(long id) {
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(
-                                "UPDATE app_users SET last_login_at = ? WHERE user_id = ?")) {
-            statement.setObject(1, LocalDateTime.now());
-            statement.setLong(2, id);
-            statement.executeUpdate();
-        } catch (SQLException e) {
-            throw new IllegalStateException("更新登录时间失败：" + e.getMessage(), e);
-        }
+        call("更新登录时间失败：", () -> mapper.touchLastLogin(id, LocalDateTime.now()));
     }
 
     private int countActiveAdmins() {
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(
-                                """
-                                SELECT COUNT(*) FROM app_users
-                                WHERE role_code = ? AND active = TRUE
-                                """)) {
-            statement.setString(1, Permissions.ROLE_ADMIN);
-            try (ResultSet rs = statement.executeQuery()) {
-                rs.next();
-                return rs.getInt(1);
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("统计管理员失败：" + e.getMessage(), e);
-        }
+        return call(
+                "统计管理员失败：", () -> mapper.countActiveAdmins(Permissions.ROLE_ADMIN));
     }
 
     /** 首次启动时创建 admin 账号；已存在任何管理员时不覆盖。 */
     public boolean ensureAdminUser(String passwordHash) {
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(
-                                "SELECT 1 FROM app_users WHERE role_code = ? LIMIT 1")) {
-            statement.setString(1, Permissions.ROLE_ADMIN);
-            try (ResultSet rs = statement.executeQuery()) {
-                if (rs.next()) {
-                    return false;
-                }
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("检查管理员账号失败：" + e.getMessage(), e);
+        if (call("检查管理员账号失败：", () -> mapper.findAdmin(Permissions.ROLE_ADMIN)) != null) {
+            return false;
         }
         if (findAccountByUsername("admin").isPresent()) {
             return false;
@@ -688,56 +394,71 @@ public final class H2AdminRepository {
         return text;
     }
 
-    private static Role mapRole(ResultSet rs) throws SQLException {
+    private static <T> T call(String message, Supplier<T> action) {
+        try {
+            return action.get();
+        } catch (DataAccessException e) {
+            throw new IllegalStateException(message + e.getMessage(), e);
+        }
+    }
+
+    private static Role toRole(RoleRow row) {
         return new Role(
-                rs.getString("code"),
-                rs.getString("name"),
-                rs.getString("description"),
-                permissions(rs.getString("permissions_json")),
-                rs.getBoolean("builtin"),
-                rs.getInt("user_count"));
+                row.code(),
+                row.name(),
+                row.description(),
+                permissions(row.permissionsJson()),
+                row.builtin(),
+                row.userCount());
     }
 
-    private static Department mapDepartment(ResultSet rs) throws SQLException {
+    private static Department toDepartment(DepartmentRow row) {
         return new Department(
-                rs.getLong("department_id"),
-                rs.getString("name"),
-                rs.getString("description"),
-                rs.getBoolean("active"),
-                rs.getObject("created_at", LocalDateTime.class),
-                rs.getInt("employee_count"),
-                rs.getInt("user_count"));
+                row.id(),
+                row.name(),
+                row.description(),
+                row.active(),
+                row.createdAt(),
+                row.employeeCount(),
+                row.userCount());
     }
 
-    private static AppUser mapUser(ResultSet rs) throws SQLException {
+    private static AppUser toUser(UserRow row) {
         return new AppUser(
-                rs.getLong("user_id"),
-                rs.getString("username"),
-                rs.getString("display_name"),
-                rs.getString("role_code"),
-                rs.getString("role_name"),
-                nullableLong(rs, "department_id"),
-                rs.getString("department_name"),
-                rs.getBoolean("active"),
-                rs.getObject("created_at", LocalDateTime.class),
-                rs.getObject("updated_at", LocalDateTime.class),
-                rs.getObject("last_login_at", LocalDateTime.class));
+                row.id(),
+                row.username(),
+                row.displayName(),
+                row.roleCode(),
+                row.roleName(),
+                row.departmentId(),
+                row.departmentName(),
+                row.active(),
+                row.createdAt(),
+                row.updatedAt(),
+                row.lastLoginAt());
     }
 
-    private static UserAccount mapAccount(ResultSet rs) throws SQLException {
+    private static UserAccount toAccount(AccountRow row) {
         return new UserAccount(
-                rs.getLong("user_id"),
-                rs.getString("username"),
-                rs.getString("display_name"),
-                rs.getString("password_hash"),
-                rs.getString("role_code"),
-                nullableLong(rs, "department_id"),
-                rs.getBoolean("active"));
+                row.id(),
+                row.username(),
+                row.displayName(),
+                row.passwordHash(),
+                row.roleCode(),
+                row.departmentId(),
+                row.active());
     }
 
-    private static Long nullableLong(ResultSet rs, String column) throws SQLException {
-        long value = rs.getLong(column);
-        return rs.wasNull() ? null : value;
+    private static AuthUser toAuthUser(AuthRow row) {
+        return new AuthUser(
+                row.id(),
+                row.username(),
+                row.displayName(),
+                row.roleCode(),
+                row.roleName(),
+                row.departmentId(),
+                row.departmentName(),
+                permissions(row.permissionsJson()));
     }
 
     private static Set<String> permissions(String json) {

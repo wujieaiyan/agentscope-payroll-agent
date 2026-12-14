@@ -26,10 +26,23 @@ public final class MappedStatementVerifier {
      * 批次 4：SkillDataStateMapper 5 条 + SkillCreationOriginMapper 3 条；
      * 批次 5（研发域四表）：DevTaskMapper 10 条 + DevArtifactMapper 6 条 +
      * DevDeliveryMapper 4 条 + DevApprovalMapper 5 条；
-     * 批次 6（保留任务）：RetentionMapper 19 条。
+     * 批次 6（保留任务）：RetentionMapper 19 条；
+     * 治理批次：AgentDefinitionMapper 11 条 + PromptOverrideMapper 13 条 + AgentEvalRunMapper 4 条；
+     * 绑定批次：EmployeeBindingMapper 9 条；HealthProbeMapper 2 条；
+     * M3a（管理、画像、薪酬主数据）：AdminMapper 25 条 + UserProfileMapper 26 条 +
+     * PayrollRepositoryMapper 18 条。
+     * M3b（批次、审批、团队、附件）：PayrollRunMapper 13 条 + ApprovalMapper 19 条 +
+     * AgentTeamMapper 20 条 + ChatAttachmentMapper 13 条。
+     * M3c（对话核心）：ChatMapper 32 条 + ChatTurnMapper 18 条 +
+     * ActionProposalMapper 新增 insert/deleteBySession（8→10）+ ChatAttachmentMapper 新增 deleteBySession（13→14）+
+     * AgentTeamMapper 新增 deleteRecordsBySession/deleteRunsBySession（20→22）。
+     * M4（知识库）：KbSeriesMapper 8 条 + KbMemberMapper 10 条 + KbConfigMapper 6 条 +
+     * KbDirectoryMapper 12 条 + KbTagMapper 13 条 + KbDocumentMapper 17 条 +
+     * KbChunkMapper 17 条 + KbTaskMapper 17 条。
+     * M5（技能）：SkillMapper 39 条。
      * 每接入一个仓储批次，这里同步加数。
      */
-    public static final int EXPECTED_STATEMENTS = 83;
+    public static final int EXPECTED_STATEMENTS = 450;
 
     private static final String PROJECT_NAMESPACE = "io.agentscope.examples.payroll.";
     private static final Logger log = LoggerFactory.getLogger(MappedStatementVerifier.class);
