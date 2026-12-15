@@ -79,38 +79,6 @@ public record AgentDefinition(
                 List.of());
     }
 
-    /** 兼容未声明 tools 的存量配置与调用方。 */
-    public AgentDefinition(
-            String id,
-            String name,
-            String avatar,
-            String description,
-            List<String> tags,
-            List<String> skillIds,
-            String visibility,
-            String status,
-            String createdBy,
-            LocalDateTime createdAt,
-            LocalDateTime updatedAt,
-            List<String> capabilities,
-            AgentModelSettings model) {
-        this(
-                id,
-                name,
-                avatar,
-                description,
-                tags,
-                skillIds,
-                visibility,
-                status,
-                createdBy,
-                createdAt,
-                updatedAt,
-                capabilities,
-                List.of(),
-                model);
-    }
-
     /** 兼容未声明 model 的存量配置与调用方。 */
     public AgentDefinition(
             String id,
