@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.PayrollRepositoryMapper">
+
+    <resultMap id="employeeRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.PayrollRepositoryMapper$EmployeeRow">
+        <constructor>
+            <arg column="employee_id" javaType="java.lang.String"/>
+            <arg column="name" javaType="java.lang.String"/>
+            <arg column="department" javaType="java.lang.String"/>
+            <arg column="job_title" javaType="java.lang.String"/>
+            <arg column="base_salary" javaType="java.math.BigDecimal"/>
+            <arg column="position_allowance" javaType="java.math.BigDecimal"/>
+            <arg column="housing_fund_rate" javaType="java.math.BigDecimal"/>
+            <arg column="social_insurance_base" javaType="java.math.BigDecimal"/>
+            <arg column="special_additional_deduction" javaType="java.math.BigDecimal"/>
+            <arg column="hire_date" javaType="java.time.LocalDate"/>
+            <arg column="bank_account_masked" javaType="java.lang.String"/>
+            <arg column="email" javaType="java.lang.String"/>
+            <arg column="city" javaType="java.lang.String"/>
+            <arg column="active" javaType="_boolean"/>
+            <arg column="updated_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="attendanceRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.PayrollRepositoryMapper$AttendanceRow">
+        <constructor>
+            <arg column="employee_id" javaType="java.lang.String"/>
+            <arg column="period" javaType="java.lang.String"/>
+            <arg column="personal_leave_days" javaType="java.math.BigDecimal"/>
+            <arg column="sick_leave_days" javaType="java.math.BigDecimal"/>
+            <arg column="absent_days" javaType="java.math.BigDecimal"/>
+            <arg column="weekday_overtime_hours" javaType="java.math.BigDecimal"/>
+            <arg column="rest_day_overtime_hours" javaType="java.math.BigDecimal"/>
+            <arg column="holiday_overtime_hours" javaType="java.math.BigDecimal"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="variablePayRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.PayrollRepositoryMapper$VariablePayRow">
+        <constructor>
+            <arg column="employee_id" javaType="java.lang.String"/>
+            <arg column="period" javaType="java.lang.String"/>
+            <arg column="performance_bonus" javaType="java.math.BigDecimal"/>
+            <arg column="other_allowance" javaType="java.math.BigDecimal"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="reviewRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.PayrollRepositoryMapper$ReviewRow">
+        <constructor>
+            <arg column="employee_id" javaType="java.lang.String"/>
+            <arg column="period" javaType="java.lang.String"/>
+            <arg column="score" javaType="java.math.BigDecimal"/>
+            <arg column="coefficient" javaType="java.math.BigDecimal"/>
+            <arg column="review_comment" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="policyRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.PayrollRepositoryMapper$PolicyRow">
+        <constructor>
+            <arg column="city" javaType="java.lang.String"/>
+            <arg column="policy_json" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="employeeColumns">
+        employee_id, name, department, job_title, base_salary, position_allowance,
+        housing_fund_rate, social_insurance_base, special_additional_deduction, hire_date,
+        bank_account_masked, email, city, active, updated_at
+    </sql>
+
+    <sql id="attendanceColumns">
+        employee_id, period, personal_leave_days, sick_leave_days, absent_days,
+        weekday_overtime_hours, rest_day_overtime_hours, holiday_overtime_hours
+    </sql>
+
+    <select id="employees" resultMap="employeeRowMap">
+        SELECT <include refid="employeeColumns"/>
+        FROM employees
+        <if test="activeOnly">
+            WHERE active = TRUE
+        </if>
+        ORDER BY employee_id
+    </select>
+
+    <select id="employeeViews" resultMap="employeeRowMap">
+        SELECT <include refid="employeeColumns"/>
+        FROM employees
+        <if test="includeInactive == false">
+            WHERE active = TRUE
+        </if>
+        ORDER BY employee_id
+    </select>
+
+    <select id="findEmployeeView" resultMap="employeeRowMap">
+        SELECT <include refid="employeeColumns"/>
+        FROM employees WHERE employee_id = #{employeeId}
+    </select>
+
+    <select id="findActiveEmployee" resultMap="employeeRowMap">
+        SELECT <include refid="employeeColumns"/>
+        FROM employees WHERE employee_id = #{employeeId} AND active = TRUE
+    </select>
+
+    <select id="findAttendance" resultMap="attendanceRowMap">
+        SELECT <include refid="attendanceColumns"/>
+        FROM attendance WHERE employee_id = #{employeeId} AND period = #{period}
+    </select>
+
+    <select id="findVariablePay" resultMap="variablePayRowMap">
+        SELECT employee_id, period, performance_bonus, other_allowance
+        FROM variable_pay WHERE employee_id = #{employeeId} AND period = #{period}
+    </select>
+
+    <select id="performanceCoefficient" resultType="java.math.BigDecimal">
+        SELECT coefficient FROM performance_reviews
+        WHERE employee_id = #{employeeId} AND period = #{period}
+    </select>
+
+    <select id="maxAttendancePeriod" resultType="java.lang.String">
+        SELECT MAX(period) FROM attendance
+    </select>
+
+    <select id="findPolicyJson" resultType="java.lang.String">
+        SELECT policy_json FROM city_policies WHERE city = #{city}
+    </select>
+
+    <select id="policies" resultMap="policyRowMap">
+        SELECT city, policy_json, updated_at FROM city_policies ORDER BY city
+    </select>
+
+    <insert id="upsertPolicy">
+        INSERT INTO city_policies (city, policy_json, updated_at)
+        VALUES (#{city}, #{policyJson}, #{now})
+        ON DUPLICATE KEY UPDATE
+            policy_json = VALUES(policy_json),
+            updated_at = VALUES(updated_at)
+    </insert>
+
+    <insert id="upsertEmployee">
+        INSERT INTO employees (employee_id, name, department, job_title, base_salary,
+            position_allowance, housing_fund_rate, social_insurance_base,
+            special_additional_deduction, hire_date, bank_account_masked, email, city,
+            active, updated_at)
+        VALUES (#{employeeId}, #{name}, #{department}, #{jobTitle}, #{baseSalary},
+            #{positionAllowance}, #{housingFundRate}, #{socialInsuranceBase,jdbcType=DECIMAL},
+            #{specialAdditionalDeduction}, #{hireDate}, #{bankAccountMasked}, #{email}, #{city},
+            TRUE, #{now})
+        ON DUPLICATE KEY UPDATE
+            name = VALUES(name),
+            department = VALUES(department),
+            job_title = VALUES(job_title),
+            base_salary = VALUES(base_salary),
+            position_allowance = VALUES(position_allowance),
+            housing_fund_rate = VALUES(housing_fund_rate),
+            social_insurance_base = VALUES(social_insurance_base),
+            special_additional_deduction = VALUES(special_additional_deduction),
+            hire_date = VALUES(hire_date),
+            bank_account_masked = VALUES(bank_account_masked),
+            email = VALUES(email),
+            city = VALUES(city),
+            active = TRUE,
+            updated_at = VALUES(updated_at)
+    </insert>
+
+    <update id="deactivateEmployee">
+        UPDATE employees SET active = FALSE, updated_at = #{now}
+        WHERE employee_id = #{employeeId}
+    </update>
+
+    <select id="reviews" resultMap="reviewRowMap">
+        SELECT employee_id, period, score, coefficient, review_comment
+        FROM performance_reviews
+        <if test="period != null">
+            WHERE period = #{period}
+        </if>
+        ORDER BY period DESC, employee_id
+    </select>
+
+    <insert id="upsertReview">
+        INSERT INTO performance_reviews
+            (employee_id, period, score, coefficient, review_comment, updated_at)
+        VALUES (#{employeeId}, #{period}, #{score}, #{coefficient}, #{reviewComment}, #{now})
+        ON DUPLICATE KEY UPDATE
+            score = VALUES(score),
+            coefficient = VALUES(coefficient),
+            review_comment = VALUES(review_comment),
+            updated_at = VALUES(updated_at)
+    </insert>
+
+    <delete id="deleteReview">
+        DELETE FROM performance_reviews WHERE employee_id = #{employeeId} AND period = #{period}
+    </delete>
+
+    <select id="attendanceForPeriod" resultMap="attendanceRowMap">
+        SELECT <include refid="attendanceColumns"/>
+        FROM attendance WHERE period = #{period} ORDER BY employee_id
+    </select>
+
+    <insert id="upsertAttendance">
+        INSERT INTO attendance (employee_id, period, personal_leave_days, sick_leave_days,
+            absent_days, weekday_overtime_hours, rest_day_overtime_hours,
+            holiday_overtime_hours)
+        VALUES (#{employeeId}, #{period}, #{personalLeaveDays}, #{sickLeaveDays},
+            #{absentDays}, #{weekdayOvertimeHours}, #{restDayOvertimeHours},
+            #{holidayOvertimeHours})
+        ON DUPLICATE KEY UPDATE
+            personal_leave_days = VALUES(personal_leave_days),
+            sick_leave_days = VALUES(sick_leave_days),
+            absent_days = VALUES(absent_days),
+            weekday_overtime_hours = VALUES(weekday_overtime_hours),
+            rest_day_overtime_hours = VALUES(rest_day_overtime_hours),
+            holiday_overtime_hours = VALUES(holiday_overtime_hours)
+    </insert>
+</mapper>

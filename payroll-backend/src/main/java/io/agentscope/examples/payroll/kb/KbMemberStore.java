@@ -1,209 +1,131 @@
 package io.agentscope.examples.payroll.kb;
 
-import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.mapper.KbMemberMapper;
+import io.agentscope.examples.payroll.db.mapper.KbMemberMapper.MemberInsert;
+import io.agentscope.examples.payroll.db.mapper.KbMemberMapper.MemberRow;
 import io.agentscope.examples.payroll.kb.KbEnums.KbRole;
 import io.agentscope.examples.payroll.kb.KbEnums.SubjectType;
 import io.agentscope.examples.payroll.kb.KbModels.Member;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Repository;
 
-/** kb_member 的 JDBC 存储；用户与部门成员共用一张表。 */
+/** kb_member 的持久化；用户与部门成员共用一张表，SQL 在 {@link KbMemberMapper}。 */
 @Repository
 public class KbMemberStore {
 
-    private static final String SELECT =
-            "SELECT member_id, series_id, subject_type, subject_id, member_role, granted_by,"
-                    + " created_at, updated_at FROM kb_member";
+    private final KbMemberMapper mapper;
 
-    private final PayrollDatabase database;
-
-    public KbMemberStore(PayrollDatabase database) {
-        this.database = database;
+    public KbMemberStore(KbMemberMapper mapper) {
+        this.mapper = mapper;
     }
 
     public List<Member> findBySeries(long seriesId) {
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(SELECT + " WHERE series_id = ? ORDER BY created_at, member_id")) {
-            statement.setLong(1, seriesId);
-            try (ResultSet rs = statement.executeQuery()) {
-                List<Member> result = new ArrayList<>();
-                while (rs.next()) {
-                    result.add(map(rs));
-                }
-                return result;
-            }
-        } catch (SQLException e) {
+        try {
+            return mapper.findBySeries(seriesId).stream()
+                    .map(KbMemberStore::toMember)
+                    .toList();
+        } catch (DataAccessException e) {
             throw new IllegalStateException("查询知识库成员失败：" + e.getMessage(), e);
         }
     }
 
     public List<Member> findBySubject(SubjectType type, long subjectId) {
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(
-                                SELECT + " WHERE subject_type = ? AND subject_id = ?")) {
-            statement.setString(1, type.name());
-            statement.setLong(2, subjectId);
-            try (ResultSet rs = statement.executeQuery()) {
-                List<Member> result = new ArrayList<>();
-                while (rs.next()) {
-                    result.add(map(rs));
-                }
-                return result;
-            }
-        } catch (SQLException e) {
+        try {
+            return mapper.findBySubject(type.name(), subjectId).stream()
+                    .map(KbMemberStore::toMember)
+                    .toList();
+        } catch (DataAccessException e) {
             throw new IllegalStateException("查询知识库成员失败：" + e.getMessage(), e);
         }
     }
 
     public Optional<Member> findOne(long seriesId, SubjectType type, long subjectId) {
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(
-                                SELECT + " WHERE series_id = ? AND subject_type = ? AND subject_id = ?")) {
-            statement.setLong(1, seriesId);
-            statement.setString(2, type.name());
-            statement.setLong(3, subjectId);
-            try (ResultSet rs = statement.executeQuery()) {
-                return rs.next() ? Optional.of(map(rs)) : Optional.empty();
-            }
-        } catch (SQLException e) {
+        try {
+            return Optional.ofNullable(mapper.findOne(seriesId, type.name(), subjectId))
+                    .map(KbMemberStore::toMember);
+        } catch (DataAccessException e) {
             throw new IllegalStateException("查询知识库成员失败：" + e.getMessage(), e);
         }
     }
 
     public Member upsert(long seriesId, SubjectType type, long subjectId, KbRole role, long grantedBy) {
         Optional<Member> existing = findOne(seriesId, type, subjectId);
-        Timestamp now = Timestamp.from(Instant.now());
-        try (Connection connection = database.connection()) {
+        Instant now = Instant.now();
+        try {
             if (existing.isPresent()) {
-                try (PreparedStatement statement =
-                        connection.prepareStatement(
-                                "UPDATE kb_member SET member_role = ?, updated_at = ? WHERE member_id = ?")) {
-                    statement.setString(1, role.name());
-                    statement.setTimestamp(2, now);
-                    statement.setLong(3, existing.get().id());
-                    statement.executeUpdate();
-                }
+                mapper.updateRole(existing.get().id(), role.name(), now);
                 return findOne(seriesId, type, subjectId).orElseThrow();
             }
-            try (PreparedStatement statement =
-                    connection.prepareStatement(
-                            "INSERT INTO kb_member (series_id, subject_type, subject_id, member_role,"
-                                    + " granted_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
-                statement.setLong(1, seriesId);
-                statement.setString(2, type.name());
-                statement.setLong(3, subjectId);
-                statement.setString(4, role.name());
-                statement.setLong(5, grantedBy);
-                statement.setTimestamp(6, now);
-                statement.setTimestamp(7, now);
-                statement.executeUpdate();
-            }
+            mapper.insert(
+                    new MemberInsert(
+                            seriesId, type.name(), subjectId, role.name(), grantedBy, now, now));
             return findOne(seriesId, type, subjectId).orElseThrow();
-        } catch (SQLException e) {
+        } catch (DataAccessException e) {
             throw new IllegalStateException("保存知识库成员失败：" + e.getMessage(), e);
         }
     }
 
     public Optional<Member> findById(long memberId, long seriesId) {
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(SELECT + " WHERE member_id = ? AND series_id = ?")) {
-            statement.setLong(1, memberId);
-            statement.setLong(2, seriesId);
-            try (ResultSet rs = statement.executeQuery()) {
-                return rs.next() ? Optional.of(map(rs)) : Optional.empty();
-            }
-        } catch (SQLException e) {
+        try {
+            return Optional.ofNullable(mapper.findById(memberId, seriesId))
+                    .map(KbMemberStore::toMember);
+        } catch (DataAccessException e) {
             throw new IllegalStateException("查询知识库成员失败：" + e.getMessage(), e);
         }
     }
 
     public void updateRole(long memberId, KbRole role) {
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(
-                                "UPDATE kb_member SET member_role = ?, updated_at = ? WHERE member_id = ?")) {
-            statement.setString(1, role.name());
-            statement.setTimestamp(2, Timestamp.from(Instant.now()));
-            statement.setLong(3, memberId);
-            statement.executeUpdate();
-        } catch (SQLException e) {
+        try {
+            mapper.updateRole(memberId, role.name(), Instant.now());
+        } catch (DataAccessException e) {
             throw new IllegalStateException("更新成员角色失败：" + e.getMessage(), e);
         }
     }
 
     public void delete(long memberId) {
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement("DELETE FROM kb_member WHERE member_id = ?")) {
-            statement.setLong(1, memberId);
-            statement.executeUpdate();
-        } catch (SQLException e) {
+        try {
+            mapper.delete(memberId);
+        } catch (DataAccessException e) {
             throw new IllegalStateException("移除成员失败：" + e.getMessage(), e);
         }
     }
 
     public void deleteBySeries(long seriesId) {
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement("DELETE FROM kb_member WHERE series_id = ?")) {
-            statement.setLong(1, seriesId);
-            statement.executeUpdate();
-        } catch (SQLException e) {
+        try {
+            mapper.deleteBySeries(seriesId);
+        } catch (DataAccessException e) {
             throw new IllegalStateException("清理知识库成员失败：" + e.getMessage(), e);
         }
     }
 
     public long countAdmins(long seriesId) {
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(
-                                "SELECT COUNT(*) FROM kb_member WHERE series_id = ? AND member_role IN ('OWNER','ADMIN')")) {
-            statement.setLong(1, seriesId);
-            try (ResultSet rs = statement.executeQuery()) {
-                rs.next();
-                return rs.getLong(1);
-            }
-        } catch (SQLException e) {
+        try {
+            return mapper.countAdmins(seriesId);
+        } catch (DataAccessException e) {
             throw new IllegalStateException("统计管理员失败：" + e.getMessage(), e);
         }
     }
 
     public long countOwners(long seriesId) {
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(
-                                "SELECT COUNT(*) FROM kb_member WHERE series_id = ? AND member_role = 'OWNER'")) {
-            statement.setLong(1, seriesId);
-            try (ResultSet rs = statement.executeQuery()) {
-                rs.next();
-                return rs.getLong(1);
-            }
-        } catch (SQLException e) {
+        try {
+            return mapper.countOwners(seriesId);
+        } catch (DataAccessException e) {
             throw new IllegalStateException("统计 owner 失败：" + e.getMessage(), e);
         }
     }
 
-    private Member map(ResultSet rs) throws SQLException {
+    private static Member toMember(MemberRow row) {
         return new Member(
-                rs.getLong("member_id"),
-                rs.getLong("series_id"),
-                SubjectType.parse(rs.getString("subject_type"), SubjectType.USER),
-                rs.getLong("subject_id"),
-                KbRole.parse(rs.getString("member_role"), KbRole.READER),
-                rs.getLong("granted_by"),
-                KbSeriesStore.instant(rs, "created_at"),
-                KbSeriesStore.instant(rs, "updated_at"));
+                row.memberId(),
+                row.seriesId(),
+                SubjectType.parse(row.subjectType(), SubjectType.USER),
+                row.subjectId(),
+                KbRole.parse(row.memberRole(), KbRole.READER),
+                row.grantedBy(),
+                row.createdAt(),
+                row.updatedAt());
     }
 }

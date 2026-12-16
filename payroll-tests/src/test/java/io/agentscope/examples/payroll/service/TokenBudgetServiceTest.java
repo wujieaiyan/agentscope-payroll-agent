@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 
-import io.agentscope.examples.payroll.db.H2LlmUsageStore;
+import io.agentscope.examples.payroll.db.JdbcLlmUsageStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
 import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.usage.LlmUsageRecord;
@@ -17,17 +17,20 @@ import java.time.LocalDateTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class TokenBudgetServiceTest {
 
     private static final long USER_ID = 7L;
     private static final long OTHER_USER = 8L;
 
-    private H2LlmUsageStore store;
+    private JdbcLlmUsageStore store;
 
     @BeforeEach
     void setUp() {
-        store = PayrollMappers.forDatabase(PayrollDatabase.inMemory("token-budget-" + System.nanoTime())).llmUsageStore();
+        store = PayrollMappers.forDatabase(MySqlTestDatabase.openDatabase("token-budget-" + System.nanoTime())).llmUsageStore();
     }
 
     @Test

@@ -5,18 +5,24 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.agent.AgentEvalRunStore;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class AgentEvalRunStoreTest {
 
     private AgentEvalRunStore store;
 
     @BeforeEach
     void setUp() {
-        store = new JdbcAgentEvalRunStore(PayrollDatabase.inMemory("eval-run-" + System.nanoTime()));
+        store =
+                PayrollMappers.forDatabase(MySqlTestDatabase.openDatabase("eval-run-" + System.nanoTime()))
+                        .agentEvalRunStore();
     }
 
     @Test

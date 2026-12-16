@@ -110,7 +110,7 @@ description: 执行级规格的可实施性审计。当规格/方案/PRD 声称�
 
 - Maven：根 `pom.xml` 是否注册新模块；`payroll-tests/pom.xml` 是否加依赖；包名是否落在 ArchUnit 允许的命名空间。
 - Spring：新 Bean 是否声明；端口与实现是否分离；`@Value` 键是否在 yml；`@Profile` 是否让非生产环境无法演练。
-- 数据库：迁移是否在 `payroll-common/src/main/resources/db/migration/common/`；H2 `MODE=MySQL` 与 MySQL 是否都能跑；列名/主键是否对得上既有 V1–Vn；DDL 非事务的补跑策略。
+- 数据库：迁移是否在 `payroll-common/src/main/resources/db/migration/common/`；是否只面向 MySQL 8；列名/主键是否对得上既有 V1–Vn；DDL 非事务的补跑策略。
 - Compose：卷路径、只读/读写、是否所有相关服务都挂载、`healthcheck`、`mem_limit`、端口。
 - 配置：新增键是否进入配置清单；默认值与代码默认值一致；不与既有键同义不同名。
 - 前端：后端能力是否有可见入口；新参数是否向后兼容。

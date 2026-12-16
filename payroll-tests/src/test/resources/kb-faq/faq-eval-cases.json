@@ -1,0 +1,340 @@
+{
+  "version": "v1",
+  "as_of": "2026-12-16",
+  "series": [
+    { "series_id": 1, "series_name": "人事制度", "status": "ACTIVE" },
+    { "series_id": 2, "series_name": "财务报销制度", "status": "ACTIVE" }
+  ],
+  "faqs": [
+    {
+      "faq_id": 1,
+      "series_id": 1,
+      "seed": true,
+      "question": "年假如何申请？",
+      "aliases": ["年假申请流程", "怎么请年假"],
+      "answer": "员工在 OA 系统「请假申请」中选择年假并提交，经直属主管审批后生效；年假天数按入职年限计算，具体以员工手册为准。",
+      "status": "ACTIVE",
+      "effective_from": null,
+      "effective_to": null
+    },
+    {
+      "faq_id": 2,
+      "series_id": 1,
+      "seed": true,
+      "question": "病假需要提供什么材料？",
+      "aliases": ["病假证明要求", "请病假需要什么"],
+      "answer": "请病假需在 OA 提交病假申请，并上传二级及以上医院出具的病假证明与病历；连续病假超过 3 天需补充诊断证明。",
+      "status": "ACTIVE",
+      "effective_from": null,
+      "effective_to": null
+    },
+    {
+      "faq_id": 3,
+      "series_id": 1,
+      "seed": true,
+      "question": "工资条在哪里查看？",
+      "aliases": ["怎么查工资条", "薪资明细入口"],
+      "answer": "登录管理台后进入「我的工资」查看个人工资条；如无法查看或数据有疑问，请联系人事行政部。",
+      "status": "ACTIVE",
+      "effective_from": null,
+      "effective_to": null
+    },
+    {
+      "faq_id": 4,
+      "series_id": 1,
+      "seed": true,
+      "question": "社保缴纳证明怎么开具？",
+      "aliases": ["社保证明打印", "怎么开社保缴纳证明"],
+      "answer": "员工可在当地人社平台自助打印个人社保参保证明；需加盖单位公章的，请到人事行政部提交申请。",
+      "status": "ACTIVE",
+      "effective_from": null,
+      "effective_to": null
+    },
+    {
+      "faq_id": 5,
+      "series_id": 1,
+      "seed": true,
+      "question": "试用期转正流程是什么？",
+      "aliases": ["转正申请流程", "怎么转正"],
+      "answer": "试用期届满前 10 个工作日，员工在 OA 提交转正申请并填写工作小结，直属主管与部门负责人审批后由人事归档。",
+      "status": "ACTIVE",
+      "effective_from": null,
+      "effective_to": null
+    },
+    {
+      "faq_id": 6,
+      "series_id": 2,
+      "seed": true,
+      "question": "差旅报销需要哪些材料？",
+      "aliases": ["出差报销材料", "差旅费报销流程"],
+      "answer": "差旅报销需提交出差申请单、交通与住宿发票及行程单，在费用发生后 15 个工作日内在 OA 提交报销单。",
+      "status": "ACTIVE",
+      "effective_from": null,
+      "effective_to": null
+    },
+    {
+      "faq_id": 7,
+      "series_id": 2,
+      "seed": true,
+      "question": "发票抬头是什么？",
+      "aliases": ["开票信息", "公司发票抬头"],
+      "answer": "公司发票抬头为「示例科技有限公司」，统一社会信用代码请以财务部最新开票信息卡片为准。",
+      "status": "ACTIVE",
+      "effective_from": null,
+      "effective_to": null
+    },
+    {
+      "faq_id": 8,
+      "series_id": 1,
+      "seed": true,
+      "question": "办公用品如何领用？",
+      "aliases": ["领办公用品", "办公用品申领"],
+      "answer": "在 OA 发起办公用品申领单，经部门负责人审批后到行政前台领取；单价超过 500 元的物品需额外说明用途。",
+      "status": "ACTIVE",
+      "effective_from": null,
+      "effective_to": null
+    },
+    {
+      "faq_id": 9,
+      "series_id": 1,
+      "seed": false,
+      "question": "体检报告在哪里领取？",
+      "aliases": [],
+      "answer": "年度体检报告可在体检机构公众号下载电子版，纸质版到人事行政部领取。",
+      "status": "ACTIVE",
+      "effective_from": null,
+      "effective_to": null
+    },
+    {
+      "faq_id": 10,
+      "series_id": 2,
+      "seed": false,
+      "question": "体检报告在哪里领取？",
+      "aliases": [],
+      "answer": "财务报销场景下的体检报告请提交至财务共享中心核验。",
+      "status": "ACTIVE",
+      "effective_from": null,
+      "effective_to": null
+    },
+    {
+      "faq_id": 11,
+      "series_id": 1,
+      "seed": false,
+      "question": "试用期考核标准有哪些项目清单？",
+      "aliases": [],
+      "answer": "用于歧义模糊匹配评测的夹具。",
+      "status": "ACTIVE",
+      "effective_from": null,
+      "effective_to": null
+    },
+    {
+      "faq_id": 12,
+      "series_id": 1,
+      "seed": false,
+      "question": "试用期考核标准有哪些项目明细？",
+      "aliases": [],
+      "answer": "用于歧义模糊匹配评测的夹具。",
+      "status": "ACTIVE",
+      "effective_from": null,
+      "effective_to": null
+    },
+    {
+      "faq_id": 13,
+      "series_id": 1,
+      "seed": false,
+      "question": "旧版补充医疗保险怎么报销？",
+      "aliases": [],
+      "answer": "旧版补充医疗保险已于 2025 年底停用，不再参与直出。",
+      "status": "ACTIVE",
+      "effective_from": "2024-01-01",
+      "effective_to": "2025-12-31"
+    },
+    {
+      "faq_id": 14,
+      "series_id": 1,
+      "seed": false,
+      "question": "工会福利如何申请？",
+      "aliases": [],
+      "answer": "停用夹具：停用 FAQ 不参与匹配。",
+      "status": "DISABLED",
+      "effective_from": null,
+      "effective_to": null
+    }
+  ],
+  "cases": [
+    {
+      "id": "EX-01",
+      "category": "exact",
+      "input": "年假如何申请？",
+      "expected": "hit",
+      "expected_faq_id": 1,
+      "expected_match_type": "EXACT"
+    },
+    {
+      "id": "EX-02",
+      "category": "exact",
+      "input": "  年假如何申请？？！ ",
+      "expected": "hit",
+      "expected_faq_id": 1,
+      "expected_match_type": "EXACT"
+    },
+    {
+      "id": "EX-03",
+      "category": "exact",
+      "input": "工资条在哪里查看",
+      "expected": "hit",
+      "expected_faq_id": 3,
+      "expected_match_type": "EXACT"
+    },
+    {
+      "id": "AL-01",
+      "category": "alias",
+      "input": "怎么请年假",
+      "expected": "hit",
+      "expected_faq_id": 1,
+      "expected_match_type": "ALIAS"
+    },
+    {
+      "id": "AL-02",
+      "category": "alias",
+      "input": "出差报销材料",
+      "expected": "hit",
+      "expected_faq_id": 6,
+      "expected_match_type": "ALIAS"
+    },
+    {
+      "id": "AL-03",
+      "category": "alias",
+      "input": "公司发票抬头",
+      "expected": "hit",
+      "expected_faq_id": 7,
+      "expected_match_type": "ALIAS"
+    },
+    {
+      "id": "FZ-01",
+      "category": "fuzzy",
+      "input": "年假如何申请呢？",
+      "expected": "hit",
+      "expected_faq_id": 1,
+      "expected_match_type": "FUZZY"
+    },
+    {
+      "id": "FZ-02",
+      "category": "fuzzy",
+      "input": "试用期转正流程是什么呢",
+      "expected": "hit",
+      "expected_faq_id": 5,
+      "expected_match_type": "FUZZY"
+    },
+    {
+      "id": "FZ-03",
+      "category": "fuzzy",
+      "input": "办公用品如何领用呢？",
+      "expected": "hit",
+      "expected_faq_id": 8,
+      "expected_match_type": "FUZZY"
+    },
+    {
+      "id": "AM-01",
+      "category": "ambiguous",
+      "input": "体检报告在哪里领取？",
+      "expected": "ambiguous"
+    },
+    {
+      "id": "AM-02",
+      "category": "ambiguous",
+      "input": "试用期考核标准有哪些项目？",
+      "expected": "ambiguous"
+    },
+    {
+      "id": "BD-01",
+      "category": "below_threshold_or_short",
+      "input": "年假",
+      "expected": "no_direct"
+    },
+    {
+      "id": "BD-02",
+      "category": "below_threshold_or_short",
+      "input": "工资条",
+      "expected": "no_direct"
+    },
+    {
+      "id": "BD-03",
+      "category": "below_threshold_or_short",
+      "input": "年假如何申请补休？",
+      "expected": "no_direct"
+    },
+    {
+      "id": "BD-04",
+      "category": "below_threshold_or_short",
+      "input": "报销多少钱",
+      "expected": "no_direct"
+    },
+    {
+      "id": "IN-01",
+      "category": "inactive_or_expired",
+      "input": "旧版补充医疗保险怎么报销？",
+      "expected": "no_direct"
+    },
+    {
+      "id": "IN-02",
+      "category": "inactive_or_expired",
+      "input": "工会福利如何申请？",
+      "expected": "no_direct"
+    },
+    {
+      "id": "PAY-01",
+      "category": "payroll_calculation_negative",
+      "input": "我本月应发工资是多少？",
+      "expected": "no_direct"
+    },
+    {
+      "id": "PAY-02",
+      "category": "payroll_calculation_negative",
+      "input": "请帮我核算2026年10月工资表",
+      "expected": "no_direct"
+    },
+    {
+      "id": "PAY-03",
+      "category": "payroll_calculation_negative",
+      "input": "加班费怎么计算？",
+      "expected": "no_direct"
+    },
+    {
+      "id": "PAY-04",
+      "category": "payroll_calculation_negative",
+      "input": "年终奖个税怎么算？",
+      "expected": "no_direct"
+    },
+    {
+      "id": "PAY-05",
+      "category": "payroll_calculation_negative",
+      "input": "迟到早退一次扣多少钱？",
+      "expected": "no_direct"
+    },
+    {
+      "id": "PAY-06",
+      "category": "payroll_calculation_negative",
+      "input": "试用期工资可以打几折？",
+      "expected": "no_direct"
+    },
+    {
+      "id": "PAY-07",
+      "category": "payroll_calculation_negative",
+      "input": "请按事假2天计算张三本月实发工资",
+      "expected": "no_direct"
+    },
+    {
+      "id": "PAY-08",
+      "category": "payroll_calculation_negative",
+      "input": "年假折算工资怎么计算？",
+      "expected": "no_direct"
+    },
+    {
+      "id": "PAY-09",
+      "category": "payroll_calculation_negative",
+      "input": "社保个人缴纳比例是多少？",
+      "expected": "no_direct"
+    }
+  ]
+}

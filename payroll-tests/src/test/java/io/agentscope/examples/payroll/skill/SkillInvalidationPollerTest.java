@@ -29,6 +29,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /**
  * 跨实例目录失效轮询（§10）。
@@ -37,6 +39,7 @@ import org.junit.jupiter.api.io.TempDir;
  * 加 {@link DbSkillRepository}，证明另一个实例的写入真能在下一轮被读到，而不是只证明了桩会换个字符串。
  * 「只刷目录不刷正文」归 {@code DbSkillRepositoryTest.refreshDropsCatalogOnly}，那里数得清回源批次。
  */
+@Tag("integration")
 class SkillInvalidationPollerTest {
 
     private final Stub reader = new Stub();
@@ -173,7 +176,7 @@ class SkillInvalidationPollerTest {
     @Test
     @DisplayName("真库双腿：另一实例写入后，本实例下一轮轮询就读到新正文")
     void peerWriteReachesRealRepository() {
-        PayrollDatabase database = PayrollDatabase.inMemory("poll-" + System.nanoTime());
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("poll-" + System.nanoTime());
         LocalDiskSkillBlobStore blobs =
                 new LocalDiskSkillBlobStore(blobRoot.toString(), 1024 * 1024);
         JdbcSkillStore nodeA = new JdbcSkillStore(database, blobs, SkillFileSettings.defaults());
@@ -244,7 +247,7 @@ class SkillInvalidationPollerTest {
 
         @Override
         public String location() {
-            return "jdbc:h2:mem:skill-poll";
+            return "mysql://skill-poll";
         }
 
         @Override

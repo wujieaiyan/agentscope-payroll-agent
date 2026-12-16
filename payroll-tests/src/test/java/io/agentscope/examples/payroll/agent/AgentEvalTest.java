@@ -5,9 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.agentscope.examples.payroll.db.JdbcAgentEvalRunStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
-import io.agentscope.examples.payroll.prompt.JdbcPromptOverrideStore;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.prompt.PromptOverrideStore;
 import io.agentscope.examples.payroll.router.KbRoutePlanner;
 import io.agentscope.examples.payroll.support.JsonSupport;
@@ -24,6 +23,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
 
 /**
  * G5 效果闸门：默认跳过，{@code -Dpayroll.eval.agent=true} 执行，且必须显式加 {@code -Dgroups=eval}。
@@ -32,10 +32,11 @@ import org.junit.jupiter.api.Test;
  * 阈值不达标则不发版。结果写 {@code agent_eval_run}，管理台经
  * {@code GET /api/admin/agents/{id}/eval-runs} 只读查看。
  *
- * <p>默认写进程内 H2；要对现网库留下记录时传
+ * <p>默认写测试库；要对现网库留下记录时传
  * {@code -Dpayroll.eval.db-url=jdbc:mysql://... -Dpayroll.eval.db-user=... -Dpayroll.eval.db-password=...}。
  */
 @Tag("eval")
+@Tag("integration")
 class AgentEvalTest {
 
     private static final String CASES = "/eval/agent-eval-cases.json";
@@ -114,12 +115,13 @@ class AgentEvalTest {
         String actor = System.getProperty("payroll.eval.actor", "eval");
         PayrollDatabase database = database();
         try {
-            PromptOverrideStore prompts = new JdbcPromptOverrideStore(database);
+            PayrollMappers mappers = PayrollMappers.forDatabase(database);
+            PromptOverrideStore prompts = mappers.promptOverrideStore();
             String promptVersions = prompts.definitions().stream()
                     .sorted(Comparator.comparing(PromptOverrideStore.Definition::key))
                     .map(definition -> definition.key() + "=v" + definition.currentVersionNo())
                     .collect(Collectors.joining(","));
-            AgentEvalRunStore store = new JdbcAgentEvalRunStore(database);
+            AgentEvalRunStore store = mappers.agentEvalRunStore();
             // -1 不匹配任何真实 run_id：取本次写入前的上一条同类运行当基线。
             AgentEvalRunStore.Run previous =
                     store.latestBefore(agentId, SUITE, -1L).orElse(null);
@@ -224,7 +226,7 @@ class AgentEvalTest {
     private static PayrollDatabase database() {
         String url = System.getProperty("payroll.eval.db-url", "").trim();
         if (url.isEmpty()) {
-            return PayrollDatabase.inMemory("agent-eval-" + System.nanoTime());
+            return MySqlTestDatabase.openDatabase("agent-eval-" + System.nanoTime());
         }
         return PayrollDatabase.open(
                 url,

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.db.JobLeaseStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -20,6 +21,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /**
  * 任务租约（规格 C5-1a）：单行 PK 互斥、接管与释放。
@@ -28,6 +31,7 @@ import org.junit.jupiter.api.Test;
  * SQL 判定（{@code expires_at < CURRENT_TIMESTAMP}），只是不真等 120 秒。所有时间都取自数据库时钟：
  * 测试只改库里的行，Java 侧没有任何时间入参，节点 JVM 时钟偏 ±5 分钟也影响不到互斥窗口。
  */
+@Tag("integration")
 class JobLeaseStoreTest {
 
     private static final String JOB = "test.job";
@@ -38,8 +42,8 @@ class JobLeaseStoreTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("job-lease-" + System.nanoTime());
-        store = new JobLeaseStore(database);
+        database = MySqlTestDatabase.openDatabase("job-lease-" + System.nanoTime());
+        store = PayrollMappers.forDatabase(database).jobLeaseStore();
     }
 
     @AfterEach
@@ -105,7 +109,7 @@ class JobLeaseStoreTest {
     void expiryIsComputedByTheDatabaseClock() {
         assertTrue(store.tryAcquire(JOB, "node-a", TTL_SECONDS));
 
-        assertEquals(TTL_SECONDS, ttlSeconds(JOB), "expires_at 必须由 DATEADD/TIMESTAMPADD 现算");
+        assertEquals(TTL_SECONDS, ttlSeconds(JOB), "expires_at 必须由 TIMESTAMPADD 现算");
         assertTrue(store.find(JOB).orElseThrow().acquiredAt().isBefore(dbNow().plusSeconds(1)));
         // Java 只传 TTL 秒数，没有「当前时间」参数：任何本地时钟偏移都无法扩大或缩小互斥窗口。
         assertFalse(store.tryAcquire(JOB, "node-b", TTL_SECONDS));
@@ -169,11 +173,8 @@ class JobLeaseStoreTest {
     private void expire(String jobName) {
         String sql =
                 "UPDATE job_lease SET expires_at="
-                        + database.dialect(
-                                "DATEADD('SECOND', -5, CURRENT_TIMESTAMP)",
-                                "TIMESTAMPADD(SECOND, -5, CURRENT_TIMESTAMP)")
-                        + " WHERE job_name=?";
-        try (Connection connection = database.connection();
+                        + "TIMESTAMPADD(SECOND, -5, CURRENT_TIMESTAMP) WHERE job_name=?";
+        try (Connection connection = database.dataSource().getConnection();
                 PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, jobName);
             assertEquals(1, statement.executeUpdate());
@@ -184,12 +185,9 @@ class JobLeaseStoreTest {
 
     private int ttlSeconds(String jobName) {
         String sql =
-                "SELECT "
-                        + database.dialect(
-                                "DATEDIFF('SECOND', acquired_at, expires_at)",
-                                "TIMESTAMPDIFF(SECOND, acquired_at, expires_at)")
+                "SELECT TIMESTAMPDIFF(SECOND, acquired_at, expires_at)"
                         + " FROM job_lease WHERE job_name=?";
-        try (Connection connection = database.connection();
+        try (Connection connection = database.dataSource().getConnection();
                 PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, jobName);
             try (ResultSet rows = statement.executeQuery()) {
@@ -202,7 +200,7 @@ class JobLeaseStoreTest {
     }
 
     private java.time.LocalDateTime dbNow() {
-        try (Connection connection = database.connection();
+        try (Connection connection = database.dataSource().getConnection();
                 PreparedStatement statement =
                         connection.prepareStatement("SELECT CURRENT_TIMESTAMP");
                 ResultSet rows = statement.executeQuery()) {

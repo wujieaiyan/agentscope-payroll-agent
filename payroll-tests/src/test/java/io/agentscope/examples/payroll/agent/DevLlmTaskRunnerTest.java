@@ -22,14 +22,19 @@ import io.agentscope.examples.payroll.service.AuditService;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class DevLlmTaskRunnerTest {
 
     @Test
     @DisplayName("审查输入带出依赖任务的补丁 diff 与测试报告")
     void reviewInputCarriesPatchAndTestReport() {
         DevArtifactStore artifacts =
-                new DevArtifactStore(PayrollDatabase.inMemory("dev-review-input-" + System.nanoTime()));
+                PayrollMappers.forDatabase(
+                                MySqlTestDatabase.openDatabase("dev-review-input-" + System.nanoTime()))
+                        .devArtifactStore();
         artifacts.save(
                 "n1",
                 DevArtifactType.PATCH_BACKEND,
@@ -80,7 +85,9 @@ class DevLlmTaskRunnerTest {
     @DisplayName("依赖任务没有补丁时如实标注，不虚构审查输入")
     void reviewInputMarksMissingPatches() {
         DevArtifactStore artifacts =
-                new DevArtifactStore(PayrollDatabase.inMemory("dev-review-empty-" + System.nanoTime()));
+                PayrollMappers.forDatabase(
+                                MySqlTestDatabase.openDatabase("dev-review-empty-" + System.nanoTime()))
+                        .devArtifactStore();
         DevTask review =
                 new DevTask(
                         0L,
@@ -111,7 +118,7 @@ class DevLlmTaskRunnerTest {
     @Test
     @DisplayName("护栏命中写入审计，未命中不产生噪声")
     void guardBreachIsAudited() {
-        PayrollDatabase database = PayrollDatabase.inMemory("dev-guard-audit-" + System.nanoTime());
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("dev-guard-audit-" + System.nanoTime());
         AuditService audit = new AuditService(PayrollMappers.forDatabase(database).auditStore(), 30);
         DevGuardMonitor guard = new DevGuardMonitor();
 
@@ -132,7 +139,7 @@ class DevLlmTaskRunnerTest {
     @Test
     @DisplayName("任务 token 用量入审计，模型未返回 usage 时不编造")
     void usageIsAudited() {
-        PayrollDatabase database = PayrollDatabase.inMemory("dev-usage-audit-" + System.nanoTime());
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("dev-usage-audit-" + System.nanoTime());
         AuditService audit = new AuditService(PayrollMappers.forDatabase(database).auditStore(), 30);
 
         Msg withoutUsage = Msg.builderForRole(MsgRole.ASSISTANT).textContent("ok").build();
@@ -160,7 +167,7 @@ class DevLlmTaskRunnerTest {
     @DisplayName("构建校验命令与退出码入审计")
     void buildResultsAreAudited() {
         PayrollDatabase database =
-                PayrollDatabase.inMemory("dev-build-audit-" + System.nanoTime());
+                MySqlTestDatabase.openDatabase("dev-build-audit-" + System.nanoTime());
         AuditService audit = new AuditService(PayrollMappers.forDatabase(database).auditStore(), 30);
 
         DevLlmTaskRunner.auditBuild(
@@ -194,7 +201,9 @@ class DevLlmTaskRunnerTest {
     @DisplayName("审查结论必须覆盖依赖任务补丁改动的文件")
     void coverageProblemRequiresPatchedFiles() {
         DevArtifactStore artifacts =
-                new DevArtifactStore(PayrollDatabase.inMemory("dev-review-cover-" + System.nanoTime()));
+                PayrollMappers.forDatabase(
+                                MySqlTestDatabase.openDatabase("dev-review-cover-" + System.nanoTime()))
+                        .devArtifactStore();
         artifacts.save(
                 "n1",
                 DevArtifactType.PATCH_BACKEND,

@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.KbFaqMapper">
+
+    <resultMap id="faqRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbFaqMapper$FaqRow">
+        <constructor>
+            <arg column="faq_id" javaType="_long"/>
+            <arg column="series_id" javaType="_long"/>
+            <arg column="question" javaType="java.lang.String"/>
+            <arg column="answer" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="effective_from" javaType="java.time.LocalDate"/>
+            <arg column="effective_to" javaType="java.time.LocalDate"/>
+            <arg column="revision" javaType="_long"/>
+            <arg column="created_by" javaType="_long"/>
+            <arg column="updated_by" javaType="_long"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+            <arg column="updated_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="faqTermRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbFaqMapper$FaqTermRow">
+        <constructor>
+            <arg column="term_id" javaType="_long"/>
+            <arg column="faq_id" javaType="_long"/>
+            <arg column="series_id" javaType="_long"/>
+            <arg column="term_type" javaType="java.lang.String"/>
+            <arg column="term_text" javaType="java.lang.String"/>
+            <arg column="normalized_term" javaType="java.lang.String"/>
+            <arg column="term_hash" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="faqMatchRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbFaqMapper$FaqMatchRow">
+        <constructor>
+            <arg column="faq_id" javaType="_long"/>
+            <arg column="series_id" javaType="_long"/>
+            <arg column="term_type" javaType="java.lang.String"/>
+            <arg column="term_text" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="faqCandidateRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbFaqMapper$FaqCandidateRow">
+        <constructor>
+            <arg column="faq_id" javaType="_long"/>
+            <arg column="series_id" javaType="_long"/>
+            <arg column="term_type" javaType="java.lang.String"/>
+            <arg column="term_text" javaType="java.lang.String"/>
+            <arg column="normalized_term" javaType="java.lang.String"/>
+            <arg column="term_hash" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="faqColumns">
+        faq_id, series_id, question, answer, status, effective_from, effective_to,
+        revision, created_by, updated_by, created_at, updated_at
+    </sql>
+
+    <sql id="termColumns">
+        term_id, faq_id, series_id, term_type, term_text, normalized_term, term_hash, created_at
+    </sql>
+
+    <sql id="faqFilter">
+        WHERE f.series_id = #{seriesId}
+        <if test="status != null">
+            AND f.status = #{status}
+        </if>
+        <if test="keywordPattern != null">
+            AND (f.question LIKE #{keywordPattern} ESCAPE '!'
+                OR EXISTS (
+                    SELECT 1 FROM kb_faq_term t
+                    WHERE t.faq_id = f.faq_id
+                      AND t.term_text LIKE #{keywordPattern} ESCAPE '!'
+                ))
+        </if>
+    </sql>
+
+    <select id="findFaqById" resultMap="faqRowMap">
+        SELECT <include refid="faqColumns"/> FROM kb_faq
+        WHERE faq_id = #{faqId} AND series_id = #{seriesId}
+    </select>
+
+    <select id="listFaqs" resultMap="faqRowMap">
+        SELECT <include refid="faqColumns"/> FROM kb_faq f
+        <include refid="faqFilter"/>
+        ORDER BY updated_at DESC, faq_id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countFaqs" resultType="int">
+        SELECT COUNT(*) FROM kb_faq f
+        <include refid="faqFilter"/>
+    </select>
+
+    <insert id="insertFaq" useGeneratedKeys="true" keyProperty="faqId" keyColumn="faq_id">
+        INSERT INTO kb_faq
+            (series_id, question, answer, status, effective_from, effective_to, created_by, updated_by)
+        VALUES
+            (#{seriesId}, #{question}, #{answer}, #{status}, #{effectiveFrom}, #{effectiveTo},
+             #{createdBy}, #{updatedBy})
+    </insert>
+
+    <update id="updateFaq">
+        UPDATE kb_faq
+           SET question = #{question},
+               answer = #{answer},
+               status = #{status},
+               effective_from = #{effectiveFrom},
+               effective_to = #{effectiveTo},
+               revision = revision + 1,
+               updated_by = #{updatedBy},
+               updated_at = CURRENT_TIMESTAMP
+         WHERE faq_id = #{faqId}
+           AND series_id = #{seriesId}
+           AND revision = #{expectedRevision}
+    </update>
+
+    <delete id="deleteFaq">
+        DELETE FROM kb_faq
+        WHERE faq_id = #{faqId}
+          AND series_id = #{seriesId}
+          AND revision = #{expectedRevision}
+    </delete>
+
+    <select id="findTermsByFaqIds" resultMap="faqTermRowMap">
+        SELECT <include refid="termColumns"/> FROM kb_faq_term
+        WHERE faq_id IN
+        <foreach collection="faqIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        ORDER BY term_id
+    </select>
+
+    <insert id="insertTerms">
+        INSERT INTO kb_faq_term
+            (faq_id, series_id, term_type, term_text, normalized_term, term_hash)
+        VALUES
+        <foreach collection="terms" item="term" separator=",">
+            (#{term.faqId}, #{term.seriesId}, #{term.termType}, #{term.termText},
+             #{term.normalizedTerm}, #{term.termHash})
+        </foreach>
+    </insert>
+
+    <delete id="deleteTermsByFaq">
+        DELETE FROM kb_faq_term WHERE faq_id = #{faqId}
+    </delete>
+
+    <select id="findTermsBySeriesAndHashes" resultMap="faqMatchRowMap">
+        SELECT faq_id, series_id, term_type, term_text FROM kb_faq_term
+        WHERE series_id = #{seriesId}
+          AND term_hash IN
+        <foreach collection="hashes" item="hash" open="(" separator="," close=")">
+            #{hash}
+        </foreach>
+        ORDER BY term_id
+    </select>
+
+    <select id="findEffectiveTermsByHashes" resultMap="faqMatchRowMap">
+        SELECT t.faq_id, t.series_id, t.term_type, t.term_text
+        FROM kb_faq_term t JOIN kb_faq f ON f.faq_id = t.faq_id
+        WHERE t.series_id IN
+        <foreach collection="seriesIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+          AND t.term_hash IN
+        <foreach collection="hashes" item="hash" open="(" separator="," close=")">
+            #{hash}
+        </foreach>
+          AND f.status = 'ACTIVE'
+          AND (f.effective_from IS NULL OR f.effective_from &lt;= #{today})
+          AND (f.effective_to IS NULL OR f.effective_to &gt;= #{today})
+        ORDER BY t.term_id
+    </select>
+
+    <select id="countEffectiveTerms" resultType="int">
+        SELECT COUNT(*)
+        FROM kb_faq_term t JOIN kb_faq f ON f.faq_id = t.faq_id
+        WHERE t.series_id = #{seriesId}
+          AND f.status = 'ACTIVE'
+          AND (f.effective_from IS NULL OR f.effective_from &lt;= #{today})
+          AND (f.effective_to IS NULL OR f.effective_to &gt;= #{today})
+    </select>
+
+    <select id="findEffectiveTermsBySeries" resultMap="faqCandidateRowMap">
+        SELECT t.faq_id, t.series_id, t.term_type, t.term_text, t.normalized_term, t.term_hash
+        FROM kb_faq_term t JOIN kb_faq f ON f.faq_id = t.faq_id
+        WHERE t.series_id = #{seriesId}
+          AND f.status = 'ACTIVE'
+          AND (f.effective_from IS NULL OR f.effective_from &lt;= #{today})
+          AND (f.effective_to IS NULL OR f.effective_to &gt;= #{today})
+        ORDER BY t.term_id
+    </select>
+
+    <delete id="deleteTermsBySeries">
+        DELETE FROM kb_faq_term WHERE series_id = #{seriesId}
+    </delete>
+
+    <delete id="deleteFaqsBySeries">
+        DELETE FROM kb_faq WHERE series_id = #{seriesId}
+    </delete>
+</mapper>

@@ -74,6 +74,7 @@
           <el-tab-pane label="知识管理" name="documents" />
           <el-tab-pane label="目录管理" name="directories" />
           <el-tab-pane label="标签管理" name="tags" />
+          <el-tab-pane label="FAQ" name="faq" />
           <el-tab-pane label="任务中心" name="tasks" />
           <el-tab-pane label="检索测试" name="retrieval" />
           <el-tab-pane v-if="canAdmin" label="成员权限" name="members" />
@@ -103,6 +104,7 @@
             @jump-documents="goTab('documents')"
           />
           <TagsTab v-else-if="activeTab === 'tags'" :series="series" :role="role" />
+          <FaqTab v-else-if="activeTab === 'faq'" :series="series" :role="role" />
           <TasksTab
             v-else-if="activeTab === 'tasks'"
             :series="series"
@@ -146,6 +148,7 @@ import OverviewTab from './detail/OverviewTab.vue'
 import DocumentsTab from './detail/DocumentsTab.vue'
 import DirectoriesTab from './detail/DirectoriesTab.vue'
 import TagsTab from './detail/TagsTab.vue'
+import FaqTab from './detail/FaqTab.vue'
 import TasksTab from './detail/TasksTab.vue'
 import RetrievalTab from './detail/RetrievalTab.vue'
 import MembersTab from './detail/MembersTab.vue'
@@ -167,7 +170,7 @@ const statusInfo = computed(() =>
 const roleInfo = computed(() => roleMap[role.value] || { label: role.value, type: 'info' })
 
 const allowedTabs = computed(() => {
-  const base = ['overview', 'documents', 'directories', 'tags', 'tasks', 'retrieval']
+  const base = ['overview', 'documents', 'directories', 'tags', 'faq', 'tasks', 'retrieval']
   return canAdmin.value ? [...base, 'members', 'settings'] : base
 })
 

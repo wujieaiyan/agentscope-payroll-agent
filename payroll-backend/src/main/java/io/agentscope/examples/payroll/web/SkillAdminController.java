@@ -2,7 +2,7 @@ package io.agentscope.examples.payroll.web;
 
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
-import io.agentscope.examples.payroll.db.H2AdminRepository;
+import io.agentscope.examples.payroll.db.JdbcAdminRepository;
 import io.agentscope.examples.payroll.domain.AgentDefinition;
 import io.agentscope.examples.payroll.domain.AppUser;
 import io.agentscope.examples.payroll.domain.PayrollConflictException;
@@ -95,7 +95,7 @@ public class SkillAdminController {
     private final SkillDataStateStore dataStateStore;
     private final SkillCreationOriginStore originStore;
     private final SkillTemplates templates;
-    private final H2AdminRepository adminRepository;
+    private final JdbcAdminRepository adminRepository;
     private final SandboxGateway gateway;
     /** G4 发布复核开关：默认 off，保存路径与今天一致（提交即生效）。 */
     private final boolean publishApproval;
@@ -111,7 +111,7 @@ public class SkillAdminController {
             SkillDataStateStore dataStateStore,
             SkillCreationOriginStore originStore,
             SkillTemplates templates,
-            H2AdminRepository adminRepository,
+            JdbcAdminRepository adminRepository,
             SandboxGateway gateway,
             @Value("${payroll.skill.publish.approval:off}") String publishApproval) {
         this.store = store;

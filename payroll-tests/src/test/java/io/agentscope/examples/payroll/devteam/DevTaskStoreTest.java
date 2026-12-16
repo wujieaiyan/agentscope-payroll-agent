@@ -8,19 +8,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.db.DevTaskStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class DevTaskStoreTest {
 
     private DevTaskStore store;
 
     @BeforeEach
     void setUp() {
-        store = new DevTaskStore(PayrollDatabase.inMemory("dev-task-" + System.nanoTime()));
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("dev-task-" + System.nanoTime());
+        store = PayrollMappers.forDatabase(database).devTaskStore();
     }
 
     @Test

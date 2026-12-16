@@ -9,7 +9,7 @@ AgentScope Java 工资管理台：多用户 RBAC、对话式薪酬问答、知�
 | 模块 | 职责 |
 | --- | --- |
 | `payroll-protocol` | 跨模块契约：DTO、`JsonSupport`、`InternalAuth` 内部签名 |
-| `payroll-common` | 配置、持久化（H2/MySQL）、向量检索、服务层 |
+| `payroll-common` | 配置、持久化（MySQL）、向量检索、服务层 |
 | `payroll-parser` | 文档解析进程：PDF/Office/图片 → 文本，含 OCR（默认 8300） |
 | `payroll-agent` | 智能体运行期：模型调用、中间件、内部轮次接口（默认 8100） |
 | `payroll-backend` | Web 层：鉴权、会话、SSE 转发、管理接口（默认 8080） |
@@ -64,8 +64,15 @@ mvn -o -q -DskipTests package
 # 全量测试
 mvn -o test
 
+# 测试前准备 MySQL 测试库并导出 PAYROLL_TEST_MYSQL_*（无 MySQL 则测试直接失败，不再跳过）
+./scripts/test-db-up.sh
+eval "$(./scripts/test-db-up.sh --env)"
+
 # 定向测试：-am 会让无匹配测试的模块也进入构建，必须加 failIfNoSpecifiedTests=false
 mvn -o -pl payroll-tests -am test -Dtest=LlmUsageStoreTest -Dsurefire.failIfNoSpecifiedTests=false
+
+# 所有触库测试都带 @Tag("integration") 并连接真实 MySQL；纯单测（不碰 DB）无标签。
+# PR CI 启动 MySQL 8 / Redis 7 服务并运行 integration（-DexcludedGroups=e2e,eval）。
 ```
 
 前端：
@@ -90,7 +97,7 @@ E2E 的 webServer 固定 `127.0.0.1:4173`；不要在 5173 上跑 E2E。
 | 8880 | 本机 nginx 1.21.6 | 托管 `frontend/dist`，`/api/` 反代 8080 |
 | 5173 | Vite dev | 仅开发调试 |
 
-Spring profile：默认 H2 单机；`dept` = `mysql,redis`（`application-common.yml` 的 group），IDEA 运行配置使用 `SPRING_PROFILES_ACTIVE=dept`。
+Spring profile：默认连接本机 MySQL；`dept` = `mysql,redis`（`application-common.yml` 的 group，仅决定是否启用 Redis），IDEA 运行配置使用 `SPRING_PROFILES_ACTIVE=dept`。
 
 **运行期必须用 Run 启动，不要用 Debug。** Debug（jdwp）会让首次内部轮次提交挂起，Web 侧 15s 超时后报「智能体运行期不可达」，而 `/actuator/health` 仍为 UP，极易误判为代码缺陷。已确认这是环境问题。
 
@@ -101,7 +108,7 @@ Spring profile：默认 H2 单机；`dept` = `mysql,redis`（`application-common
 - 不得复述、打印、写入任何口令/密钥：GitHub 密码、`PAYROLL_AGENT_RUNTIME_TOKEN`、`PAYROLL_SANDBOX_TOKEN`、MySQL root 密码、SSH 私钥。凭据只从环境变量或 IDEA 运行配置读取。
 - Git remote 只能是 `git@github.com:wujieaiyan/agentscope-payroll-agent.git`（SSH）。GitHub 直连需 `HTTPS_PROXY=http://127.0.0.1:8980` 时仅用于非 Git 的 HTTPS 请求。
 - `commit` / `push` / `merge` / 建 PR 必须先获得用户明确授权；只提交当次任务范围内的文件，共享文件按 hunk 暂存。
-- 本地 `data/`（H2 库、上传文件）已 gitignore，必须保留。删除 H2 库或上传文件前必须确认。
+- 本地 `data/`（上传文件、技能 blob，以及可能保留的旧版 H2 备份）已 gitignore，必须保留。删除 H2 库或上传文件前必须确认。
 - 异常分支按异常类型判断，禁止用错误消息文本匹配做控制流。
 - 不得使用破坏性 Git 操作（`push --force`、`reset --hard`、`clean -f`）绕过问题；先定位根因。
 - 禁止跳过 hooks（`--no-verify`）。
@@ -110,7 +117,7 @@ Spring profile：默认 H2 单机；`dept` = `mysql,redis`（`application-common
 
 - 提交信息中文，前缀 `feat:` / `fix:` / `test:` / `docs:` / `refactor:`；一句话说清「为什么」。
 - 分支从 `main` 切出，PR 一律以 `main` 为 base；push 前核对 `git log origin/main..HEAD` 实际范围。
-- 新增数据库结构：只改 `payroll-common/src/main/resources/db/migration/common/V{n}__*.sql` 这一份 Flyway 迁移，H2（`MODE=MySQL`）与 MySQL 共用；不得再写内联 H2 DDL。SQL 需两种方言都可执行。
+- 新增数据库结构：只改 `payroll-common/src/main/resources/db/migration/common/V{n}__*.sql` 这一份 MySQL 8 Flyway 迁移；不得再写内联 DDL。
 - 系统提示词文本只放 `payroll-agent/src/main/resources/prompts/*.md`，由 `PromptLibrary` 按文件名加载；禁止在 Java 里重新内联提示词常量，改提示词等同改代码，需评审并随版本发布。
 - 新增管理接口：在 `Permissions` 登记权限码（如 `usage:read`），controller 加 `@RequirePermission`（本仓库没有 Spring Security，不是 `@PreAuthorize`），并补权限测试。
 - 模型调用链路上的横切能力（记录、限流、缓存）走中间件（`MiddlewareBase`），不要散落在业务代码。

@@ -24,6 +24,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /**
  * 切换前对账（§11.3）：先证明「导入完就对得上」，再逐类差异各造一次，证明每一类桶都真的接得住现场。
@@ -33,6 +35,7 @@ import org.junit.jupiter.api.io.TempDir;
  * fail-closed 与<b>失败归因</b>：两头任一读不出来都不许宣布「一致」，否则门禁会在最该拦的时候放行；
  * 资源整批读不回只许记一条 blob 侧问题，级联成每人一条「版本行未落库」会把运维引向一张没问题的表。
  */
+@Tag("integration")
 class SkillMigrationCheckTest {
 
     private static final String CUSTOM = "audit-helper";
@@ -47,7 +50,7 @@ class SkillMigrationCheckTest {
     @BeforeEach
     void setUp() throws IOException {
         nacos = new FakeNacosServer();
-        database = PayrollDatabase.inMemory("skill-check-" + System.nanoTime());
+        database = MySqlTestDatabase.openDatabase("skill-check-" + System.nanoTime());
         store =
                 new JdbcSkillStore(
                         database,
@@ -175,7 +178,7 @@ class SkillMigrationCheckTest {
     void resourceHashDriftOnTheRowIsCaught() throws Exception {
         publishWithFiles(CUSTOM, body("独立审计工资数据"), "references/faq.md", "# FAQ");
         importAll();
-        try (Connection connection = database.connection();
+        try (Connection connection = database.dataSource().getConnection();
                 PreparedStatement statement =
                         connection.prepareStatement(
                                 "UPDATE skill_definition SET resource_hash = ? WHERE skill_id = ?")) {
@@ -296,7 +299,7 @@ class SkillMigrationCheckTest {
     void missingRuntimeEntryStillReported() throws Exception {
         publishWithFiles(CUSTOM, body("独立审计工资数据"), "references/faq.md", "# FAQ");
         importAll();
-        try (Connection connection = database.connection();
+        try (Connection connection = database.dataSource().getConnection();
                 PreparedStatement statement =
                         connection.prepareStatement(
                                 "UPDATE skill_definition SET current_version_id = ? WHERE skill_id = ?")) {
@@ -360,7 +363,7 @@ class SkillMigrationCheckTest {
 
                             @Override
                             public String location() {
-                                return "h2:skill_definition";
+                                return "mysql:skill_definition";
                             }
 
                             @Override

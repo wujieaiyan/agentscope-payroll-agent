@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.db.ChatAttachmentStore;
-import io.agentscope.examples.payroll.db.H2ChatStore;
+import io.agentscope.examples.payroll.db.JdbcChatStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
 import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.ChatAttachment;
@@ -31,14 +31,17 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.mock.web.MockMultipartFile;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class ChatAttachmentServiceTest {
 
     private static final long USER_ID = 7L;
 
     @TempDir Path tempDir;
 
-    private H2ChatStore chatStore;
+    private JdbcChatStore chatStore;
     private ChatAttachmentStore store;
     private ChatAttachmentService service;
     private AttachmentParseQueue queue;
@@ -46,11 +49,13 @@ class ChatAttachmentServiceTest {
 
     @BeforeEach
     void setUp() {
-        PayrollDatabase database = PayrollDatabase.inMemory("chat-attachment-" + System.nanoTime());
-        chatStore = new H2ChatStore(database);
-        store = new ChatAttachmentStore(database);
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("chat-attachment-" + System.nanoTime());
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        chatStore = mappers.chatStore();
+        store = mappers.chatAttachmentStore();
         sessionId = chatStore.create(USER_ID, "附件会话").id();
-        ChatSessionManager manager = new ChatSessionManager(chatStore, (session, user) -> null);
+        ChatSessionManager manager =
+                ChatSessionManager.builder(chatStore, (session, user) -> null).build();
         KbOcrService ocr = new KbOcrService(false, "tesseract", "", "chi_sim+eng", 200, 60, 0, 2, 600);
         KbParserService parser =
                 new KbParserService(

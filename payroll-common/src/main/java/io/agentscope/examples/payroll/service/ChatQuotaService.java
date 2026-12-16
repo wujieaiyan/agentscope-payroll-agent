@@ -72,10 +72,6 @@ public final class ChatQuotaService {
     private final boolean failFast;
     private final Map<Long, AtomicInteger> local = new ConcurrentHashMap<>();
 
-    public ChatQuotaService(StringRedisTemplate redis, int maxConcurrent) {
-        this(redis, maxConcurrent, Duration.ofMinutes(35), DeploymentMode.SINGLE, "local");
-    }
-
     public ChatQuotaService(
             StringRedisTemplate redis,
             int maxConcurrent,

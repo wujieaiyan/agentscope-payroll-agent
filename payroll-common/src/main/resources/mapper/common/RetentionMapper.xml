@@ -1,0 +1,246 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.RetentionMapper">
+
+    <resultMap id="attachmentRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.RetentionMapper$AttachmentRow">
+        <constructor>
+            <arg column="attachment_id" javaType="_long"/>
+            <arg column="storage_key" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="tableStatRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.RetentionMapper$TableStatRow">
+        <constructor>
+            <arg column="rows_count" javaType="_long"/>
+            <arg column="earliest" javaType="java.time.LocalDateTime"/>
+            <arg column="latest" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="attachmentStatRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.RetentionMapper$AttachmentStatRow">
+        <constructor>
+            <arg column="rows_count" javaType="_long"/>
+            <arg column="bytes_total" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <select id="selectExpiredIds" resultType="_long">
+        <choose>
+            <when test="'chat_tool_traces'.equals(table)">
+                SELECT trace_id FROM chat_tool_traces WHERE created_at &lt; #{cutoff}
+                ORDER BY created_at, trace_id LIMIT #{limit}
+            </when>
+            <when test="'chat_feedback'.equals(table)">
+                SELECT feedback_id FROM chat_feedback WHERE created_at &lt; #{cutoff}
+                ORDER BY created_at, feedback_id LIMIT #{limit}
+            </when>
+            <when test="'chat_messages'.equals(table)">
+                SELECT message_id FROM chat_messages WHERE created_at &lt; #{cutoff}
+                ORDER BY created_at, message_id LIMIT #{limit}
+            </when>
+            <when test="'llm_usage'.equals(table)">
+                SELECT usage_id FROM llm_usage WHERE occurred_at &lt; #{cutoff}
+                ORDER BY occurred_at, usage_id LIMIT #{limit}
+            </when>
+            <when test="'kb_task_log'.equals(table)">
+                SELECT log_id FROM kb_task_log WHERE created_at &lt; #{cutoff}
+                ORDER BY created_at, log_id LIMIT #{limit}
+            </when>
+        </choose>
+    </select>
+
+    <delete id="deleteByIds">
+        <choose>
+            <when test="'chat_tool_traces'.equals(table)">
+                DELETE FROM chat_tool_traces WHERE trace_id IN
+            </when>
+            <when test="'chat_feedback'.equals(table)">
+                DELETE FROM chat_feedback WHERE feedback_id IN
+            </when>
+            <when test="'chat_messages'.equals(table)">
+                DELETE FROM chat_messages WHERE message_id IN
+            </when>
+            <when test="'llm_usage'.equals(table)">
+                DELETE FROM llm_usage WHERE usage_id IN
+            </when>
+            <when test="'kb_task_log'.equals(table)">
+                DELETE FROM kb_task_log WHERE log_id IN
+            </when>
+            <when test="'chat_attachments'.equals(table)">
+                DELETE FROM chat_attachments WHERE attachment_id IN
+            </when>
+            <when test="'chat_sessions'.equals(table)">
+                DELETE FROM chat_sessions WHERE session_id IN
+            </when>
+            <when test="'kb_ingest_task'.equals(table)">
+                DELETE FROM kb_ingest_task WHERE task_id IN
+            </when>
+            <when test="'agent_team_runs'.equals(table)">
+                DELETE FROM agent_team_runs WHERE run_id IN
+            </when>
+        </choose>
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+
+    <select id="selectExpiredProposalIds" resultType="java.lang.String">
+        SELECT proposal_id FROM chat_action_proposals
+        WHERE created_at &lt; #{cutoff}
+          AND status IN ('CONFIRMED', 'REJECTED', 'EXPIRED', 'FAILED')
+        ORDER BY created_at, proposal_id LIMIT #{limit}
+    </select>
+
+    <delete id="deleteProposals">
+        DELETE FROM chat_action_proposals WHERE proposal_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+
+    <update id="expirePendingProposals">
+        UPDATE chat_action_proposals SET status = 'EXPIRED', expires_at = #{now}
+        WHERE status = 'PENDING' AND created_at &lt; #{cutoff}
+    </update>
+
+    <select id="selectOrphanProposalIds" resultType="java.lang.String">
+        SELECT p.proposal_id FROM chat_action_proposals p
+        WHERE p.created_at &lt; #{cutoff} AND p.message_id &gt; 0
+          AND p.status IN ('CONFIRMED', 'REJECTED', 'EXPIRED', 'FAILED')
+          AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.message_id = p.message_id)
+        ORDER BY p.created_at, p.proposal_id LIMIT #{limit}
+    </select>
+
+    <select id="selectExpiredAttachments" resultMap="attachmentRowMap">
+        SELECT attachment_id, storage_key FROM chat_attachments
+        WHERE created_at &lt; #{cutoff}
+        ORDER BY created_at, attachment_id LIMIT #{limit}
+    </select>
+
+    <select id="selectOrphanAttachments" resultMap="attachmentRowMap">
+        SELECT a.attachment_id, a.storage_key FROM chat_attachments a
+        WHERE a.created_at &lt; #{cutoff} AND a.message_id IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.message_id = a.message_id)
+        ORDER BY a.created_at, a.attachment_id LIMIT #{limit}
+    </select>
+
+    <select id="selectExpiredEmptySessions" resultType="_long">
+        SELECT s.session_id FROM chat_sessions s WHERE s.created_at &lt; #{cutoff}
+          AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.session_id = s.session_id)
+        ORDER BY s.created_at, s.session_id LIMIT #{limit}
+    </select>
+
+    <select id="selectExpiredTasks" resultType="_long">
+        SELECT task_id FROM kb_ingest_task
+        WHERE task_status = #{status} AND created_at &lt; #{cutoff}
+        ORDER BY created_at, task_id LIMIT #{limit}
+    </select>
+
+    <select id="selectOrphanTraces" resultType="_long">
+        SELECT t.trace_id FROM chat_tool_traces t
+        WHERE t.message_id &gt; 0 AND t.created_at &lt; #{cutoff}
+          AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.message_id = t.message_id)
+        ORDER BY t.created_at, t.trace_id LIMIT #{limit}
+    </select>
+
+    <select id="selectOrphanFeedback" resultType="_long">
+        SELECT t.feedback_id FROM chat_feedback t
+        WHERE t.message_id &gt; 0 AND t.created_at &lt; #{cutoff}
+          AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.message_id = t.message_id)
+        ORDER BY t.created_at, t.feedback_id LIMIT #{limit}
+    </select>
+
+    <select id="selectOrphanTaskLogs" resultType="_long">
+        SELECT l.log_id FROM kb_task_log l WHERE l.created_at &lt; #{cutoff}
+          AND NOT EXISTS (SELECT 1 FROM kb_ingest_task t WHERE t.task_id = l.task_id)
+        ORDER BY l.created_at, l.log_id LIMIT #{limit}
+    </select>
+
+    <select id="selectArchivedTeamRuns" resultType="_long">
+        SELECT run_id FROM agent_team_runs
+        WHERE deleted_at IS NOT NULL AND created_at &lt; #{cutoff}
+        ORDER BY created_at, run_id LIMIT #{limit}
+    </select>
+
+    <select id="tableStat" resultMap="tableStatRowMap">
+        <choose>
+            <when test="'chat_tool_traces'.equals(table)">
+                SELECT COUNT(*) AS rows_count, MIN(created_at) AS earliest, MAX(created_at) AS latest
+                FROM chat_tool_traces WHERE created_at &lt; #{cutoff}
+            </when>
+            <when test="'chat_feedback'.equals(table)">
+                SELECT COUNT(*) AS rows_count, MIN(created_at) AS earliest, MAX(created_at) AS latest
+                FROM chat_feedback WHERE created_at &lt; #{cutoff}
+            </when>
+            <when test="'chat_messages'.equals(table)">
+                SELECT COUNT(*) AS rows_count, MIN(created_at) AS earliest, MAX(created_at) AS latest
+                FROM chat_messages WHERE created_at &lt; #{cutoff}
+            </when>
+            <when test="'chat_sessions'.equals(table)">
+                SELECT COUNT(*) AS rows_count, MIN(created_at) AS earliest, MAX(created_at) AS latest
+                FROM chat_sessions WHERE created_at &lt; #{cutoff}
+            </when>
+            <when test="'llm_usage'.equals(table)">
+                SELECT COUNT(*) AS rows_count, MIN(occurred_at) AS earliest, MAX(occurred_at) AS latest
+                FROM llm_usage WHERE occurred_at &lt; #{cutoff}
+            </when>
+            <when test="'kb_task_log'.equals(table)">
+                SELECT COUNT(*) AS rows_count, MIN(created_at) AS earliest, MAX(created_at) AS latest
+                FROM kb_task_log WHERE created_at &lt; #{cutoff}
+            </when>
+            <when test="'kb_ingest_task'.equals(table)">
+                SELECT COUNT(*) AS rows_count, MIN(created_at) AS earliest, MAX(created_at) AS latest
+                FROM kb_ingest_task WHERE created_at &lt; #{cutoff}
+            </when>
+        </choose>
+    </select>
+
+    <select id="selectSamples" resultType="java.lang.String">
+        <choose>
+            <when test="'chat_tool_traces'.equals(table)">
+                SELECT trace_id FROM chat_tool_traces WHERE created_at &lt; #{cutoff}
+                ORDER BY created_at, trace_id LIMIT 5
+            </when>
+            <when test="'chat_feedback'.equals(table)">
+                SELECT feedback_id FROM chat_feedback WHERE created_at &lt; #{cutoff}
+                ORDER BY created_at, feedback_id LIMIT 5
+            </when>
+            <when test="'chat_messages'.equals(table)">
+                SELECT message_id FROM chat_messages WHERE created_at &lt; #{cutoff}
+                ORDER BY created_at, message_id LIMIT 5
+            </when>
+            <when test="'chat_sessions'.equals(table)">
+                SELECT session_id FROM chat_sessions WHERE created_at &lt; #{cutoff}
+                ORDER BY created_at, session_id LIMIT 5
+            </when>
+            <when test="'llm_usage'.equals(table)">
+                SELECT usage_id FROM llm_usage WHERE occurred_at &lt; #{cutoff}
+                ORDER BY occurred_at, usage_id LIMIT 5
+            </when>
+            <when test="'kb_task_log'.equals(table)">
+                SELECT log_id FROM kb_task_log WHERE created_at &lt; #{cutoff}
+                ORDER BY created_at, log_id LIMIT 5
+            </when>
+            <when test="'kb_ingest_task'.equals(table)">
+                SELECT task_id FROM kb_ingest_task WHERE created_at &lt; #{cutoff}
+                ORDER BY created_at, task_id LIMIT 5
+            </when>
+        </choose>
+    </select>
+
+    <select id="proposalStat" resultMap="tableStatRowMap">
+        SELECT COUNT(*) AS rows_count, MIN(created_at) AS earliest, MAX(created_at) AS latest
+        FROM chat_action_proposals
+        WHERE created_at &lt; #{cutoff}
+          AND status IN ('CONFIRMED', 'REJECTED', 'EXPIRED', 'FAILED')
+    </select>
+
+    <select id="attachmentStat" resultMap="attachmentStatRowMap">
+        SELECT COUNT(*) AS rows_count, COALESCE(SUM(size_bytes), 0) AS bytes_total
+        FROM chat_attachments WHERE created_at &lt; #{cutoff}
+    </select>
+
+    <select id="countAttachmentKey" resultType="_int">
+        SELECT COUNT(*) FROM chat_attachments WHERE storage_key = #{storageKey}
+    </select>
+</mapper>

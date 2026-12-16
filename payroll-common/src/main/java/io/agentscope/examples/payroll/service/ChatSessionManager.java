@@ -1,7 +1,7 @@
 package io.agentscope.examples.payroll.service;
 
-import io.agentscope.examples.payroll.db.H2ChatStore;
-import io.agentscope.examples.payroll.db.H2ChatTurnStore;
+import io.agentscope.examples.payroll.db.JdbcChatStore;
+import io.agentscope.examples.payroll.db.JdbcChatTurnStore;
 import io.agentscope.examples.payroll.domain.ActionProposal;
 import io.agentscope.examples.payroll.domain.ChatContextSnapshot;
 import io.agentscope.examples.payroll.domain.ChatMessage;
@@ -17,18 +17,13 @@ import io.agentscope.examples.payroll.memory.MemorySource;
 import io.agentscope.examples.payroll.memory.VectorMemoryService;
 import io.agentscope.examples.payroll.team.ActiveTeamCoordinator;
 import io.agentscope.examples.payroll.team.ShadowEvaluator;
-import io.agentscope.examples.payroll.support.JsonSupport;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
@@ -56,31 +51,22 @@ public final class ChatSessionManager implements AutoCloseable {
     private static final int DEFAULT_EVICT_INTERVAL_SECONDS = 5;
     private static final int SEARCH_KEYWORD_LIMIT = 64;
     private static final int SEARCH_RESULT_LIMIT = 50;
-    /** 超额淘汰多留几个候选，避免 busy 会话占位导致一轮淘汰不足额。 */
-    private static final int EVICT_CANDIDATE_SLACK = 8;
-    /** 单事件负载上限：超限事件会截断文本增量，避免撑爆 Stream 与 SSE 连接。 */
-    private static final int MAX_EVENT_BYTES = 64 * 1024;
 
-    private final H2ChatStore store;
+    private final JdbcChatStore store;
     private final PayrollChatFactory chatFactory;
     private final VectorMemoryService memory;
     private final StaticRunRecorder runs;
     private final ShadowEvaluator shadow;
     private final ActiveTeamCoordinator activeTeams;
-    private final int maxCachedChats;
-    private final long cacheIdleMillis;
-    private final long evictIntervalMillis;
-    private volatile long lastEvictAt;
     private final AuditService audit;
-    private final H2ChatTurnStore turnStore;
+    private final JdbcChatTurnStore turnStore;
     private final TurnLeaseService leases;
     private final TurnEventBus events;
     private final TurnEventFanout fanout;
     private final String nodeId;
-    private final Map<Long, CachedChat> chats = new ConcurrentHashMap<>();
+    private final ChatInstanceCache chatCache;
     private final Map<Long, StaticRunRecorder.ActiveRun> activeRuns = new ConcurrentHashMap<>();
     private final Map<Long, String> questions = new ConcurrentHashMap<>();
-    private final Map<Long, String> sessionLeases = new ConcurrentHashMap<>();
     private final Set<Long> busy = ConcurrentHashMap.newKeySet();
     private final Set<String> remoteExecuting = ConcurrentHashMap.newKeySet();
     private final Map<String, Heartbeat> executing = new ConcurrentHashMap<>();
@@ -92,341 +78,178 @@ public final class ChatSessionManager implements AutoCloseable {
     private final Duration turnDeadline;
     private final long progressTimeoutMillis;
 
-    public ChatSessionManager(H2ChatStore store, PayrollChatFactory chatFactory) {
-        this(store, chatFactory, VectorMemoryService.disabled(), StaticRunRecorder.disabled());
+    public static Builder builder(JdbcChatStore store, PayrollChatFactory chatFactory) {
+        return new Builder(store, chatFactory);
     }
 
-    public ChatSessionManager(
-            H2ChatStore store, PayrollChatFactory chatFactory, VectorMemoryService memory) {
-        this(store, chatFactory, memory, StaticRunRecorder.disabled());
+    /** 会话管理依赖较多，用建造者收敛默认值与可选装配，避免长参数构造链。 */
+    public static final class Builder {
+
+        private final JdbcChatStore store;
+        private final PayrollChatFactory chatFactory;
+        private VectorMemoryService memory = VectorMemoryService.disabled();
+        private StaticRunRecorder runs = StaticRunRecorder.disabled();
+        private ShadowEvaluator shadow = ShadowEvaluator.disabled();
+        private ActiveTeamCoordinator activeTeams = ActiveTeamCoordinator.disabled();
+        private int maxCachedChats = DEFAULT_MAX_CHATS;
+        private int cacheIdleMinutes = DEFAULT_IDLE_MINUTES;
+        private int evictIntervalSeconds = DEFAULT_EVICT_INTERVAL_SECONDS;
+        private AuditService audit;
+        private JdbcChatTurnStore turnStore;
+        private TurnLeaseService leases = TurnLeaseService.disabled();
+        private TurnEventBus events = new InMemoryTurnEventBus();
+        private String nodeId = "local";
+        private int heartbeatSeconds = 10;
+        private int turnDeadlineMinutes = DEFAULT_TURN_DEADLINE_MINUTES;
+        private int progressTimeoutSeconds = DEFAULT_PROGRESS_TIMEOUT_SECONDS;
+        private int turnRetentionDays;
+        private int turnCleanupIntervalMinutes;
+        private int eventPollerThreads = DEFAULT_EVENT_POLLER_THREADS;
+        private SseFanoutSettings sseSettings;
+
+        private Builder(JdbcChatStore store, PayrollChatFactory chatFactory) {
+            this.store = store;
+            this.chatFactory = chatFactory;
+        }
+
+        public Builder memory(VectorMemoryService memory) {
+            this.memory = memory;
+            return this;
+        }
+
+        public Builder runs(StaticRunRecorder runs) {
+            this.runs = runs;
+            return this;
+        }
+
+        public Builder shadow(ShadowEvaluator shadow) {
+            this.shadow = shadow;
+            return this;
+        }
+
+        public Builder activeTeams(ActiveTeamCoordinator activeTeams) {
+            this.activeTeams = activeTeams;
+            return this;
+        }
+
+        public Builder maxCachedChats(int maxCachedChats) {
+            this.maxCachedChats = maxCachedChats;
+            return this;
+        }
+
+        public Builder cacheIdleMinutes(int cacheIdleMinutes) {
+            this.cacheIdleMinutes = cacheIdleMinutes;
+            return this;
+        }
+
+        public Builder evictIntervalSeconds(int evictIntervalSeconds) {
+            this.evictIntervalSeconds = evictIntervalSeconds;
+            return this;
+        }
+
+        public Builder audit(AuditService audit) {
+            this.audit = audit;
+            return this;
+        }
+
+        public Builder turnStore(JdbcChatTurnStore turnStore) {
+            this.turnStore = turnStore;
+            return this;
+        }
+
+        public Builder leases(TurnLeaseService leases) {
+            this.leases = leases;
+            return this;
+        }
+
+        public Builder events(TurnEventBus events) {
+            this.events = events;
+            return this;
+        }
+
+        public Builder nodeId(String nodeId) {
+            this.nodeId = nodeId;
+            return this;
+        }
+
+        public Builder heartbeatSeconds(int heartbeatSeconds) {
+            this.heartbeatSeconds = heartbeatSeconds;
+            return this;
+        }
+
+        public Builder turnDeadlineMinutes(int turnDeadlineMinutes) {
+            this.turnDeadlineMinutes = turnDeadlineMinutes;
+            return this;
+        }
+
+        public Builder progressTimeoutSeconds(int progressTimeoutSeconds) {
+            this.progressTimeoutSeconds = progressTimeoutSeconds;
+            return this;
+        }
+
+        public Builder turnRetentionDays(int turnRetentionDays) {
+            this.turnRetentionDays = turnRetentionDays;
+            return this;
+        }
+
+        public Builder turnCleanupIntervalMinutes(int turnCleanupIntervalMinutes) {
+            this.turnCleanupIntervalMinutes = turnCleanupIntervalMinutes;
+            return this;
+        }
+
+        public Builder eventPollerThreads(int eventPollerThreads) {
+            this.eventPollerThreads = eventPollerThreads;
+            return this;
+        }
+
+        public Builder sseSettings(SseFanoutSettings sseSettings) {
+            this.sseSettings = sseSettings;
+            return this;
+        }
+
+        public ChatSessionManager build() {
+            return new ChatSessionManager(this);
+        }
     }
 
-    public ChatSessionManager(
-            H2ChatStore store,
-            PayrollChatFactory chatFactory,
-            VectorMemoryService memory,
-            StaticRunRecorder runs) {
-        this(store, chatFactory, memory, runs, ShadowEvaluator.disabled());
-    }
-
-    public ChatSessionManager(
-            H2ChatStore store,
-            PayrollChatFactory chatFactory,
-            VectorMemoryService memory,
-            StaticRunRecorder runs,
-            ShadowEvaluator shadow) {
-        this(store, chatFactory, memory, runs, shadow, ActiveTeamCoordinator.disabled());
-    }
-
-    public ChatSessionManager(
-            H2ChatStore store,
-            PayrollChatFactory chatFactory,
-            VectorMemoryService memory,
-            StaticRunRecorder runs,
-            ShadowEvaluator shadow,
-            ActiveTeamCoordinator activeTeams) {
-        this(
-                store,
-                chatFactory,
-                memory,
-                runs,
-                shadow,
-                activeTeams,
-                DEFAULT_MAX_CHATS,
-                DEFAULT_IDLE_MINUTES);
-    }
-
-    public ChatSessionManager(
-            H2ChatStore store,
-            PayrollChatFactory chatFactory,
-            VectorMemoryService memory,
-            StaticRunRecorder runs,
-            ShadowEvaluator shadow,
-            ActiveTeamCoordinator activeTeams,
-            int maxCachedChats,
-            int cacheIdleMinutes) {
-        this(
-                store,
-                chatFactory,
-                memory,
-                runs,
-                shadow,
-                activeTeams,
-                maxCachedChats,
-                cacheIdleMinutes,
-                null);
-    }
-
-    public ChatSessionManager(
-            H2ChatStore store,
-            PayrollChatFactory chatFactory,
-            VectorMemoryService memory,
-            StaticRunRecorder runs,
-            ShadowEvaluator shadow,
-            ActiveTeamCoordinator activeTeams,
-            int maxCachedChats,
-            int cacheIdleMinutes,
-            AuditService audit) {
-        this(
-                store,
-                chatFactory,
-                memory,
-                runs,
-                shadow,
-                activeTeams,
-                maxCachedChats,
-                cacheIdleMinutes,
-                audit,
-                null,
-                TurnLeaseService.disabled(),
-                new InMemoryTurnEventBus(),
-                "local");
-    }
-
-    public ChatSessionManager(
-            H2ChatStore store,
-            PayrollChatFactory chatFactory,
-            VectorMemoryService memory,
-            StaticRunRecorder runs,
-            ShadowEvaluator shadow,
-            ActiveTeamCoordinator activeTeams,
-            int maxCachedChats,
-            int cacheIdleMinutes,
-            AuditService audit,
-            H2ChatTurnStore turnStore,
-            TurnLeaseService leases,
-            TurnEventBus events,
-            String nodeId) {
-        this(
-                store,
-                chatFactory,
-                memory,
-                runs,
-                shadow,
-                activeTeams,
-                maxCachedChats,
-                cacheIdleMinutes,
-                audit,
-                turnStore,
-                leases,
-                events,
-                nodeId,
-                10);
-    }
-
-    public ChatSessionManager(
-            H2ChatStore store,
-            PayrollChatFactory chatFactory,
-            VectorMemoryService memory,
-            StaticRunRecorder runs,
-            ShadowEvaluator shadow,
-            ActiveTeamCoordinator activeTeams,
-            int maxCachedChats,
-            int cacheIdleMinutes,
-            AuditService audit,
-            H2ChatTurnStore turnStore,
-            TurnLeaseService leases,
-            TurnEventBus events,
-            String nodeId,
-            int heartbeatSeconds) {
-        this(
-                store,
-                chatFactory,
-                memory,
-                runs,
-                shadow,
-                activeTeams,
-                maxCachedChats,
-                cacheIdleMinutes,
-                audit,
-                turnStore,
-                leases,
-                events,
-                nodeId,
-                heartbeatSeconds,
-                DEFAULT_TURN_DEADLINE_MINUTES,
-                DEFAULT_PROGRESS_TIMEOUT_SECONDS,
-                // 保留时长由部署配置显式给出，简化构造器默认不清理。
-                0,
-                0);
-    }
-
-    public ChatSessionManager(
-            H2ChatStore store,
-            PayrollChatFactory chatFactory,
-            VectorMemoryService memory,
-            StaticRunRecorder runs,
-            ShadowEvaluator shadow,
-            ActiveTeamCoordinator activeTeams,
-            int maxCachedChats,
-            int cacheIdleMinutes,
-            AuditService audit,
-            H2ChatTurnStore turnStore,
-            TurnLeaseService leases,
-            TurnEventBus events,
-            String nodeId,
-            int heartbeatSeconds,
-            int turnDeadlineMinutes,
-            int progressTimeoutSeconds,
-            int turnRetentionDays,
-            int turnCleanupIntervalMinutes) {
-        this(
-                store,
-                chatFactory,
-                memory,
-                runs,
-                shadow,
-                activeTeams,
-                maxCachedChats,
-                cacheIdleMinutes,
-                audit,
-                turnStore,
-                leases,
-                events,
-                nodeId,
-                heartbeatSeconds,
-                turnDeadlineMinutes,
-                progressTimeoutSeconds,
-                turnRetentionDays,
-                turnCleanupIntervalMinutes,
-                DEFAULT_EVENT_POLLER_THREADS);
-    }
-
-    public ChatSessionManager(
-            H2ChatStore store,
-            PayrollChatFactory chatFactory,
-            VectorMemoryService memory,
-            StaticRunRecorder runs,
-            ShadowEvaluator shadow,
-            ActiveTeamCoordinator activeTeams,
-            int maxCachedChats,
-            int cacheIdleMinutes,
-            AuditService audit,
-            H2ChatTurnStore turnStore,
-            TurnLeaseService leases,
-            TurnEventBus events,
-            String nodeId,
-            int heartbeatSeconds,
-            int turnDeadlineMinutes,
-            int progressTimeoutSeconds,
-            int turnRetentionDays,
-            int turnCleanupIntervalMinutes,
-            int eventPollerThreads) {
-        this(
-                store,
-                chatFactory,
-                memory,
-                runs,
-                shadow,
-                activeTeams,
-                maxCachedChats,
-                cacheIdleMinutes,
-                audit,
-                turnStore,
-                leases,
-                events,
-                nodeId,
-                heartbeatSeconds,
-                turnDeadlineMinutes,
-                progressTimeoutSeconds,
-                turnRetentionDays,
-                turnCleanupIntervalMinutes,
-                eventPollerThreads,
-                null);
-    }
-
-    /** 带上推送订阅写池与看门狗参数；sseSettings 为 null 时只保留阻塞尾随（回滚路径）。 */
-    public ChatSessionManager(
-            H2ChatStore store,
-            PayrollChatFactory chatFactory,
-            VectorMemoryService memory,
-            StaticRunRecorder runs,
-            ShadowEvaluator shadow,
-            ActiveTeamCoordinator activeTeams,
-            int maxCachedChats,
-            int cacheIdleMinutes,
-            AuditService audit,
-            H2ChatTurnStore turnStore,
-            TurnLeaseService leases,
-            TurnEventBus events,
-            String nodeId,
-            int heartbeatSeconds,
-            int turnDeadlineMinutes,
-            int progressTimeoutSeconds,
-            int turnRetentionDays,
-            int turnCleanupIntervalMinutes,
-            int eventPollerThreads,
-            SseFanoutSettings sseSettings) {
-        this(
-                store,
-                chatFactory,
-                memory,
-                runs,
-                shadow,
-                activeTeams,
-                maxCachedChats,
-                cacheIdleMinutes,
-                audit,
-                turnStore,
-                leases,
-                events,
-                nodeId,
-                heartbeatSeconds,
-                turnDeadlineMinutes,
-                progressTimeoutSeconds,
-                turnRetentionDays,
-                turnCleanupIntervalMinutes,
-                eventPollerThreads,
-                sseSettings,
-                DEFAULT_EVICT_INTERVAL_SECONDS);
-    }
-
-    public ChatSessionManager(
-            H2ChatStore store,
-            PayrollChatFactory chatFactory,
-            VectorMemoryService memory,
-            StaticRunRecorder runs,
-            ShadowEvaluator shadow,
-            ActiveTeamCoordinator activeTeams,
-            int maxCachedChats,
-            int cacheIdleMinutes,
-            AuditService audit,
-            H2ChatTurnStore turnStore,
-            TurnLeaseService leases,
-            TurnEventBus events,
-            String nodeId,
-            int heartbeatSeconds,
-            int turnDeadlineMinutes,
-            int progressTimeoutSeconds,
-            int turnRetentionDays,
-            int turnCleanupIntervalMinutes,
-            int eventPollerThreads,
-            SseFanoutSettings sseSettings,
-            int evictIntervalSeconds) {
-        this.store = store;
-        this.chatFactory = chatFactory;
-        this.memory = memory == null ? VectorMemoryService.disabled() : memory;
-        this.runs = runs == null ? StaticRunRecorder.disabled() : runs;
-        this.shadow = shadow == null ? ShadowEvaluator.disabled() : shadow;
-        this.activeTeams = activeTeams == null ? ActiveTeamCoordinator.disabled() : activeTeams;
-        this.maxCachedChats = Math.max(1, maxCachedChats);
-        this.cacheIdleMillis =
-                cacheIdleMinutes <= 0
+    private ChatSessionManager(Builder options) {
+        this.store = options.store;
+        this.chatFactory = options.chatFactory;
+        this.memory = options.memory == null ? VectorMemoryService.disabled() : options.memory;
+        this.runs = options.runs == null ? StaticRunRecorder.disabled() : options.runs;
+        this.shadow = options.shadow == null ? ShadowEvaluator.disabled() : options.shadow;
+        this.activeTeams =
+                options.activeTeams == null
+                        ? ActiveTeamCoordinator.disabled()
+                        : options.activeTeams;
+        this.audit = options.audit;
+        this.turnStore = options.turnStore;
+        this.leases = options.leases == null ? TurnLeaseService.disabled() : options.leases;
+        this.events = options.events == null ? new InMemoryTurnEventBus() : options.events;
+        this.fanout =
+                new TurnEventFanout(
+                        this.events, 60_000L, options.eventPollerThreads, options.sseSettings);
+        this.nodeId =
+                options.nodeId == null || options.nodeId.isBlank() ? "node" : options.nodeId;
+        int maxCachedChats = Math.max(1, options.maxCachedChats);
+        long cacheIdleMillis =
+                options.cacheIdleMinutes <= 0
                         ? Long.MAX_VALUE
-                        : Duration.ofMinutes(cacheIdleMinutes).toMillis();
-        this.evictIntervalMillis = Math.max(0, evictIntervalSeconds) * 1000L;
-        this.audit = audit;
-        this.turnStore = turnStore;
-        this.leases = leases == null ? TurnLeaseService.disabled() : leases;
-        this.events = events == null ? new InMemoryTurnEventBus() : events;
-        this.fanout = new TurnEventFanout(this.events, 60_000L, eventPollerThreads, sseSettings);
-        this.nodeId = nodeId == null || nodeId.isBlank() ? "node" : nodeId;
-        long heartbeatMillis = Math.max(1L, heartbeatSeconds) * 1000L;
+                        : Duration.ofMinutes(options.cacheIdleMinutes).toMillis();
+        long evictIntervalMillis = Math.max(0, options.evictIntervalSeconds) * 1000L;
+        this.chatCache =
+                new ChatInstanceCache(
+                        chatFactory,
+                        maxCachedChats,
+                        cacheIdleMillis,
+                        evictIntervalMillis,
+                        busy::contains);
+        long heartbeatMillis = Math.max(1L, options.heartbeatSeconds) * 1000L;
         this.staleMillis = Math.max(30_000L, heartbeatMillis * 3L);
-        this.turnDeadline = Duration.ofMinutes(Math.max(1, turnDeadlineMinutes));
+        this.turnDeadline = Duration.ofMinutes(Math.max(1, options.turnDeadlineMinutes));
         this.progressTimeoutMillis =
-                Math.max(30_000L, Math.max(1, progressTimeoutSeconds) * 1000L);
-        this.turnRetentionDays = Math.max(0, turnRetentionDays);
+                Math.max(30_000L, Math.max(1, options.progressTimeoutSeconds) * 1000L);
+        this.turnRetentionDays = Math.max(0, options.turnRetentionDays);
         this.heartbeatScheduler = scheduler("turn-heartbeat");
         this.scanScheduler = scheduler("turn-stale-scan");
         this.heartbeatScheduler.scheduleWithFixedDelay(
@@ -436,7 +259,7 @@ public final class ChatSessionManager implements AutoCloseable {
                 TimeUnit.MILLISECONDS);
         this.scanScheduler.scheduleWithFixedDelay(
                 this::scanStaleTurns, 60_000L, 60_000L, TimeUnit.MILLISECONDS);
-        long cleanupMillis = Math.max(0L, turnCleanupIntervalMinutes) * 60_000L;
+        long cleanupMillis = Math.max(0L, options.turnCleanupIntervalMinutes) * 60_000L;
         if (this.turnRetentionDays > 0 && cleanupMillis > 0) {
             this.cleanupScheduler = scheduler("turn-cleanup");
             this.cleanupScheduler.scheduleWithFixedDelay(
@@ -492,7 +315,7 @@ public final class ChatSessionManager implements AutoCloseable {
         if (busy.contains(sessionId)) {
             throw new PayrollException("会话正在生成回答，请稍后再删除");
         }
-        closeChat(sessionId);
+        chatCache.remove(sessionId);
         store.delete(sessionId);
         memory.onSessionDeleted(userId, sessionId);
     }
@@ -500,12 +323,6 @@ public final class ChatSessionManager implements AutoCloseable {
     public List<ChatMessage> messages(long userId, long sessionId) {
         store.requireOwned(sessionId, userId);
         return store.messages(sessionId);
-    }
-
-    /** 窗口之后的消息，供上下文加载按水位读取而不是全量回放。 */
-    public List<ChatMessage> messagesRecent(long userId, long sessionId, long afterMessageId, int limit) {
-        store.requireOwned(sessionId, userId);
-        return store.messagesRecent(sessionId, afterMessageId, limit);
     }
 
     /** 游标翻页：返回 {@code beforeId} 之前（不含）的最近一页，按消息 id 升序。 */
@@ -538,7 +355,7 @@ public final class ChatSessionManager implements AutoCloseable {
         return memory.ready();
     }
 
-    /** 管理员重建向量索引：清空后按 H2 中的历史问题与摘要重灌，返回写入条数。 */
+    /** 管理员重建向量索引：清空后按数据库中的历史问题与摘要重灌，返回写入条数。 */
     public int rebuildVectorMemory() {
         List<MemorySeed> seeds = new ArrayList<>();
         for (ChatSession session : store.allSessions()) {
@@ -555,7 +372,7 @@ public final class ChatSessionManager implements AutoCloseable {
             }
             int turn = 0;
             for (ChatMessage message : store.messages(session.id())) {
-                if (!H2ChatStore.ROLE_USER.equals(message.role())) {
+                if (!JdbcChatStore.ROLE_USER.equals(message.role())) {
                     continue;
                 }
                 turn++;
@@ -585,50 +402,7 @@ public final class ChatSessionManager implements AutoCloseable {
         store.touch(sessionId);
     }
 
-    /** 校验归属与并发状态，记录用户消息并返回该会话专属的对话实例。 */
-    public PayrollChat begin(long userId, long sessionId, String message) {
-        ChatSession session = store.requireOwned(sessionId, userId);
-        if (!busy.add(sessionId)) {
-            throw new PayrollException("该会话正在生成回答，请稍后再试");
-        }
-        Optional<String> lease = leases.acquire(sessionId, TurnLeaseService.newTurnId(), 0L);
-        if (lease.isEmpty()) {
-            busy.remove(sessionId);
-            throw new PayrollException("该会话正在其他实例上生成回答，请稍后再试");
-        }
-        leases.track(sessionId, lease.get());
-        sessionLeases.put(sessionId, lease.get());
-        try {
-            PayrollChat chat = chatFor(userId, sessionId);
-            ChatMessage saved =
-                    store.append(sessionId, H2ChatStore.ROLE_USER, message, null, null);
-            questions.put(sessionId, message);
-            memory.indexQuestion(
-                    userId, sessionId, saved.id(), store.userTurnCount(sessionId), message);
-            if (DEFAULT_TITLE.equals(session.title())) {
-                store.rename(sessionId, autoTitle(message));
-            }
-            startRun(chat, userId, sessionId);
-            return chat;
-        } catch (RuntimeException e) {
-            questions.remove(sessionId);
-            releaseSessionLease(sessionId);
-            busy.remove(sessionId);
-            throw e;
-        }
-    }
-
-    /**
-     * 保存助手回答及其工具追溯，返回消息 id；失败时返回 null，SSE 仍会正常结束。
-     */
-    public Long complete(long userId, long sessionId, PayrollChat.Reply reply) {
-        return saveReply(userId, sessionId, reply);
-    }
-
-    private Long saveReply(long userId, long sessionId, PayrollChat.Reply reply) {
-        return saveReply(userId, sessionId, reply, null);
-    }
-
+    /** 落助手回答及工具追溯，返回消息 id；失败时返回 null，SSE 仍会正常结束。 */
     private Long saveReply(
             long userId, long sessionId, PayrollChat.Reply reply, String turnId) {
         StaticRunRecorder.ActiveRun run = activeRuns.remove(sessionId);
@@ -677,7 +451,6 @@ public final class ChatSessionManager implements AutoCloseable {
             failRun(run, sessionId, 0L, "保存回答失败：" + rootMessage(e));
             return null;
         } finally {
-            releaseSessionLease(sessionId);
             busy.remove(sessionId);
         }
     }
@@ -727,44 +500,6 @@ public final class ChatSessionManager implements AutoCloseable {
                 .orElseThrow(() -> new PayrollNotFoundException("消息不存在"));
     }
 
-    public void fail(long userId, long sessionId, String message) {
-        long messageId = 0L;
-        questions.remove(sessionId);
-        try {
-            ChatMessage saved =
-                    store.append(
-                            sessionId,
-                            H2ChatStore.ROLE_ERROR,
-                            message == null ? "对话失败" : message,
-                            null,
-                            null);
-            messageId = saved.id();
-        } catch (RuntimeException e) {
-            log.error("[会话] 保存错误消息失败：sessionId={}", sessionId, e);
-        } finally {
-            failRun(activeRuns.remove(sessionId), sessionId, messageId, message);
-            releaseSessionLease(sessionId);
-            busy.remove(sessionId);
-        }
-    }
-
-    public void release(long sessionId) {
-        questions.remove(sessionId);
-        StaticRunRecorder.ActiveRun run = activeRuns.remove(sessionId);
-        if (run != null) {
-            try {
-                runs.interrupted(run, 0L, stagesOf(sessionId), List.of());
-            } catch (RuntimeException e) {
-                log.warn(
-                        "[动态团队] 标记中断运行失败：sessionId={}，原因={}",
-                        sessionId,
-                        e.getMessage());
-            }
-        }
-        releaseSessionLease(sessionId);
-        busy.remove(sessionId);
-    }
-
     /** 一轮对话的执行坐标：租约令牌用于续约、写回与故障接管。 */
     public record TurnContext(
             String turnId,
@@ -800,13 +535,12 @@ public final class ChatSessionManager implements AutoCloseable {
      * 开启一轮对话。clientRequestId 非空时按（会话 + 请求键）去重：命中则返回既有轮次且
      * 不抢占租约、不写消息、不提交运行期，由调用方按续流或等待终态处理。
      */
-    public TurnStart beginTurn(
+    private TurnStart beginTurn(
             long userId,
             long sessionId,
             String message,
             String ownerNode,
-            String clientRequestId) {
-        ChatSession session = store.requireOwned(sessionId, userId);
+            String clientRequestId) {        ChatSession session = store.requireOwned(sessionId, userId);
         String requestId = normalizeRequestId(clientRequestId);
         if (requestId != null && turnStore != null) {
             Optional<ChatTurn> replay = turnStore.findByRequestId(sessionId, requestId);
@@ -839,7 +573,7 @@ public final class ChatSessionManager implements AutoCloseable {
             leaseToken = lease.get();
             long userMessageId;
             if (turnStore != null) {
-                H2ChatTurnStore.CreateResult outcome =
+                JdbcChatTurnStore.CreateResult outcome =
                         turnStore.createWithUserMessage(
                                 turnId,
                                 sessionId,
@@ -859,7 +593,7 @@ public final class ChatSessionManager implements AutoCloseable {
                 userMessageId = created.userMessageId();
             } else {
                 ChatMessage saved =
-                        store.append(sessionId, H2ChatStore.ROLE_USER, message, null, null);
+                        store.append(sessionId, JdbcChatStore.ROLE_USER, message, null, null);
                 userMessageId = saved.id();
             }
             questions.put(sessionId, message);
@@ -1076,7 +810,6 @@ public final class ChatSessionManager implements AutoCloseable {
     private void discardTurn(TurnContext turn) {
         questions.remove(turn.sessionId());
         cancelRun(activeRuns.remove(turn.sessionId()), turn.sessionId(), "用户已取消本轮回答");
-        releaseSessionLease(turn.sessionId());
         finishTurn(turn, ChatTurn.CANCELED, 0L, "用户已取消本轮回答");
     }
 
@@ -1087,7 +820,7 @@ public final class ChatSessionManager implements AutoCloseable {
             ChatMessage saved =
                     store.append(
                             turn.sessionId(),
-                            H2ChatStore.ROLE_ERROR,
+                            JdbcChatStore.ROLE_ERROR,
                             message == null ? "对话失败" : message,
                             null,
                             null);
@@ -1165,7 +898,8 @@ public final class ChatSessionManager implements AutoCloseable {
             log.warn("[轮次] 未注册的事件类型：turnId={}，event={}", turn.turnId(), event);
         }
         int[] size = new int[1];
-        Map<String, Object> payload = limitEventSize(turn.turnId(), event, data, size);
+        Map<String, Object> payload =
+                TurnEventPayloadLimiter.limit(turn.turnId(), event, data, size);
         long seq = events.append(turn.turnId(), event, payload);
         TurnMetrics.eventBytes(size[0]);
         Heartbeat heartbeat = executing.get(turn.turnId());
@@ -1180,86 +914,6 @@ public final class ChatSessionManager implements AutoCloseable {
             }
         }
         return seq;
-    }
-
-    /**
-     * 限制单条事件的序列化大小。常见超限来源是超长文本增量：
-     * 先按 3/4 递减截断文本字段，仍超限则只保留标量字段并附截断标记，
-     * 保证事件仍是合法 JSON、前端可继续拼接并最终以落库消息为准。
-     */
-    static Map<String, Object> limitEventSize(
-            String turnId, String event, Map<String, Object> data) {
-        return limitEventSize(turnId, event, data, null);
-    }
-
-    /**
-     * 同 {@link #limitEventSize(String, String, Map)}，并回写最终负载字节数供指标采样，
-     * 避免调用方为统计再序列化一次。
-     */
-    static Map<String, Object> limitEventSize(
-            String turnId, String event, Map<String, Object> data, int[] sizeOut) {
-        if (data == null || data.isEmpty()) {
-            return data;
-        }
-        int originalBytes = utf8Length(JsonSupport.toJson(data));
-        if (originalBytes <= MAX_EVENT_BYTES) {
-            if (sizeOut != null) {
-                sizeOut[0] = originalBytes;
-            }
-            return data;
-        }
-        Map<String, Object> capped = new LinkedHashMap<>(data);
-        for (String key : List.of("text", "reply", "args", "message")) {
-            Object value = capped.get(key);
-            if (!(value instanceof String text) || text.isEmpty()) {
-                continue;
-            }
-            String current = text;
-            while (!current.isEmpty()
-                    && utf8Length(JsonSupport.toJson(capped)) > MAX_EVENT_BYTES) {
-                current = current.substring(0, current.length() * 3 / 4);
-                capped.put(key, current);
-            }
-            if (utf8Length(JsonSupport.toJson(capped)) <= MAX_EVENT_BYTES) {
-                break;
-            }
-        }
-        if (utf8Length(JsonSupport.toJson(capped)) <= MAX_EVENT_BYTES) {
-            capped.put("truncated", true);
-            if (sizeOut != null) {
-                sizeOut[0] = utf8Length(JsonSupport.toJson(capped));
-            }
-            log.warn(
-                    "[轮次] 事件负载超限，已截断文本字段：turnId={}，event={}，原始字节={}",
-                    turnId,
-                    event,
-                    originalBytes);
-            return capped;
-        }
-        Map<String, Object> minimal = new LinkedHashMap<>();
-        for (Map.Entry<String, Object> entry : data.entrySet()) {
-            Object value = entry.getValue();
-            if (value == null || value instanceof Number || value instanceof Boolean) {
-                minimal.put(entry.getKey(), value);
-            } else if (value instanceof String text) {
-                minimal.put(entry.getKey(), text.substring(0, Math.min(text.length(), 256)));
-            }
-        }
-        minimal.put("truncated", true);
-        minimal.put("dropped_bytes", originalBytes);
-        if (sizeOut != null) {
-            sizeOut[0] = utf8Length(JsonSupport.toJson(minimal));
-        }
-        log.warn(
-                "[轮次] 事件负载超限，仅保留标量字段：turnId={}，event={}，原始字节={}",
-                turnId,
-                event,
-                originalBytes);
-        return minimal;
-    }
-
-    private static int utf8Length(String value) {
-        return value == null ? 0 : value.getBytes(StandardCharsets.UTF_8).length;
     }
 
     public List<TurnEventBus.TurnEvent> turnEvents(
@@ -1471,7 +1125,6 @@ public final class ChatSessionManager implements AutoCloseable {
      * 必须在续流结束时清掉 busy 与本地锁记录，否则该节点会一直误判会话正在生成。
      */
     public void releaseLocalChat(long sessionId) {
-        releaseSessionLease(sessionId);
         busy.remove(sessionId);
     }
 
@@ -1489,13 +1142,6 @@ public final class ChatSessionManager implements AutoCloseable {
 
     public boolean turnCancelled(TurnContext turn) {
         return turn != null && events.cancelled(turn.turnId());
-    }
-
-    private void releaseSessionLease(long sessionId) {
-        String token = sessionLeases.remove(sessionId);
-        if (token != null) {
-            leases.release(sessionId, token);
-        }
     }
 
     /** 会话开始后创建静态运行并把坐标注入对话实例；旁路失败不影响对话。 */
@@ -1568,12 +1214,12 @@ public final class ChatSessionManager implements AutoCloseable {
     }
 
     private List<PayrollChat.StageRun> stagesOf(long sessionId) {
-        CachedChat cached = chats.get(sessionId);
-        if (cached == null) {
+        PayrollChat chat = chatCache.chat(sessionId);
+        if (chat == null) {
             return List.of();
         }
         try {
-            return cached.chat().stageRuns();
+            return chat.stageRuns();
         } catch (RuntimeException e) {
             log.warn("[动态团队] 读取阶段摘要失败：sessionId={}，原因={}", sessionId, e.getMessage());
             return List.of();
@@ -1595,86 +1241,12 @@ public final class ChatSessionManager implements AutoCloseable {
         if (chatFactory == null) {
             throw new PayrollException("当前节点未启用智能体运行期，无法执行模型对话");
         }
-        long now = System.currentTimeMillis();
-        CachedChat cached =
-                chats.compute(
-                        sessionId,
-                        (key, existing) ->
-                                existing == null
-                                        ? new CachedChat(chatFactory.create(key, userId), now)
-                                        : existing.touch(now));
-        evictChats(now);
-        return cached.chat();
+        return chatCache.getOrCreate(userId, sessionId);
     }
 
     /** 当前进程缓存的会话数，供监控与测试使用。 */
     public int cachedChatCount() {
-        return chats.size();
-    }
-
-    /**
-     * 只淘汰空闲或超额的会话，且跳过正在生成的会话；淘汰后下次访问会按数据库上下文重建。
-     *
-     * <p>淘汰按 {@code evict-interval-seconds} 限频，并为超额淘汰只挑选最旧的一小批候选，避免每次
-     * {@link #chatFor} 都做全表排序。
-     */
-    private void evictChats(long now) {
-        int excess = chats.size() - maxCachedChats;
-        if (excess <= 0
-                && (cacheIdleMillis == Long.MAX_VALUE
-                        || now - lastEvictAt < evictIntervalMillis)) {
-            // 未超额时只在空闲淘汰节拍到来时扫描；超额立即处理，避免缓存持续膨胀。
-            return;
-        }
-        lastEvictAt = now;
-        int limit = Math.max(0, excess) + EVICT_CANDIDATE_SLACK;
-        // 大顶堆按 lastAccess 保留最旧的 limit 个非 busy 候选。
-        PriorityQueue<Map.Entry<Long, CachedChat>> oldest =
-                new PriorityQueue<>(
-                        limit,
-                        Comparator.comparingLong(
-                                        (Map.Entry<Long, CachedChat> entry) ->
-                                                entry.getValue().lastAccess())
-                                .reversed());
-        for (Map.Entry<Long, CachedChat> entry : chats.entrySet()) {
-            if (busy.contains(entry.getKey())) {
-                continue;
-            }
-            if (oldest.size() < limit) {
-                oldest.offer(entry);
-            } else if (entry.getValue().lastAccess() < oldest.peek().getValue().lastAccess()) {
-                oldest.poll();
-                oldest.offer(entry);
-            }
-        }
-        List<Map.Entry<Long, CachedChat>> candidates = new ArrayList<>(oldest);
-        candidates.sort(Comparator.comparingLong(entry -> entry.getValue().lastAccess()));
-        boolean idleEnabled = cacheIdleMillis != Long.MAX_VALUE;
-        for (Map.Entry<Long, CachedChat> entry : candidates) {
-            boolean idle = idleEnabled && now - entry.getValue().lastAccess() > cacheIdleMillis;
-            if (!idle && excess <= 0) {
-                continue;
-            }
-            if (chats.remove(entry.getKey(), entry.getValue())) {
-                closeChat(entry.getKey(), entry.getValue().chat());
-                excess--;
-            }
-        }
-    }
-
-    private void closeChat(long sessionId) {
-        CachedChat cached = chats.remove(sessionId);
-        if (cached != null) {
-            closeChat(sessionId, cached.chat());
-        }
-    }
-
-    private void closeChat(long sessionId, PayrollChat chat) {
-        try {
-            chat.close();
-        } catch (RuntimeException e) {
-            log.warn("[会话] 关闭对话实例失败：sessionId={}，原因={}", sessionId, e.getMessage());
-        }
+        return chatCache.size();
     }
 
     @Override
@@ -1685,11 +1257,9 @@ public final class ChatSessionManager implements AutoCloseable {
             cleanupScheduler.shutdownNow();
         }
         fanout.close();
-        chats.keySet().forEach(this::closeChat);
+        chatCache.closeAll();
         busy.clear();
         executing.clear();
-        sessionLeases.forEach(leases::release);
-        sessionLeases.clear();
     }
 
     static final class Heartbeat {
@@ -1741,30 +1311,6 @@ public final class ChatSessionManager implements AutoCloseable {
                 return "轮次长时间无事件进展（last_seq=" + lastSeq + "）";
             }
             return null;
-        }
-    }
-
-    private static final class CachedChat {
-
-        private final PayrollChat chat;
-        private volatile long lastAccess;
-
-        private CachedChat(PayrollChat chat, long lastAccess) {
-            this.chat = chat;
-            this.lastAccess = lastAccess;
-        }
-
-        private PayrollChat chat() {
-            return chat;
-        }
-
-        private long lastAccess() {
-            return lastAccess;
-        }
-
-        private CachedChat touch(long now) {
-            lastAccess = now;
-            return this;
         }
     }
 

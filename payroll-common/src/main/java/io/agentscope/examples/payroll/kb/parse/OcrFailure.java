@@ -3,12 +3,11 @@ package io.agentscope.examples.payroll.kb.parse;
 import io.agentscope.examples.payroll.domain.ExtractionMeta;
 import java.util.List;
 
-/** 识别失败分类：NO_ENGINE / NO_TEXT / OVER_LIMIT / ENGINE_ERROR，附带各档位尝试记录。 */
+/** 识别失败分类：NO_ENGINE / NO_TEXT / ENGINE_ERROR，附带各档位尝试记录。 */
 public class OcrFailure extends RuntimeException {
 
     public static final String NO_ENGINE = "NO_ENGINE";
     public static final String NO_TEXT = "NO_TEXT";
-    public static final String OVER_LIMIT = "OVER_LIMIT";
     public static final String ENGINE_ERROR = "ENGINE_ERROR";
 
     private final String code;

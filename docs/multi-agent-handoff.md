@@ -561,10 +561,11 @@ ChatTraceWebTest test
 
 ### 人工验收步骤
 
-1. 启动管理台（本地可用内存库，避免污染正式数据）：
+1. 启动管理台（连接本机 MySQL 验证库，避免污染正式数据；先创建空库 `payroll_verify`）：
 
    ```bash
-   PAYROLL_AUTH_ENABLED=false PAYROLL_DB_URL="jdbc:h2:mem:verify;DB_CLOSE_DELAY=-1" \
+   PAYROLL_AUTH_ENABLED=false \
+   PAYROLL_DB_URL='jdbc:mysql://127.0.0.1:3306/payroll_verify?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true' \
    PAYROLL_WEB_PORT=18080 java -Dfile.encoding=UTF-8 -jar payroll-backend/target/payroll-backend-exec.jar
    ```
 
@@ -664,7 +665,7 @@ ChatTraceWebTest test
 
    ```bash
    PAYROLL_NACOS_SERVER=http://127.0.0.1:8848 \
-   PAYROLL_DB_URL="jdbc:h2:mem:agent-verify;DB_CLOSE_DELAY=-1" \
+   PAYROLL_DB_URL='jdbc:mysql://127.0.0.1:3306/payroll_verify?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true' \
    PAYROLL_WEB_PORT=18080 java -Dfile.encoding=UTF-8 -jar payroll-backend/target/payroll-backend-exec.jar
    ```
 
@@ -1836,4 +1837,103 @@ A-01/A-02/A-04 基线（目录构建均值 14.09ms → 1.06ms、db 侧 P95 ≤ 2
    （`D:\tmp\p13_mutation.py`）全部被红测捕获。**没做**：真机仍未按过导入接口与归属列
    （三轮回归都没挂 `PAYROLL_TEST_MYSQL_*`，MySQL 腿在跳过状态，随 P1-5）；前端展示
    `createdBy`/`updatedBy` 与回滚确认属 P1-4。
+
+## 35. 数据库访问层优化：MyBatis 全量迁移（M0–M5，2026-12-13）
+
+规格与事务/异常契约见 [`mybatis-migration-prd.md`](mybatis-migration-prd.md)（§5.0）。分支
+`feature/db-access-optimization`，基线 `53b9ba5`。M0–M2 已提交为 `7d02dc6`（**未推送**）；
+M3a（管理与身份域）、M3b（批次/审批/团队/附件）、M3c（对话核心）、M4（知识库 8 个仓储）、
+M5（技能写路径与方言收尾）在工作树中，**未提交**。
+
+### 35.1 现状
+
+- 所有仓储构造注入 Mapper（`@MapperScan` + `classpath*:mapper/**/*.xml`），SQL 在 XML；
+  store 只做 JSON/领域映射。读取返回 `record`（`SessionRow`/`TurnRow`…），需要回填自增主键的写
+  走可变载体（`MessageInsert`/`TurnInsert`…）+ `useGeneratedKeys`。
+- 连接来自单一 `payroll-db` Hikari 池；只有一份 MySQL 8 Flyway 链（`db/migration/common`），H2 已退役。
+  测试侧统一用 `PayrollMappers` 装配，`transactionManager()` 必须与 `SqlSessionFactory` 同一
+  DataSource，否则 MyBatis 不会加入事务、而是另开连接。
+- 启动断言 `MappedStatementVerifier.EXPECTED_STATEMENTS = 463`，Spring 启动与
+  `PayrollMappers.build(verifyStatements=true)` 都会炸；改 Mapper 必须同步这个常量。
+- 事务三层（PRD §5.0.1）：L1 跨 store 级联 `ChatDataService.delete/clear`；L2 store 方法
+  `@Transactional(READ_COMMITTED)`；L3 单语句不标注。`TransactionRegistry` 39 行 +
+  `TransactionWhitelistTest` 逐条比对 `migrated=true` 的键集合，多一个少一个都失败。
+- 约束冲突一律按异常类型判定：`DataIntegrityViolationException`（H2 与 MySQL 实测一致），
+  不再看 SQLState；`JobLeaseStore.tryAcquire` 冲突返回 `false` 的语义保持不变。
+
+### 35.2 必须知道的语义变更：`clear` 由「部分成功」改为「全成全败」
+
+迁移前 `H2ChatStore.clear(sessionId)` **没有开事务**，级联里每条 `DELETE` 各自 autocommit，
+中途失败会留下「附件/团队/轮次删了、消息或会话还在」的半清空状态；`delete` 有手写事务，
+但依赖「把同一个 `Connection` 传给各 store 的 `static deleteForSession`」，MyBatis 无法表达。
+
+M3c 把两者一起上移为 `ChatDataService`（`@Transactional(READ_COMMITTED)`），注入 6 个 Mapper，
+`deleteForSession` 改成 Mapper 方法并删除 `static + Connection` 签名。`clear` 因此变成原子操作：
+
+- 失败时整笔回滚，会话与全部子数据**原样保留**，调用方可以安全重试；不再出现半清空。
+- 这是**有意的行为变更**，由 `ChatDataServiceTransactionTest` 锁定（附件 Mapper 抛
+  `DataIntegrityViolationException` 时断言消息/轮次/会话仍在）。运维排查时不要再按
+  「部分删除了多少」推断，整笔要么全没要么全在。
+
+### 35.3 本批验证与回滚
+
+- M3c 定向测试：`TransactionWhitelistTest`、`ChatDataServiceTransactionTest`、
+  `ChatMapperTest`、`ChatTurnMapperTest`、`ActionProposalMapperTest`、`MapperXmlParseTest`、
+  `ChatTurnLifecycleTest`、`ChatTurnRetentionTest`、`InternalTurnControllerTest` 全绿。
+- 回滚单位是本批次提交本身：Mapper 逻辑在 `db/mapper` + `mapper/**/*.xml`，store 改动集中在
+  `db/` 下 13 个类，无新 DDL、无配置键变化；回退该提交后可退回手写 JDBC 实现。
+- 未做：M6（测试库 MySQL 化收尾）、M7（运行时 H2 退役）与后续仓储批次仍在队列中。
+
+### 35.4 批次 M4：知识库 8 个仓储（工作树未提交）
+
+- 结构决议：KB Mapper 接口放在 `io.agentscope.examples.payroll.db.mapper`（物理在
+  `payroll-backend`），因此**没有**新建 PRD 原稿设想的 `KbMybatisConfiguration`——common 的
+  `@MapperScan` 跨 jar 命中；XML 在 `payroll-backend/src/main/resources/mapper/kb/`，由
+  `classpath*:mapper/**/*.xml` 统一加载。语句数 311 → **411**（8 个 Mapper 共 100 条）。
+- 语义保持：KB 层**无事务**（不新增 `@Transactional`，`TransactionRegistry` 不加行）。所有
+  `DataAccessException` 包装为 `IllegalStateException`，原中文前缀与全角冒号逐字保留；
+  批量插入主键回填失败仍抛「批量保存分块返回的主键数量不一致：n/m」。
+- 三个容易出错的点已在实现中固定：
+  - `KbChunkStore.insertBatchReturningIds` 走 `<foreach>` 批量 INSERT +
+    `useGeneratedKeys`/`keyProperty="id"`，store 校验回填数量，顺序与入参一致。
+  - 向量回写是一条 `CASE chunk_id WHEN … THEN …` + `WHERE chunk_id IN (…)` 的批量 UPDATE，
+    不用 `${}`；store 先校验 `chunkIds.size() == vectors.size()`。
+  - 检索投影列用同一 `chunkRowMap`：`findActiveMetaBySeries` 补 `NULL AS vector`、
+    `findActiveKeysBySeries` 补 `NULL AS content, NULL AS vector`，避免 resultMap 缺列。
+- 验证：`MappedStatementVerifier`（411 条全部加载）+ KB 既有服务层测试（任务恢复、时效、
+  分页契约、检索等）全绿；另用临时 mapper 级冒烟覆盖了批量插入回填、向量 CASE 回写、
+  标签批量关联、成员 upsert、目录同级重名、任务状态推进/日志、文档状态聚合与游标翻页，
+  8/8 通过后删除临时文件。
+- 行为差异：无。`KbTagStore.countDocumentsByTag` 仍 JOIN `kb_document` 并排除软删，冒烟
+  用例最初用不存在的文档 id 断言为 0，确认与原 JDBC 一致后改用真实文档。
+- 审计修复（P1）：`KbDocumentMapper.countStatus` 原写 `SUM(CASE …)` 且无 `COALESCE`，空集
+  返回 NULL，映射到 `DocumentStatusCounts(int,int,int)` primitive 构造参数会抛异常；旧 JDBC
+  `rs.getInt` 得到 0。已改为 `COALESCE(SUM(CASE …), 0)`，覆盖空库详情、删除最后一份文档等
+  路径；临时空库回归用例断言 `countStatus(不存在的 series)` 为 `{0,0,0}`，通过后删除。
+  grep 确认其余 KB mapper 无裸 `SUM`。修复后全量 `mvn -o test`：1924 通过 / 0 失败 / 0 错误 /
+  10 跳过。
+- 审计记录（P2，接受不改）：批量插入由 JDBC batch 改为单条 multi-row（行级失败从部分成功
+  变为整条回滚，100 行同批需关注 MySQL `max_allowed_packet`）；异常捕获由 `SQLException`
+  收窄为 `DataAccessException`，个别内部异常（keygen、拆箱 NPE）不再带中文前缀。
+- 未做：M5（`JdbcSkillStore` 与方言收尾）、M6、M7。
+
+### 35.5 批次 M5：技能写路径与方言收尾（工作树未提交）
+
+- 结构决议：`JdbcSkillStore` 拆成「写门面 + 独立事务组件」——读路径（13 个读端口）改为
+  `SkillMapper`（39 条语句，XML 在 `payroll-common/src/main/resources/mapper/common/SkillMapper.xml`）；
+  写路径先在事务外 `blobStore.put` 落盘，再委托 `SkillWriteDao` 的 10 个
+  `@Transactional(READ_COMMITTED)` 方法（`write` / `replaceFiles` / `deleteFile` / `writeFile` /
+  `delete` / `rollback` / `stagePublish` / `approvePublish` / `rejectPublish` / `withdrawPublish`）
+  只登记版本、清单与 blob 指针；事务失败时门面清理本次新建且 `countResourceReferences==0` 的 blob。
+- blob upsert 收敛为单条 `ON DUPLICATE KEY UPDATE`（H2 `MODE=MySQL` 与 MySQL 共用）；仓储层
+  `database.dialect(...)` 调用清零，`PayrollDatabase.dialect()` 仅余内部种子 SQL 使用。
+- 白名单：`TransactionRegistry` 35 → **39 行（全部 migrated）**，6 条 P4 `JdbcSkillStore` 行
+  替换为 10 条 M5 `SkillWriteDao` 行；`TransactionWhitelistTest` 同步。`DbMappers.skillWriteDao()`
+  与 `PayrollCoreConfiguration` 的 `SkillWriteDao` / `JdbcSkillStore` bean 已接线；
+  `SkillDbSourceWiringTest` 的裸上下文补注册 `MybatisAutoConfiguration` 与 `mybatis.mapper-locations`。
+- 启动断言 `EXPECTED_STATEMENTS` 411 → **450**（SkillMapper 39 条）。验证：全量 `mvn -o test`
+  1924 通过 / 0 失败 / 0 错误 / 10 跳过。行为差异：无；旧的双参/三参 `JdbcSkillStore` 构造保留
+  （内部走 `DbMappers.forDatabase`），无容器调用方与既有测试未改。
+- 未做：M6（测试库 MySQL 化收尾）、M7（运行时 H2 退役）。
+
 

@@ -1,0 +1,318 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.ChatMapper">
+
+    <resultMap id="sessionMap"
+               type="io.agentscope.examples.payroll.db.mapper.ChatMapper$SessionRow">
+        <constructor>
+            <arg column="session_id" javaType="_long"/>
+            <arg column="user_id" javaType="_long"/>
+            <arg column="title" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+            <arg column="updated_at" javaType="java.time.LocalDateTime"/>
+            <arg column="message_count" javaType="_int"/>
+            <arg column="last_message" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="searchMap"
+               type="io.agentscope.examples.payroll.db.mapper.ChatMapper$SearchRow">
+        <constructor>
+            <arg column="session_id" javaType="_long"/>
+            <arg column="title" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+            <arg column="updated_at" javaType="java.time.LocalDateTime"/>
+            <arg column="message_count" javaType="_int"/>
+            <arg column="match_count" javaType="_int"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="matchMap"
+               type="io.agentscope.examples.payroll.db.mapper.ChatMapper$MatchRow">
+        <constructor>
+            <arg column="message_id" javaType="_long"/>
+            <arg column="session_id" javaType="_long"/>
+            <arg column="role" javaType="java.lang.String"/>
+            <arg column="content" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="messageMap"
+               type="io.agentscope.examples.payroll.db.mapper.ChatMapper$MessageRow">
+        <constructor>
+            <arg column="message_id" javaType="_long"/>
+            <arg column="session_id" javaType="_long"/>
+            <arg column="role" javaType="java.lang.String"/>
+            <arg column="content" javaType="java.lang.String"/>
+            <arg column="tools_json" javaType="java.lang.String"/>
+            <arg column="model" javaType="java.lang.String"/>
+            <arg column="routing_json" javaType="java.lang.String"/>
+            <arg column="citations_json" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="traceMap"
+               type="io.agentscope.examples.payroll.db.mapper.ChatMapper$TraceRow">
+        <constructor>
+            <arg column="trace_id" javaType="_long"/>
+            <arg column="message_id" javaType="_long"/>
+            <arg column="session_id" javaType="_long"/>
+            <arg column="tool_call_id" javaType="java.lang.String"/>
+            <arg column="tool_name" javaType="java.lang.String"/>
+            <arg column="agent" javaType="java.lang.String"/>
+            <arg column="run_id" javaType="java.lang.Long"/>
+            <arg column="node_id" javaType="java.lang.String"/>
+            <arg column="args_json" javaType="java.lang.String"/>
+            <arg column="result_json" javaType="java.lang.String"/>
+            <arg column="truncated" javaType="_boolean"/>
+            <arg column="result_state" javaType="java.lang.String"/>
+            <arg column="duration_ms" javaType="_long"/>
+            <arg column="employees_json" javaType="java.lang.String"/>
+            <arg column="period" javaType="java.lang.String"/>
+            <arg column="department" javaType="java.lang.String"/>
+            <arg column="amounts_json" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="contextMap"
+               type="io.agentscope.examples.payroll.db.mapper.ChatMapper$ContextRow">
+        <constructor>
+            <arg column="context_summary" javaType="java.lang.String"/>
+            <arg column="context_turns" javaType="_int"/>
+            <arg column="context_through_message_id" javaType="java.lang.Long"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="sessionColumns">
+        s.session_id, s.user_id, s.title, s.created_at, s.updated_at,
+        (SELECT COUNT(*) FROM chat_messages m WHERE m.session_id = s.session_id)
+            AS message_count,
+        (SELECT m.content FROM chat_messages m
+         WHERE m.session_id = s.session_id
+         ORDER BY m.message_id DESC LIMIT 1) AS last_message
+    </sql>
+
+    <sql id="messageColumns">
+        message_id, session_id, role, content, tools_json, model, routing_json,
+        citations_json, created_at
+    </sql>
+
+    <sql id="traceColumns">
+        trace_id, message_id, session_id, tool_call_id, tool_name, agent, run_id, node_id,
+        args_json, result_json, truncated, result_state, duration_ms, employees_json, period,
+        department, amounts_json, created_at
+    </sql>
+
+    <insert id="insertSession"
+            parameterType="io.agentscope.examples.payroll.db.mapper.ChatMapper$SessionInsert"
+            useGeneratedKeys="true" keyProperty="sessionId" keyColumn="session_id">
+        INSERT INTO chat_sessions (user_id, title, created_at, updated_at)
+        VALUES (#{userId}, #{title}, #{createdAt}, #{updatedAt})
+    </insert>
+
+    <select id="sessionsByUser" resultMap="sessionMap">
+        SELECT <include refid="sessionColumns"/>
+        FROM chat_sessions s
+        WHERE s.user_id = #{userId}
+        ORDER BY s.updated_at DESC, s.session_id DESC
+    </select>
+
+    <select id="allSessions" resultMap="sessionMap">
+        SELECT <include refid="sessionColumns"/>
+        FROM chat_sessions s
+        ORDER BY s.user_id, s.session_id
+    </select>
+
+    <select id="findSession" resultMap="sessionMap">
+        SELECT <include refid="sessionColumns"/>
+        FROM chat_sessions s
+        WHERE s.session_id = #{sessionId}
+    </select>
+
+    <select id="searchSessions" resultMap="searchMap">
+        SELECT s.session_id, s.title, s.created_at, s.updated_at,
+               (SELECT COUNT(*) FROM chat_messages m WHERE m.session_id = s.session_id)
+                   AS message_count,
+               (SELECT COUNT(*) FROM chat_messages m
+                WHERE m.session_id = s.session_id
+                  AND m.role IN ('USER','ASSISTANT')
+                  AND LOWER(m.content) LIKE #{pattern} ESCAPE '!') AS match_count
+        FROM chat_sessions s
+        WHERE s.user_id = #{userId}
+          AND (LOWER(s.title) LIKE #{pattern} ESCAPE '!'
+               OR EXISTS (SELECT 1 FROM chat_messages m
+                          WHERE m.session_id = s.session_id
+                            AND m.role IN ('USER','ASSISTANT')
+                            AND LOWER(m.content) LIKE #{pattern} ESCAPE '!'))
+        ORDER BY s.updated_at DESC, s.session_id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="searchMatches" resultMap="matchMap">
+        SELECT t.message_id, t.session_id, t.role, t.content, t.created_at
+        FROM (
+            SELECT m.message_id, m.session_id, m.role, m.content, m.created_at,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY m.session_id ORDER BY m.message_id DESC) AS rn
+            FROM chat_messages m
+            WHERE m.session_id IN
+            <foreach collection="sessionIds" item="sessionId" open="(" separator="," close=")">
+                #{sessionId}
+            </foreach>
+              AND m.role IN ('USER','ASSISTANT')
+              AND LOWER(m.content) LIKE #{pattern} ESCAPE '!'
+        ) t
+        WHERE t.rn &lt;= 2
+        ORDER BY t.session_id, t.message_id DESC
+    </select>
+
+    <update id="renameSession">
+        UPDATE chat_sessions SET title = #{title}, updated_at = #{updatedAt}
+        WHERE session_id = #{sessionId}
+    </update>
+
+    <update id="touchSession">
+        UPDATE chat_sessions SET updated_at = #{updatedAt} WHERE session_id = #{sessionId}
+    </update>
+
+    <delete id="deleteSession">
+        DELETE FROM chat_sessions WHERE session_id = #{sessionId}
+    </delete>
+
+    <select id="sessionPersona" resultType="java.lang.String">
+        SELECT persona_key FROM chat_sessions WHERE session_id = #{sessionId}
+    </select>
+
+    <update id="savePersona">
+        UPDATE chat_sessions SET persona_key = #{persona,jdbcType=VARCHAR}, updated_at = #{updatedAt}
+        WHERE session_id = #{sessionId}
+    </update>
+
+    <select id="sessionAgentDefinitionSig" resultType="java.lang.String">
+        SELECT agent_definition_sig FROM chat_sessions WHERE session_id = #{sessionId}
+    </select>
+
+    <update id="saveAgentDefinitionSig">
+        UPDATE chat_sessions SET agent_definition_sig = #{signature,jdbcType=VARCHAR}
+        WHERE session_id = #{sessionId}
+    </update>
+
+    <select id="sessionKbSeriesIds" resultType="java.lang.String">
+        SELECT kb_series_ids FROM chat_sessions WHERE session_id = #{sessionId}
+    </select>
+
+    <update id="saveKbSeriesIds">
+        UPDATE chat_sessions SET kb_series_ids = #{kbSeriesIds,jdbcType=VARCHAR},
+            updated_at = #{updatedAt}
+        WHERE session_id = #{sessionId}
+    </update>
+
+    <select id="contextRow" resultMap="contextMap">
+        SELECT context_summary, context_turns, context_through_message_id
+        FROM chat_sessions WHERE session_id = #{sessionId}
+    </select>
+
+    <update id="saveContext">
+        UPDATE chat_sessions
+        SET context_summary = #{summary,jdbcType=CLOB}, context_turns = #{turns},
+            context_through_message_id = #{throughMessageId}, updated_at = #{updatedAt}
+        WHERE session_id = #{sessionId}
+    </update>
+
+    <update id="clearSessionContext">
+        UPDATE chat_sessions SET context_summary = NULL, context_turns = 0
+        WHERE session_id = #{sessionId}
+    </update>
+
+    <insert id="insertMessage"
+            parameterType="io.agentscope.examples.payroll.db.mapper.ChatMapper$MessageInsert"
+            useGeneratedKeys="true" keyProperty="messageId" keyColumn="message_id">
+        INSERT INTO chat_messages
+            (session_id, role, content, tools_json, model, routing_json, turn_id,
+             citations_json, created_at)
+        VALUES (#{sessionId}, #{role}, #{content}, #{toolsJson,jdbcType=CLOB},
+            #{model,jdbcType=VARCHAR}, #{routingJson,jdbcType=CLOB},
+            #{turnId,jdbcType=VARCHAR}, #{citationsJson,jdbcType=CLOB}, #{createdAt})
+    </insert>
+
+    <select id="findMessageIdByTurn" resultType="java.lang.Long">
+        SELECT message_id FROM chat_messages WHERE turn_id = #{turnId}
+    </select>
+
+    <select id="messagesBySession" resultMap="messageMap">
+        SELECT <include refid="messageColumns"/>
+        FROM chat_messages WHERE session_id = #{sessionId} ORDER BY message_id
+    </select>
+
+    <select id="findMessage" resultMap="messageMap">
+        SELECT <include refid="messageColumns"/>
+        FROM chat_messages WHERE session_id = #{sessionId} AND message_id = #{messageId}
+    </select>
+
+    <select id="userTurnCount" resultType="_int">
+        SELECT COUNT(*) FROM chat_messages WHERE session_id = #{sessionId} AND role = 'USER'
+    </select>
+
+    <select id="messagesAfter" resultMap="messageMap">
+        SELECT <include refid="messageColumns"/>
+        FROM chat_messages
+        WHERE session_id = #{sessionId} AND message_id &gt; #{boundId}
+        ORDER BY message_id DESC LIMIT #{limit}
+    </select>
+
+    <select id="messagesBefore" resultMap="messageMap">
+        SELECT <include refid="messageColumns"/>
+        FROM chat_messages
+        WHERE session_id = #{sessionId} AND message_id &lt; #{boundId}
+        ORDER BY message_id DESC LIMIT #{limit}
+    </select>
+
+    <select id="lastAssistantCitations" resultType="java.lang.String">
+        SELECT citations_json FROM chat_messages
+        WHERE session_id = #{sessionId} AND role = #{role}
+        ORDER BY message_id DESC LIMIT 1
+    </select>
+
+    <delete id="deleteMessagesBySession">
+        DELETE FROM chat_messages WHERE session_id = #{sessionId}
+    </delete>
+
+    <delete id="deleteTracesBySession">
+        DELETE FROM chat_tool_traces WHERE session_id = #{sessionId}
+    </delete>
+
+    <delete id="deleteMessageById">
+        DELETE FROM chat_messages WHERE message_id = #{messageId}
+    </delete>
+
+    <insert id="insertTrace"
+            parameterType="io.agentscope.examples.payroll.db.mapper.ChatMapper$TraceInsert"
+            useGeneratedKeys="true" keyProperty="traceId" keyColumn="trace_id">
+        INSERT INTO chat_tool_traces
+            (message_id, session_id, tool_call_id, tool_name, agent, run_id, node_id,
+             args_json, result_json, truncated, result_state, duration_ms, employees_json,
+             period, department, amounts_json, created_at)
+        VALUES (#{messageId}, #{sessionId}, #{toolCallId,jdbcType=VARCHAR}, #{toolName},
+            #{agent,jdbcType=VARCHAR}, #{runId,jdbcType=BIGINT}, #{nodeId,jdbcType=VARCHAR},
+            #{argsJson,jdbcType=CLOB}, #{resultJson,jdbcType=CLOB}, #{truncated},
+            #{resultState,jdbcType=VARCHAR}, #{durationMs}, #{employeesJson,jdbcType=CLOB},
+            #{period,jdbcType=VARCHAR}, #{department,jdbcType=VARCHAR},
+            #{amountsJson,jdbcType=CLOB}, #{createdAt})
+    </insert>
+
+    <select id="tracesForRun" resultMap="traceMap">
+        SELECT <include refid="traceColumns"/>
+        FROM chat_tool_traces WHERE run_id = #{runId} ORDER BY trace_id
+    </select>
+
+    <select id="tracesByMessage" resultMap="traceMap">
+        SELECT <include refid="traceColumns"/>
+        FROM chat_tool_traces
+        WHERE session_id = #{sessionId} AND message_id = #{messageId}
+        ORDER BY trace_id
+    </select>
+</mapper>

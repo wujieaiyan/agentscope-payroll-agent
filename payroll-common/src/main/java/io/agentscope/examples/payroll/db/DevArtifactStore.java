@@ -1,23 +1,23 @@
 package io.agentscope.examples.payroll.db;
 
+import io.agentscope.examples.payroll.db.mapper.DevArtifactInsert;
+import io.agentscope.examples.payroll.db.mapper.DevArtifactMapper;
+import io.agentscope.examples.payroll.db.mapper.DevArtifactMapper.ArtifactRow;
 import io.agentscope.examples.payroll.devteam.DevArtifact;
 import io.agentscope.examples.payroll.devteam.DevArtifactType;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Statement;
-import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 研发域产物库（P0-5）：按 {@code (task_id, artifact_type)} 递增版本，数据库是唯一事实源。
@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
  * <p>同内容重复提交直接返回最新版本，避免任务重投产生噪声版本；补丁类产物必须带
  * diff hash（未显式提供时取内容哈希）。产物超过上限直接拒绝，不做静默截断。
  */
-public final class DevArtifactStore {
+public class DevArtifactStore {
 
     public static final int MAX_CONTENT_BYTES = 4 * 1024 * 1024;
     private static final int MAX_TASK_ID = 64;
@@ -34,19 +34,16 @@ public final class DevArtifactStore {
     private static final int MAX_DIFF_HASH = 128;
     private static final Pattern TASK_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,63}");
 
-    private static final String SELECT =
-            """
-            SELECT artifact_id, task_id, artifact_type, version, owner, title, content,
-                   content_hash, diff_hash, size_bytes, created_at
-            FROM dev_artifacts
-            """;
+    private final DevArtifactMapper mapper;
 
-    private final PayrollDatabase database;
-
-    public DevArtifactStore(PayrollDatabase database) {
-        this.database = database;
+    public DevArtifactStore(DevArtifactMapper mapper) {
+        this.mapper = mapper;
     }
 
+    /**
+     * 保存一份新版本；版本号现算与插入必须同事务，READ_COMMITTED 保证事务内可见性一致。
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public DevArtifact save(
             String taskId,
             DevArtifactType type,
@@ -74,55 +71,30 @@ public final class DevArtifactStore {
         if (latest.isPresent()
                 && latest.get().contentHash().equals(contentHash)
                 && latest.get().title().equals(titleValue)
-                && java.util.Objects.equals(latest.get().diffHash(), diffValue)) {
+                && Objects.equals(latest.get().diffHash(), diffValue)) {
             return latest.get();
         }
 
-        int version;
-        long artifactId;
+        int version = mapper.nextVersion(task, type.id()) + 1;
         LocalDateTime now = LocalDateTime.now();
-        String sql =
-                """
-                INSERT INTO dev_artifacts
-                    (task_id, artifact_type, version, owner, title, content, content_hash,
-                     diff_hash, size_bytes, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """;
-        try (Connection connection = database.connection()) {
-            connection.setAutoCommit(false);
-            try {
-                version = nextVersion(connection, task, type.id());
-                try (PreparedStatement statement =
-                        connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-                    statement.setString(1, task);
-                    statement.setString(2, type.id());
-                    statement.setInt(3, version);
-                    statement.setString(4, ownerValue);
-                    statement.setString(5, titleValue);
-                    statement.setString(6, contentValue);
-                    statement.setString(7, contentHash);
-                    statement.setString(8, diffValue);
-                    statement.setLong(9, sizeBytes);
-                    statement.setObject(10, now);
-                    statement.executeUpdate();
-                    try (ResultSet keys = statement.getGeneratedKeys()) {
-                        keys.next();
-                        artifactId = keys.getLong(1);
-                    }
-                }
-                connection.commit();
-            } catch (SQLException e) {
-                connection.rollback();
-                throw e;
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("保存研发产物失败：" + e.getMessage(), e);
-        }
+        DevArtifactInsert insert =
+                new DevArtifactInsert(
+                        task,
+                        type.id(),
+                        version,
+                        ownerValue,
+                        titleValue,
+                        contentValue,
+                        contentHash,
+                        diffValue,
+                        sizeBytes,
+                        now);
+        mapper.insert(insert);
         return find(task, type, version)
                 .orElseGet(
                         () ->
                                 new DevArtifact(
-                                        artifactId,
+                                        insert.getArtifactId(),
                                         task,
                                         type.id(),
                                         version,
@@ -138,94 +110,26 @@ public final class DevArtifactStore {
     /** 任务的全部产物，按写入顺序返回。 */
     public List<DevArtifact> list(String taskId) {
         String task = requireTaskId(taskId);
-        String sql = SELECT + " WHERE task_id = ? ORDER BY created_at, artifact_type, version";
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, task);
-            try (ResultSet rs = statement.executeQuery()) {
-                List<DevArtifact> artifacts = new ArrayList<>();
-                while (rs.next()) {
-                    artifacts.add(map(rs));
-                }
-                return List.copyOf(artifacts);
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("查询研发产物失败：" + e.getMessage(), e);
-        }
+        return mapAll(mapper.list(task));
     }
 
     public List<DevArtifact> history(String taskId, DevArtifactType type) {
         String task = requireTaskId(taskId);
         requireType(type);
-        String sql =
-                SELECT
-                        + " WHERE task_id = ? AND artifact_type = ? ORDER BY version";
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, task);
-            statement.setString(2, type.id());
-            try (ResultSet rs = statement.executeQuery()) {
-                List<DevArtifact> artifacts = new ArrayList<>();
-                while (rs.next()) {
-                    artifacts.add(map(rs));
-                }
-                return List.copyOf(artifacts);
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("查询研发产物版本失败：" + e.getMessage(), e);
-        }
+        return mapAll(mapper.history(task, type.id()));
     }
 
     public Optional<DevArtifact> latest(String taskId, DevArtifactType type) {
         String task = requireTaskId(taskId);
         requireType(type);
-        String sql =
-                SELECT
-                        + " WHERE task_id = ? AND artifact_type = ? ORDER BY version DESC LIMIT 1";
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, task);
-            statement.setString(2, type.id());
-            try (ResultSet rs = statement.executeQuery()) {
-                return rs.next() ? Optional.of(map(rs)) : Optional.empty();
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("查询最新研发产物失败：" + e.getMessage(), e);
-        }
+        return Optional.ofNullable(mapper.latest(task, type.id())).map(DevArtifactStore::map);
     }
 
     public Optional<DevArtifact> find(String taskId, DevArtifactType type, int version) {
         String task = requireTaskId(taskId);
         requireType(type);
-        String sql = SELECT + " WHERE task_id = ? AND artifact_type = ? AND version = ?";
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, task);
-            statement.setString(2, type.id());
-            statement.setInt(3, version);
-            try (ResultSet rs = statement.executeQuery()) {
-                return rs.next() ? Optional.of(map(rs)) : Optional.empty();
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("查询研发产物失败：" + e.getMessage(), e);
-        }
-    }
-
-    private static int nextVersion(Connection connection, String taskId, String typeId)
-            throws SQLException {
-        String sql =
-                """
-                SELECT COALESCE(MAX(version), 0)
-                FROM dev_artifacts
-                WHERE task_id = ? AND artifact_type = ?
-                """;
-        try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, taskId);
-            statement.setString(2, typeId);
-            try (ResultSet rs = statement.executeQuery()) {
-                return (rs.next() ? rs.getInt(1) : 0) + 1;
-            }
-        }
+        return Optional.ofNullable(mapper.find(task, type.id(), version))
+                .map(DevArtifactStore::map);
     }
 
     static String sha256(String value) {
@@ -270,19 +174,26 @@ public final class DevArtifactStore {
         return trimmed.length() <= max ? trimmed : trimmed.substring(0, max);
     }
 
-    private static DevArtifact map(ResultSet rs) throws SQLException {
-        Timestamp createdAt = rs.getTimestamp("created_at");
+    private static List<DevArtifact> mapAll(List<ArtifactRow> rows) {
+        List<DevArtifact> artifacts = new ArrayList<>(rows.size());
+        for (ArtifactRow row : rows) {
+            artifacts.add(map(row));
+        }
+        return List.copyOf(artifacts);
+    }
+
+    private static DevArtifact map(ArtifactRow row) {
         return new DevArtifact(
-                rs.getLong("artifact_id"),
-                rs.getString("task_id"),
-                rs.getString("artifact_type"),
-                rs.getInt("version"),
-                rs.getString("owner"),
-                rs.getString("title"),
-                rs.getString("content"),
-                rs.getString("content_hash"),
-                rs.getString("diff_hash"),
-                rs.getLong("size_bytes"),
-                createdAt == null ? null : createdAt.toLocalDateTime());
+                row.artifactId(),
+                row.taskId(),
+                row.artifactType(),
+                row.version(),
+                row.owner(),
+                row.title(),
+                row.content(),
+                row.contentHash(),
+                row.diffHash(),
+                row.sizeBytes(),
+                row.createdAt());
     }
 }

@@ -1,6 +1,8 @@
 package io.agentscope.examples.payroll.web;
 
 import io.agentscope.examples.payroll.domain.AuditEntry;
+import io.agentscope.examples.payroll.domain.OpsMetricsMalformedException;
+import io.agentscope.examples.payroll.domain.OpsMetricsUnavailableException;
 import io.agentscope.examples.payroll.domain.PayrollConflictException;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import io.agentscope.examples.payroll.domain.PayrollForbiddenException;
@@ -103,6 +105,18 @@ public class ApiExceptionHandler {
         // 503 不回传内部地址，详细原因只进日志。
         log.warn("配置中心不可用，拒绝写入：{}", e.getMessage());
         return error(HttpStatus.SERVICE_UNAVAILABLE, "配置中心暂时不可用，请稍后重试");
+    }
+
+    @ExceptionHandler(OpsMetricsUnavailableException.class)
+    public ResponseEntity<ApiResponse> handleOpsUnavailable(OpsMetricsUnavailableException e) {
+        log.warn("监控数据源不可用：{}", e.getMessage());
+        return error(HttpStatus.SERVICE_UNAVAILABLE, "监控数据源暂不可用，请稍后重试");
+    }
+
+    @ExceptionHandler(OpsMetricsMalformedException.class)
+    public ResponseEntity<ApiResponse> handleOpsMalformed(OpsMetricsMalformedException e) {
+        log.warn("监控数据源返回异常响应：{}", e.getMessage());
+        return error(HttpStatus.BAD_GATEWAY, "监控数据源返回异常，请稍后重试");
     }
 
     @ExceptionHandler(SandboxUnavailableException.class)

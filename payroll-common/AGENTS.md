@@ -19,7 +19,7 @@
 | --- | --- | --- |
 | `domain` | 记录类型、枚举、异常、`Money` | 金额只用 `BigDecimal`；舍入只走 `Money.round`（SCALE=2, HALF_UP） |
 | `repository` | 存储接口 + JSON 实现（演示/CLI） | `JsonPayrollRepository` 从 classpath 读 `src/main/resources/data/*.json` |
-| `db` | JDBC 存储、`PayrollDatabase`、Flyway 引导、`H2ToMysqlMigration` | 自管连接，**无 Spring 事务**；H2 单写者无池 |
+| `db` | Mapper/XML 仓储、`PayrollDatabase`（MySQL 引导）、`DbMappers` | 连接由唯一 HikariCP 池提供；多语句写走 `TransactionRegistry` 白名单 |
 | `service` | 核算、批次、审批、审计、会话、配额、导出/导入 | `PayrollEngine` 是金额唯一出口；`ChatSessionManager` 管轮次生命周期 |
 | `web` | `ApiExceptionHandler`、`ChatSse`、`RequirePermission`、`NodeRoleFilter`、`ApiResponse` | 原语放这里，Controller 放 backend |
 | `agent` | 工具集：`PayrollTools`、`KbTools`、`KbQueryTools`、`SkillReadTools`、`SkillRunTools`、`QuestionTools`、`ConfirmationTools`、`McpToolRegistrar`、`ActionGuard`、`ToolTraceRecorder`、`ToolSafety` | 新增工具必须标 `ToolSafety`，写操作必须过 `ActionGuard` |
@@ -39,7 +39,7 @@
 
 ## 装配入口
 
-- 配置基座：`src/main/resources/application-common.yml`（profile：`mysql` / `redis` / `prod` 叠加）。
+- 配置基座：`src/main/resources/application-common.yml`（默认 MySQL；`redis` profile 叠加 Redis，`dept`/`prod` group 拉起 `mysql,redis`）。
 - Bean 装配：`config/PayrollCoreConfiguration.java`。新服务大多要在这里显式声明。
 - 启动校验：`config/TopologyGuard.java`（默认 `warn`，prod 应 `fail`）。
 
@@ -58,15 +58,15 @@
 
 1. 金额计算禁止引入 `double`、禁止手写 `setScale`，一律 `Money`。
 2. 禁止在 `web` 包加 Controller；禁止在 `domain` 引入 Spring。
-3. 禁止用 `PayrollDatabase` 之外的方式开连接（会绕过指标与方言适配）。
+3. 禁止自建连接或数据源：所有 SQL 写入 `classpath*:mapper/**/*.xml`，连接只来自 `DataSourceConfiguration` 的单一 `payroll-db` Hikari 池；多语句写入用 `@Transactional` 并在 `TransactionRegistry` 登记。
 4. 禁止把外部调用（ES/Nacos/沙箱/邮件）包进 DB 操作序列里假装"事务"。
 5. 禁止用错误消息文本做控制流分支（用异常类型）。
 
 ## 坑
 
-- **`PayrollDatabase` 自管连接，全仓没有 `TransactionTemplate`**。`PayrollDatabaseDataSource` 已写好适配器但**没有装配**，所以「写了 `@Transactional` 就原子」不成立——改多表写入前先读 `docs/architecture-remediation-2026-11-27.md` W3。
-- `PayrollPolicyProvider` 的注释承诺「未维护城市失败关闭」，但 `H2PayrollRepository.policyFor` 会静默回落「默认」策略（已知 P0-1，整改中）。**不要以为这里已经安全。**
-- H2 是单写者直连（无池），批量核算会反复建连；MySQL 才有 Hikari 池。
+- 事务由 Spring `DataSourceTransactionManager` 管理（`@Transactional` 必须在 `TransactionWhitelistTest` 与 `TransactionRegistry` 白名单内）；仓储 SQL 全在 MyBatis XML，`MappedStatementVerifier.EXPECTED_STATEMENTS` 需与语句数同步。
+- `PayrollPolicyProvider` 的注释承诺「未维护城市失败关闭」，但 `JdbcPayrollRepository.policyFor` 会静默回落「默认」策略（已知 P0-1）。**不要以为这里已经安全。**
+- 运行时只支持 MySQL（`jdbc:mysql:`），H2 已退役；唯一连接池是 `DataSourceConfiguration` 创建的 `payroll-db` Hikari 池。
 - 审计脱敏名单是字段名精确匹配，`apiKey` / `accessKey` 不在名单内。
 
 ## 验证

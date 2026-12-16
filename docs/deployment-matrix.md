@@ -8,7 +8,7 @@
 
 | 档位 | 激活方式 | 数据库 | Redis | ES / 嵌入 | Nacos | 凭证密钥 | 适用 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 单机演示 | 默认（无 profile 或 `mysql`） | H2 文件库或本机 MySQL | 可无 | 可无（HASH 降级） | 可无 | 可无 | 本机开发、评审演示 |
+| 单机演示 | 默认（无 profile 或 `mysql`） | 本机 MySQL | 可无 | 可无（HASH 降级） | 可无 | 可无 | 本机开发、评审演示 |
 | 单机演练 | 默认 + `payroll.guard.strict=fail` | 按所填配置校验 | 按所填配置校验 | 按所填配置校验 | 按所填配置校验 | 按所填配置校验 | 上线前演练 fail 档 |
 | 集群生产 | `prod` + `PAYROLL_NODE_ROLE=web/runtime` | MySQL | 必须 | 必须为 http(s) 服务 | 必须 | 必须 | 多 Web / 多 runtime |
 
@@ -30,7 +30,7 @@
 以下组合会被判为问题：
 
 - 生产拓扑（cluster 或 prod 时校验）：
-  - H2（`jdbc:h2:`）或数据源为空；
+  - 数据源为空或数据库 URL 非 `jdbc:mysql:`（非 MySQL URL 在任何档位启动即失败）；
   - 未激活 Redis（`spring.data.redis.host` 为空）；
   - Nacos 关闭或地址为空；
   - `payroll.kb.es-enabled=false`，或 ES / 嵌入地址不是 `http(s)://`；
@@ -49,7 +49,7 @@
 | 变量 | 必填 | 说明 |
 | --- | --- | --- |
 | `SPRING_PROFILES_ACTIVE` | 是 | 固定 `prod` |
-| `PAYROLL_DB_URL` | 是 | MySQL JDBC URL，禁止 `jdbc:h2:` |
+| `PAYROLL_DB_URL` | 是 | MySQL JDBC URL，必须以 `jdbc:mysql:` 开头 |
 | `PAYROLL_DB_USER` / `PAYROLL_DB_PASSWORD` | 是 | 由部署环境注入，不写入仓库 |
 | `PAYROLL_REDIS_HOST` / `PAYROLL_REDIS_PORT` | 是 | Redis 地址 |
 | `PAYROLL_NACOS_ENABLED` | 是 | `true` |
@@ -77,6 +77,9 @@
 | `PAYROLL_CHAT_DEFINITION_DRIFT` | 否 | 绑定智能体定义变更后的处理：`notice`（默认，保留上下文并提示）/ `reset`（重置会话上下文）/ `off`（不检测） |
 | `PAYROLL_AGENT_WARMUP_ENABLED` | 否 | `true` 时启动后异步为在线单兵智能体预建共享 Team；默认 `false` |
 | `PAYROLL_AGENT_WARMUP_MAX` | 否 | 预热数量上限，默认 `8`，代码硬顶 `32`（避免占满 64 项智能体缓存） |
+| `PAYROLL_OPS_METRICS_ENABLED` | 否 | `true` 时开放运行监控页（`ops:read`）；须同时配置 `PAYROLL_PROMETHEUS_URL`，否则启动校验失败 |
+| `PAYROLL_PROMETHEUS_URL` | 否 | 外部 Prometheus 基址；Prometheus 需抓取 Web/runtime 的 `/actuator/prometheus` 并用 `job` 区分角色 |
+| `PAYROLL_PROMETHEUS_TOKEN` | 否 | 可选 Bearer Token，仅写入查询请求头，不落日志 |
 
 ### 3.1 可选：OTel 链路上报（G5）
 
@@ -133,6 +136,6 @@ PAYROLL_SECRET_KEY=<base64-32B> docker compose \
 ## 5. 回滚
 
 - 守卫阻断启动：`PAYROLL_GUARD_STRICT=warn` 后重启。
-- 单机生产回滚到演示档：去掉 `SPRING_PROFILES_ACTIVE=prod`，恢复默认 profile；H2 数据目录 `data/` 保留，不在回滚中删除。
+- 单机生产回滚到演示档：去掉 `SPRING_PROFILES_ACTIVE=prod`，恢复默认 profile（仍连接 MySQL）；本地 `data/` 保留，不在回滚中删除。
 - 集群回滚：先 `docker compose ... down`，再以原演示 compose 启动；MySQL/Redis 卷保留。
 - `TopologyGuard` 只读环境，不写库，回滚无需数据修复。

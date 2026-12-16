@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.DemoDataSeederMapper">
+
+    <insert id="insertCityPolicyIfAbsent">
+        INSERT INTO city_policies (city, policy_json, updated_at)
+        SELECT #{city}, #{policyJson}, #{updatedAt} FROM DUAL
+        WHERE NOT EXISTS (SELECT 1 FROM city_policies WHERE city = #{city})
+    </insert>
+
+    <select id="countEmployees" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM employees
+    </select>
+
+    <insert id="insertEmployee">
+        INSERT INTO employees (employee_id, name, department, job_title, base_salary,
+            position_allowance, housing_fund_rate, social_insurance_base,
+            special_additional_deduction, hire_date, bank_account_masked, email, city,
+            active, updated_at)
+        VALUES (#{employeeId}, #{name}, #{department}, #{jobTitle}, #{baseSalary},
+            #{positionAllowance}, #{housingFundRate}, #{socialInsuranceBase},
+            #{specialAdditionalDeduction}, #{hireDate}, #{bankAccountMasked}, #{email}, #{city},
+            TRUE, #{updatedAt})
+    </insert>
+
+    <insert id="insertAttendance">
+        INSERT INTO attendance (employee_id, period, personal_leave_days, sick_leave_days,
+            absent_days, weekday_overtime_hours, rest_day_overtime_hours,
+            holiday_overtime_hours)
+        VALUES (#{employeeId}, #{period}, #{personalLeaveDays}, #{sickLeaveDays},
+            #{absentDays}, #{weekdayOvertimeHours}, #{restDayOvertimeHours},
+            #{holidayOvertimeHours})
+    </insert>
+
+    <insert id="insertVariablePay">
+        INSERT INTO variable_pay (employee_id, period, performance_bonus, other_allowance)
+        VALUES (#{employeeId}, #{period}, #{performanceBonus}, #{otherAllowance})
+    </insert>
+
+    <select id="countPerformanceReviews" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM performance_reviews
+    </select>
+
+    <select id="maxAttendancePeriod" resultType="java.lang.String">
+        SELECT MAX(period) FROM attendance
+    </select>
+
+    <insert id="upsertPerformanceReview">
+        INSERT INTO performance_reviews
+            (employee_id, period, score, coefficient, review_comment, updated_at)
+        VALUES (#{employeeId}, #{period}, #{score}, 1.0000, #{reviewComment}, #{updatedAt})
+        ON DUPLICATE KEY UPDATE
+            score = VALUES(score),
+            coefficient = VALUES(coefficient),
+            review_comment = VALUES(review_comment),
+            updated_at = VALUES(updated_at)
+    </insert>
+
+    <insert id="insertDepartmentIfAbsent">
+        INSERT INTO departments (name, description, active, created_at)
+        SELECT #{name}, #{description}, TRUE, #{createdAt} FROM DUAL
+        WHERE NOT EXISTS (SELECT 1 FROM departments WHERE name = #{name})
+    </insert>
+
+    <insert id="syncDepartmentsFromEmployees">
+        INSERT INTO departments (name, description, active, created_at)
+        SELECT DISTINCT department, '由员工档案同步', TRUE, #{createdAt}
+        FROM employees e
+        WHERE NOT EXISTS
+            (SELECT 1 FROM departments d WHERE d.name = e.department)
+    </insert>
+
+    <insert id="insertRoleIfAbsent">
+        INSERT INTO roles (code, name, description, permissions_json, builtin, created_at)
+        SELECT #{code}, #{name}, #{description}, #{permissionsJson}, TRUE, #{createdAt} FROM DUAL
+        WHERE NOT EXISTS (SELECT 1 FROM roles WHERE code = #{code})
+    </insert>
+
+    <update id="updateBuiltinRolePermissions">
+        UPDATE roles SET permissions_json = #{permissionsJson} WHERE code = #{code} AND builtin = TRUE
+    </update>
+
+    <insert id="insertApprovalFlowIfAbsent">
+        INSERT INTO approval_flows
+            (name, scope_type, scope_value, min_amount, max_amount, priority, enabled,
+             description, created_at, updated_at)
+        SELECT #{name}, 'GLOBAL', '*', 0, NULL, 100, TRUE, #{description}, #{createdAt}, #{updatedAt}
+        FROM DUAL
+        WHERE NOT EXISTS (SELECT 1 FROM approval_flows)
+    </insert>
+</mapper>

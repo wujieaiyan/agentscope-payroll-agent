@@ -115,7 +115,9 @@ public final class KbCitationCollector {
                             seed.documentVersion,
                             seed.contentSnapshot,
                             seed.versionLabel,
-                            lowConfidenceGuard && lowConfidence(seed)));
+                            lowConfidenceGuard && lowConfidence(seed),
+                            seed.sourceType,
+                            seed.faqId));
         }
         return List.copyOf(result);
     }
@@ -132,13 +134,22 @@ public final class KbCitationCollector {
             long seriesId, String seriesName, Map<?, ?> hit, String query, String retrievedAt) {
         long chunkId = number(hit.get("chunk_id"), 0L);
         long documentId = number(hit.get("document_id"), 0L);
-        if (chunkId <= 0 && documentId <= 0) {
+        long faqId = number(hit.get("faq_id"), 0L);
+        String sourceType = sourceType(hit.get("source_type"), faqId);
+        boolean faq = Citation.SOURCE_FAQ.equals(sourceType);
+        if (faq) {
+            if (faqId <= 0) {
+                return;
+            }
+        } else if (chunkId <= 0 && documentId <= 0) {
             return;
         }
         String key =
-                chunkId > 0
-                        ? seriesId + ":" + chunkId
-                        : seriesId + ":d" + documentId + ":" + seeds.size();
+                faq
+                        ? seriesId + ":faq:" + faqId
+                        : chunkId > 0
+                                ? seriesId + ":" + chunkId
+                                : seriesId + ":d" + documentId + ":" + seeds.size();
         Seed existing = seeds.get(key);
         if (existing != null) {
             existing.merge(hit, query, retrievedAt);
@@ -166,7 +177,20 @@ public final class KbCitationCollector {
                         pageNo(hit.get("chunk_seq")),
                         longOrNull(hit.get("document_version")),
                         clean(text(hit.get("content")), MAX_SNAPSHOT),
-                        clean(text(hit.get("version_label")), 64)));
+                        clean(text(hit.get("version_label")), 64),
+                        sourceType,
+                        faqId));
+    }
+
+    private static String sourceType(Object value, long faqId) {
+        String raw = text(value).trim().toUpperCase(Locale.ROOT);
+        if (Citation.SOURCE_FAQ.equals(raw)) {
+            return Citation.SOURCE_FAQ;
+        }
+        if (raw.isEmpty() && faqId > 0) {
+            return Citation.SOURCE_FAQ;
+        }
+        return Citation.SOURCE_CHUNK;
     }
 
     private static String normalizeQuery(String query) {
@@ -175,6 +199,9 @@ public final class KbCitationCollector {
     }
 
     private static boolean lowConfidence(Seed seed) {
+        if (Citation.SOURCE_FAQ.equals(seed.sourceType)) {
+            return false;
+        }
         Set<String> tokens = queryTokens(seed.query);
         if (tokens.isEmpty()) {
             return false;
@@ -225,6 +252,8 @@ public final class KbCitationCollector {
         private Long documentVersion;
         private String contentSnapshot;
         private String versionLabel;
+        private final String sourceType;
+        private final long faqId;
 
         private Seed(
                 long seriesId,
@@ -243,7 +272,9 @@ public final class KbCitationCollector {
                 Integer chunkSeq,
                 Long documentVersion,
                 String contentSnapshot,
-                String versionLabel) {
+                String versionLabel,
+                String sourceType,
+                long faqId) {
             this.seriesId = seriesId;
             this.seriesName = seriesName;
             this.documentId = documentId;
@@ -261,6 +292,8 @@ public final class KbCitationCollector {
             this.documentVersion = documentVersion;
             this.contentSnapshot = contentSnapshot;
             this.versionLabel = versionLabel == null ? "" : versionLabel;
+            this.sourceType = sourceType;
+            this.faqId = faqId;
         }
 
         private void merge(Map<?, ?> hit, String query, String retrievedAt) {

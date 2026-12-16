@@ -3,8 +3,9 @@ package io.agentscope.examples.payroll.profile;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.agentscope.examples.payroll.db.H2UserProfileStore;
+import io.agentscope.examples.payroll.db.JdbcUserProfileStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -16,20 +17,23 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class UserProfileServiceTest {
 
     private static final long USER = 7L;
     private static final LocalDateTime BASE = LocalDateTime.of(2026, 11, 20, 9, 0);
 
     private PayrollDatabase database;
-    private H2UserProfileStore store;
+    private JdbcUserProfileStore store;
     private UserProfileService service;
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("profile-service-" + System.nanoTime());
-        store = new H2UserProfileStore(database);
+        database = MySqlTestDatabase.openDatabase("profile-service-" + System.nanoTime());
+        store = PayrollMappers.forDatabase(database).userProfileStore();
     }
 
     @AfterEach
@@ -168,7 +172,7 @@ class UserProfileServiceTest {
                      status, started_at, updated_at, heartbeat_at)
                 VALUES (?, 1, ?, ?, 0, 'SUCCEEDED', ?, ?, ?)
                 """;
-        try (Connection connection = database.connection();
+        try (Connection connection = database.dataSource().getConnection();
                 PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, turnId);
             statement.setLong(2, userId);
@@ -188,7 +192,7 @@ class UserProfileServiceTest {
                 INSERT INTO chat_messages (session_id, role, content, turn_id, created_at)
                 VALUES (1, 'USER', ?, ?, ?)
                 """;
-        try (Connection connection = database.connection();
+        try (Connection connection = database.dataSource().getConnection();
                 PreparedStatement statement =
                         connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             statement.setString(1, content);

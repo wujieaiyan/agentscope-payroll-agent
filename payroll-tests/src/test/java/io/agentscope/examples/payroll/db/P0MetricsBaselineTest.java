@@ -8,38 +8,44 @@ import io.agentscope.examples.payroll.domain.AuditEntry;
 import io.agentscope.examples.payroll.domain.AuditQuery;
 import io.agentscope.examples.payroll.usage.LlmUsageQuery;
 import io.agentscope.examples.payroll.usage.LlmUsageRecord;
+import io.micrometer.core.instrument.Metrics;
+import io.micrometer.core.instrument.Timer;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /**
- * P0-9 三项指标基线（规格 §5.2 / §5.7 门槛）：固定工作负载下量
- * Mapper 调用次数、{@code connection()} 获取次数与语句 P95，并断言
+ * P0-9 基线（规格 §5.2 / §5.7 门槛）：固定工作负载下量
+ * Mapper 调用次数、连接获取次数（Hikari acquire 计数器）与语句 P95，并断言
  * 「单语句 Mapper 方法 = 1 次调用 = 1 次连接」这一迁移中性前提。
  *
  * <p>数值输出到 surefire 报告；后续批次用同一命令复测，比较连接次数不得超过 1.2×、
  * P95 不得劣化 20%。基线是环境相关的，只用于同机前后对比，不跨机器引用。
  */
+@Tag("integration")
 class P0MetricsBaselineTest {
 
     private static final int ROUNDS = 200;
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 20, 12, 0);
+    private static final String LOCAL_POOL = "payroll-local";
 
     @Test
     @DisplayName("试点仓储：调用次数、连接次数、语句 P95 基线")
     void recordsPilotBaseline() {
-        PayrollDatabase database = PayrollDatabase.inMemory("metrics-baseline-" + UUID.randomUUID());
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("metrics-baseline-" + UUID.randomUUID());
         try {
             PayrollMappers mappers = PayrollMappers.forDatabase(database);
-            H2AuditStore auditStore = mappers.auditStore();
-            H2LlmUsageStore usageStore = mappers.llmUsageStore();
+            JdbcAuditStore auditStore = mappers.auditStore();
+            JdbcLlmUsageStore usageStore = mappers.llmUsageStore();
 
             warmUp(auditStore, usageStore);
             DbMetrics.reset();
-            long connectionsBefore = DbMetrics.connectionAcquiredCount();
+            long connectionsBefore = connectionAcquisitions();
 
             for (int i = 0; i < ROUNDS; i++) {
                 auditStore.insert(audit("baseline-insert-" + i));
@@ -54,7 +60,7 @@ class P0MetricsBaselineTest {
                 usageStore.find(LlmUsageQuery.lastHours(24, NOW.plusHours(1), null, null, null, null), 20);
             }
 
-            long connections = DbMetrics.connectionAcquiredCount() - connectionsBefore;
+            long connections = connectionAcquisitions() - connectionsBefore;
             Map<String, long[]> perStatement = new LinkedHashMap<>();
             perStatement.put("AuditMapper.insert", stats("AuditMapper.insert"));
             perStatement.put("AuditMapper.find", stats("AuditMapper.find"));
@@ -96,7 +102,7 @@ class P0MetricsBaselineTest {
     }
 
     /** 先跑一轮不计入基线，避免 JIT/预热把首次测量的 P95 抬高。 */
-    private static void warmUp(H2AuditStore auditStore, H2LlmUsageStore usageStore) {
+    private static void warmUp(JdbcAuditStore auditStore, JdbcLlmUsageStore usageStore) {
         for (int i = 0; i < 100; i++) {
             auditStore.insert(audit("warmup-insert-" + i));
             auditStore.find(AuditQuery.firstPage(20));
@@ -110,6 +116,19 @@ class P0MetricsBaselineTest {
         return new long[] {
             DbMetrics.mapperCallCount(statementId), DbMetrics.statementP95Nanos(statementId)
         };
+    }
+
+    /** Hikari Micrometer tracker 的 acquire 计数器对应每次借出连接 +1。 */
+    private static long connectionAcquisitions() {
+        Timer timer =
+                Metrics.globalRegistry
+                        .find("hikaricp.connections.acquire")
+                        .tag("pool", LOCAL_POOL)
+                        .timer();
+        if (timer == null) {
+            throw new IllegalStateException("Hikari 未注册 acquire 计时器：pool=" + LOCAL_POOL);
+        }
+        return timer.count();
     }
 
     private static AuditEntry audit(String resourceId) {

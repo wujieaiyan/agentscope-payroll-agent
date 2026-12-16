@@ -23,7 +23,7 @@ class EventSizeLimitTest {
         data.put("text", "你好");
         data.put("seq", 3);
 
-        assertEquals(data, ChatSessionManager.limitEventSize("turn", "text", data));
+        assertEquals(data, TurnEventPayloadLimiter.limit("turn", "text", data));
     }
 
     @Test
@@ -34,7 +34,7 @@ class EventSizeLimitTest {
         data.put("text", text);
         data.put("seq", 3);
 
-        Map<String, Object> capped = ChatSessionManager.limitEventSize("turn", "text", data);
+        Map<String, Object> capped = TurnEventPayloadLimiter.limit("turn", "text", data);
 
         String kept = (String) capped.get("text");
         assertTrue(kept.length() < text.length());
@@ -54,7 +54,7 @@ class EventSizeLimitTest {
         data.put("items", items);
         data.put("message_id", 12L);
 
-        Map<String, Object> capped = ChatSessionManager.limitEventSize("turn", "done", data);
+        Map<String, Object> capped = TurnEventPayloadLimiter.limit("turn", "done", data);
 
         assertEquals(12L, capped.get("message_id"));
         assertEquals(Boolean.TRUE, capped.get("truncated"));

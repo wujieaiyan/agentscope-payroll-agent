@@ -103,6 +103,8 @@ public final class PayrollAgentFactory {
     private static volatile ModelCredentialService modelCredentials;
     private static volatile ModelOutboundPolicy modelOutboundPolicy =
             ModelOutboundPolicy.fromEnvironment();
+    private static volatile KbSkillGateway kbSkillGateway;
+    private static volatile SkillExecutionSettings skillExecutionSettings;
 
     private static final Set<String> CALCULATOR_TOOLS =
             Set.of(
@@ -907,18 +909,35 @@ public final class PayrollAgentFactory {
 
     /** 未配置内部令牌或显式关闭时不注册，避免模型看到永远失败的工具。 */
     private static KbSkillGateway kbGateway() {
-        KbSkillGateway gateway = KbSkillClient.fromEnvironment();
+        KbSkillGateway gateway = kbSkillGateway;
+        if (gateway == null) {
+            gateway = KbSkillClient.fromEnvironment();
+        }
         return gateway.enabled() ? gateway : null;
+    }
+
+    /** 由 Spring 注入按配置文件装配的知识库内部通道；未注入时回退环境变量。 */
+    public static void configureKbSkill(KbSkillGateway gateway) {
+        kbSkillGateway = gateway;
+    }
+
+    /** 由 Spring 注入按配置文件装配的沙箱执行配置；未注入时回退环境变量。 */
+    public static void configureSkillExecution(SkillExecutionSettings settings) {
+        skillExecutionSettings = settings;
     }
 
     /** 沙箱地址或令牌缺失时返回 null，与 KB 通道一致，不注册必然失败的工具。 */
     private static SandboxGateway sandboxGateway() {
-        SandboxGateway gateway = SandboxClient.fromEnvironment();
+        SkillExecutionSettings settings = skillExecutionSettings;
+        SandboxGateway gateway =
+                settings == null ? SandboxClient.fromEnvironment() : new SandboxClient(settings);
         return gateway.enabled() ? gateway : null;
     }
 
     private static int skillExecutionTimeoutMs() {
-        return SkillExecutionSettings.fromEnvironment().timeoutMs();
+        SkillExecutionSettings settings = skillExecutionSettings;
+        return (settings == null ? SkillExecutionSettings.fromEnvironment() : settings)
+                .timeoutMs();
     }
 
     static List<AgentSkill> boundSkills(

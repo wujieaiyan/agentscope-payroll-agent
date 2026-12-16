@@ -36,45 +36,6 @@ public record ChatToolTrace(
         amounts = amounts == null ? Map.of() : Map.copyOf(amounts);
     }
 
-    /** 兼容旧调用方：未提供运行坐标时按旧数据语义落 0/null。 */
-    public ChatToolTrace(
-            long id,
-            long messageId,
-            long sessionId,
-            String toolCallId,
-            String toolName,
-            String agent,
-            String argsJson,
-            String resultJson,
-            boolean truncated,
-            String resultState,
-            long durationMs,
-            List<String> employees,
-            String period,
-            String department,
-            Map<String, BigDecimal> amounts,
-            LocalDateTime createdAt) {
-        this(
-                id,
-                messageId,
-                sessionId,
-                toolCallId,
-                toolName,
-                agent,
-                0L,
-                null,
-                argsJson,
-                resultJson,
-                truncated,
-                resultState,
-                durationMs,
-                employees,
-                period,
-                department,
-                amounts,
-                createdAt);
-    }
-
     public static ChatToolTrace draft(
             String toolCallId,
             String toolName,

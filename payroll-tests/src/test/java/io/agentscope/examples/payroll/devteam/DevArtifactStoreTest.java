@@ -9,12 +9,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.db.DevArtifactStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** 产物库的版本递增、补丁 hash、同内容去重与非法输入边界。 */
+@Tag("integration")
 class DevArtifactStoreTest {
 
     private DevArtifactStore store;
@@ -22,8 +26,8 @@ class DevArtifactStoreTest {
     @BeforeEach
     void setUp() {
         PayrollDatabase database =
-                PayrollDatabase.inMemory("dev-artifact-" + System.nanoTime());
-        store = new DevArtifactStore(database);
+                MySqlTestDatabase.openDatabase("dev-artifact-" + System.nanoTime());
+        store = PayrollMappers.forDatabase(database).devArtifactStore();
     }
 
     @Test

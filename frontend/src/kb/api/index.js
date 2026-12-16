@@ -220,6 +220,60 @@ export const tagApi = {
   remove: (seriesId, id) => http.delete(`/kb/series/${seriesId}/tags/${id}`)
 }
 
+function mapFaq(raw) {
+  if (!raw) return raw
+  return {
+    ...raw,
+    aliases: raw.aliases || [],
+    effectiveFrom: raw.effectiveFrom || '',
+    effectiveTo: raw.effectiveTo || ''
+  }
+}
+
+function faqPayload(data) {
+  return {
+    question: data.question,
+    answer: data.answer,
+    status: data.status,
+    effectiveFrom: data.effectiveFrom || null,
+    effectiveTo: data.effectiveTo || null,
+    aliases: data.aliases || []
+  }
+}
+
+export const faqApi = {
+  list: async (seriesId, params = {}) => {
+    const data = await http.get(`/kb/series/${seriesId}/faqs`, {
+      params: {
+        page: params.page || 1,
+        size: params.size || 20,
+        keyword: params.keyword,
+        status: params.status
+      }
+    })
+    return {
+      items: (data?.items || []).map(mapFaq),
+      total: data?.total || 0,
+      page: data?.page || params.page || 1,
+      size: data?.size || params.size || 20
+    }
+  },
+  create: (seriesId, data, options = {}) =>
+    http.post(`/kb/series/${seriesId}/faqs`, faqPayload(data), options).then(mapFaq),
+  update: (seriesId, faqId, revision, data, options = {}) =>
+    http
+      .put(`/kb/series/${seriesId}/faqs/${faqId}`, faqPayload(data), {
+        ...options,
+        params: { ...(options.params || {}), revision }
+      })
+      .then(mapFaq),
+  remove: (seriesId, faqId, revision, options = {}) =>
+    http.delete(`/kb/series/${seriesId}/faqs/${faqId}`, {
+      ...options,
+      params: { ...(options.params || {}), revision }
+    })
+}
+
 export const documentApi = {
   // 游标分页：返回 { items, nextCursor }，nextCursor 为空表示已到最后一页。
   list: async (seriesId, params = {}) => {
@@ -344,3 +398,10 @@ export const retrievalApi = {
       })
 }
 
+
+export const esSyncApi = {
+  summary: (seriesId) => http.get(`/kb/series/${seriesId}/es-sync/summary`),
+  reconcile: (seriesId) => http.post(`/kb/series/${seriesId}/es-sync/reconcile`),
+  retry: (seriesId) => http.post(`/kb/series/${seriesId}/es-sync/retry`),
+  overview: () => http.get('/kb/es-sync/overview', { silent: true })
+}

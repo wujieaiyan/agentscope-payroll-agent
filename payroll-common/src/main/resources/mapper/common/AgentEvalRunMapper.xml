@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.AgentEvalRunMapper">
+
+    <resultMap id="runRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.AgentEvalRunMapper$RunRow">
+        <constructor>
+            <arg column="run_id" javaType="_long"/>
+            <arg column="agent_id" javaType="java.lang.String"/>
+            <arg column="agent_version_no" javaType="_int"/>
+            <arg column="prompt_versions" javaType="java.lang.String"/>
+            <arg column="suite" javaType="java.lang.String"/>
+            <arg column="case_count" javaType="_int"/>
+            <arg column="pass_count" javaType="_int"/>
+            <arg column="token_in" javaType="_long"/>
+            <arg column="token_out" javaType="_long"/>
+            <arg column="duration_ms" javaType="_long"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="created_by" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+            <arg column="report_json" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="columns">
+        run_id, agent_id, agent_version_no, prompt_versions, suite, case_count, pass_count,
+        token_in, token_out, duration_ms, status, created_by, created_at
+    </sql>
+
+    <insert id="insert"
+            parameterType="io.agentscope.examples.payroll.db.mapper.AgentEvalRunMapper$RunInsert"
+            useGeneratedKeys="true" keyProperty="runId" keyColumn="run_id">
+        INSERT INTO agent_eval_run
+            (agent_id, agent_version_no, prompt_versions, suite, case_count, pass_count,
+             token_in, token_out, duration_ms, status, report_json, created_by)
+        VALUES (#{agentId}, #{agentVersionNo}, #{promptVersions}, #{suite}, #{caseCount},
+            #{passCount}, #{tokenIn}, #{tokenOut}, #{durationMs}, #{status}, #{reportJson},
+            #{createdBy})
+    </insert>
+
+    <select id="recent" resultMap="runRowMap">
+        SELECT <include refid="columns"/>, NULL AS report_json
+        FROM agent_eval_run
+        WHERE agent_id = #{agentId}
+        ORDER BY created_at DESC, run_id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="find" resultMap="runRowMap">
+        SELECT <include refid="columns"/>, report_json
+        FROM agent_eval_run
+        WHERE run_id = #{runId}
+    </select>
+
+    <select id="latestBefore" resultMap="runRowMap">
+        SELECT <include refid="columns"/>, report_json
+        FROM agent_eval_run
+        WHERE agent_id = #{agentId} AND suite = #{suite} AND run_id &lt;&gt; #{excludeRunId}
+        ORDER BY created_at DESC, run_id DESC
+        LIMIT 1
+    </select>
+</mapper>

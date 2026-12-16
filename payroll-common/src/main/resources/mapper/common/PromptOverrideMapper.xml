@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.PromptOverrideMapper">
+
+    <resultMap id="definitionRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.PromptOverrideMapper$DefinitionRow">
+        <constructor>
+            <arg column="prompt_key" javaType="java.lang.String"/>
+            <arg column="baseline_path" javaType="java.lang.String"/>
+            <arg column="baseline_hash" javaType="java.lang.String"/>
+            <arg column="current_version_id" javaType="java.lang.Long"/>
+            <arg column="version_no" javaType="java.lang.Integer"/>
+            <arg column="revision" javaType="_long"/>
+            <arg column="created_by" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+            <arg column="updated_by" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="versionRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.PromptOverrideMapper$VersionRow">
+        <constructor>
+            <arg column="version_no" javaType="_int"/>
+            <arg column="version_id" javaType="_long"/>
+            <arg column="body_md" javaType="java.lang.String"/>
+            <arg column="content_hash" javaType="java.lang.String"/>
+            <arg column="content_length" javaType="_int"/>
+            <arg column="change_note" javaType="java.lang.String"/>
+            <arg column="created_by" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+            <arg column="current_flag" javaType="_boolean"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="lockRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.PromptOverrideMapper$LockRow">
+        <constructor>
+            <arg column="revision" javaType="_long"/>
+            <arg column="current_version_id" javaType="java.lang.Long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="fingerprintRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.PromptOverrideMapper$FingerprintRow">
+        <constructor>
+            <arg column="prompt_key" javaType="java.lang.String"/>
+            <arg column="current_version_id" javaType="java.lang.Long"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="definitionColumns">
+        d.prompt_key, d.baseline_path, d.baseline_hash, d.current_version_id,
+        d.revision, d.created_by, d.created_at, d.updated_by, d.updated_at,
+        v.version_no
+    </sql>
+
+    <select id="definitions" resultMap="definitionRowMap">
+        SELECT <include refid="definitionColumns"/>
+        FROM prompt_definition d
+        LEFT JOIN prompt_version v ON v.version_id = d.current_version_id
+        ORDER BY d.prompt_key ASC
+    </select>
+
+    <select id="definition" resultMap="definitionRowMap">
+        SELECT <include refid="definitionColumns"/>
+        FROM prompt_definition d
+        LEFT JOIN prompt_version v ON v.version_id = d.current_version_id
+        WHERE d.prompt_key = #{key}
+    </select>
+
+    <select id="versions" resultMap="versionRowMap">
+        SELECT v.version_no, v.version_id, v.body_md, v.content_hash, v.content_length,
+               v.change_note, v.created_by, v.created_at,
+               CASE WHEN v.version_id = d.current_version_id THEN 1 ELSE 0 END AS current_flag
+        FROM prompt_version v
+        JOIN prompt_definition d ON d.prompt_key = v.prompt_key
+        WHERE v.prompt_key = #{key}
+        ORDER BY v.version_no DESC
+    </select>
+
+    <select id="currentBody" resultType="java.lang.String">
+        SELECT v.body_md
+        FROM prompt_definition d
+        JOIN prompt_version v ON v.version_id = d.current_version_id
+        WHERE d.prompt_key = #{key}
+    </select>
+
+    <select id="lock" resultMap="lockRowMap">
+        SELECT revision, current_version_id
+        FROM prompt_definition
+        WHERE prompt_key = #{key}
+        FOR UPDATE
+    </select>
+
+    <insert id="insertDefinition">
+        INSERT INTO prompt_definition
+            (prompt_key, baseline_path, baseline_hash, current_version_id, revision,
+             created_by, updated_by)
+        VALUES (#{key}, #{baselinePath}, #{baselineHash}, NULL, 0, #{actor}, #{actor})
+    </insert>
+
+    <select id="nextVersionNo" resultType="_int">
+        SELECT COALESCE(MAX(version_no), 0) + 1 FROM prompt_version WHERE prompt_key = #{key}
+    </select>
+
+    <insert id="insertVersion"
+            parameterType="io.agentscope.examples.payroll.db.mapper.PromptOverrideMapper$VersionInsert"
+            useGeneratedKeys="true" keyProperty="versionId" keyColumn="version_id">
+        INSERT INTO prompt_version
+            (prompt_key, version_no, body_md, content_hash, content_length, change_note,
+             created_by)
+        VALUES (#{promptKey}, #{versionNo}, #{bodyMd}, #{contentHash}, #{contentLength},
+            #{changeNote}, #{createdBy})
+    </insert>
+
+    <select id="versionId" resultType="java.lang.Long">
+        SELECT version_id FROM prompt_version WHERE prompt_key = #{key} AND version_no = #{versionNo}
+    </select>
+
+    <update id="updatePointer">
+        UPDATE prompt_definition
+        SET current_version_id = #{versionId}, revision = revision + 1, updated_by = #{actor}
+        WHERE prompt_key = #{key}
+    </update>
+
+    <delete id="deleteVersions">
+        DELETE FROM prompt_version WHERE prompt_key = #{key}
+    </delete>
+
+    <delete id="deleteDefinition">
+        DELETE FROM prompt_definition WHERE prompt_key = #{key}
+    </delete>
+
+    <select id="fingerprintRows" resultMap="fingerprintRowMap">
+        SELECT prompt_key, current_version_id
+        FROM prompt_definition
+        ORDER BY prompt_key ASC
+    </select>
+</mapper>

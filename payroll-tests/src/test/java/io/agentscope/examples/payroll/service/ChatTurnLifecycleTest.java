@@ -11,15 +11,13 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import io.agentscope.examples.payroll.db.H2ChatStore;
-import io.agentscope.examples.payroll.db.H2ChatTurnStore;
+import io.agentscope.examples.payroll.db.JdbcChatStore;
+import io.agentscope.examples.payroll.db.JdbcChatTurnStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.ChatTurn;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import io.agentscope.examples.payroll.domain.PayrollUnavailableException;
-import io.agentscope.examples.payroll.memory.VectorMemoryService;
-import io.agentscope.examples.payroll.team.ActiveTeamService;
-import io.agentscope.examples.payroll.team.ShadowTeamService;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.time.Duration;
@@ -38,14 +36,17 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class ChatTurnLifecycleTest {
 
     private static final long USER_ID = 7L;
 
     private PayrollDatabase database;
-    private H2ChatStore chatStore;
-    private H2ChatTurnStore turnStore;
+    private JdbcChatStore chatStore;
+    private JdbcChatTurnStore turnStore;
     private TurnLeaseService sharedLeases;
     private InMemoryTurnEventBus sharedBus;
     private ChatSessionManager manager;
@@ -53,9 +54,10 @@ class ChatTurnLifecycleTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("chat-turn-" + System.nanoTime());
-        chatStore = new H2ChatStore(database);
-        turnStore = new H2ChatTurnStore(database);
+        database = MySqlTestDatabase.openDatabase("chat-turn-" + System.nanoTime());
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        chatStore = mappers.chatStore();
+        turnStore = mappers.chatTurnStore();
         sharedLeases = TurnLeaseService.disabled();
         sharedBus = new InMemoryTurnEventBus();
         sessionId = chatStore.create(USER_ID, "轮次会话").id();
@@ -93,26 +95,20 @@ class ChatTurnLifecycleTest {
             String node,
             int heartbeatSeconds,
             TurnLeaseService leases) {
-        return new ChatSessionManager(
-                chatStore,
-                factory,
-                VectorMemoryService.disabled(),
-                StaticRunRecorder.disabled(),
-                ShadowTeamService.disabled(),
-                ActiveTeamService.disabled(),
-                10,
-                60,
-                null,
-                turnStore,
-                leases,
-                sharedBus,
-                node,
-                heartbeatSeconds);
+        return ChatSessionManager.builder(chatStore, factory)
+                .maxCachedChats(10)
+                .cacheIdleMinutes(60)
+                .turnStore(turnStore)
+                .leases(leases)
+                .events(sharedBus)
+                .nodeId(node)
+                .heartbeatSeconds(heartbeatSeconds)
+                .build();
     }
 
     private void ageHeartbeat(String turnId, Duration age) throws Exception {
         LocalDateTime old = LocalDateTime.now().minus(age);
-        try (Connection connection = database.connection();
+        try (Connection connection = database.dataSource().getConnection();
                 PreparedStatement statement =
                         connection.prepareStatement(
                                 "UPDATE chat_turns SET heartbeat_at = ?, updated_at = ?"
@@ -241,7 +237,7 @@ class ChatTurnLifecycleTest {
     void expiresOverdueRunningTurn() throws Exception {
         ChatSessionManager.TurnContext turn =
                 webManager("web-1").beginTurn(USER_ID, sessionId, "第一条");
-        try (Connection connection = database.connection();
+        try (Connection connection = database.dataSource().getConnection();
                 PreparedStatement statement =
                         connection.prepareStatement(
                                 "UPDATE chat_turns SET deadline_at = ? WHERE turn_id = ?")) {
@@ -346,7 +342,7 @@ class ChatTurnLifecycleTest {
     @DisplayName("RUNNING 但用户消息缺失的孤儿轮次被标记过期")
     void orphanRunningTurnExpires() throws Exception {
         ChatSessionManager.TurnContext turn = manager.beginTurn(USER_ID, sessionId, "孤儿轮次");
-        try (Connection connection = database.connection();
+        try (Connection connection = database.dataSource().getConnection();
                 PreparedStatement statement =
                         connection.prepareStatement(
                                 "DELETE FROM chat_messages WHERE message_id = ?")) {

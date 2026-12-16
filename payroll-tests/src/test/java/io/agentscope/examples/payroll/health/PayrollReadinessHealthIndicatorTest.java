@@ -10,10 +10,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.agentscope.examples.payroll.config.DeploymentMode;
-import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.mapper.HealthProbeMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.sql.Connection;
-import java.sql.SQLException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.actuate.health.Health;
@@ -159,7 +157,7 @@ class PayrollReadinessHealthIndicatorTest {
             String deps,
             SimpleMeterRegistry registry) {
         return new PayrollReadinessHealthIndicator(
-                database(databaseUp), probe, mode, deps, registry);
+                healthProbe(databaseUp), probe, mode, deps, registry);
     }
 
     private static PayrollReadinessHealthIndicator indicator(
@@ -173,16 +171,10 @@ class PayrollReadinessHealthIndicatorTest {
         return indicator(databaseUp, probe, mode, deps, registry);
     }
 
-    private static PayrollDatabase database(boolean valid) {
-        PayrollDatabase database = mock(PayrollDatabase.class);
-        Connection connection = mock(Connection.class);
-        try {
-            when(connection.isValid(2)).thenReturn(valid);
-            when(database.connection()).thenReturn(connection);
-        } catch (SQLException e) {
-            throw new IllegalStateException(e);
-        }
-        return database;
+    private static HealthProbeMapper healthProbe(boolean up) {
+        HealthProbeMapper probe = mock(HealthProbeMapper.class);
+        when(probe.pingReadiness()).thenReturn(up ? 1 : null);
+        return probe;
     }
 
     private static double gauge(

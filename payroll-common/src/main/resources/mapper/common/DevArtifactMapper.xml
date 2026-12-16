@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.DevArtifactMapper">
+
+    <resultMap id="artifactRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.DevArtifactMapper$ArtifactRow">
+        <constructor>
+            <arg column="artifact_id" javaType="_long"/>
+            <arg column="task_id" javaType="java.lang.String"/>
+            <arg column="artifact_type" javaType="java.lang.String"/>
+            <arg column="version" javaType="_int"/>
+            <arg column="owner" javaType="java.lang.String"/>
+            <arg column="title" javaType="java.lang.String"/>
+            <arg column="content" javaType="java.lang.String"/>
+            <arg column="content_hash" javaType="java.lang.String"/>
+            <arg column="diff_hash" javaType="java.lang.String"/>
+            <arg column="size_bytes" javaType="_long"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="columns">
+        artifact_id, task_id, artifact_type, version, owner, title, content,
+        content_hash, diff_hash, size_bytes, created_at
+    </sql>
+
+    <insert id="insert"
+            parameterType="io.agentscope.examples.payroll.db.mapper.DevArtifactInsert"
+            useGeneratedKeys="true" keyProperty="artifactId">
+        INSERT INTO dev_artifacts
+            (task_id, artifact_type, version, owner, title, content, content_hash,
+             diff_hash, size_bytes, created_at)
+        VALUES (#{taskId}, #{artifactType}, #{version}, #{owner}, #{title}, #{content},
+            #{contentHash}, #{diffHash,jdbcType=VARCHAR}, #{sizeBytes}, #{createdAt})
+    </insert>
+
+    <select id="list" resultMap="artifactRowMap">
+        SELECT <include refid="columns"/> FROM dev_artifacts
+        WHERE task_id = #{taskId}
+        ORDER BY created_at, artifact_type, version
+    </select>
+
+    <select id="history" resultMap="artifactRowMap">
+        SELECT <include refid="columns"/> FROM dev_artifacts
+        WHERE task_id = #{taskId} AND artifact_type = #{artifactType}
+        ORDER BY version
+    </select>
+
+    <select id="latest" resultMap="artifactRowMap">
+        SELECT <include refid="columns"/> FROM dev_artifacts
+        WHERE task_id = #{taskId} AND artifact_type = #{artifactType}
+        ORDER BY version DESC LIMIT 1
+    </select>
+
+    <select id="find" resultMap="artifactRowMap">
+        SELECT <include refid="columns"/> FROM dev_artifacts
+        WHERE task_id = #{taskId} AND artifact_type = #{artifactType} AND version = #{version}
+    </select>
+
+    <select id="nextVersion" resultType="_int">
+        SELECT COALESCE(MAX(version), 0)
+        FROM dev_artifacts
+        WHERE task_id = #{taskId} AND artifact_type = #{artifactType}
+    </select>
+</mapper>

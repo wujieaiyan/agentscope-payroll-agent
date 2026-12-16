@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.JobLeaseMapper">
+
+    <!-- 时间一律由数据库时钟现算，避免多节点 JVM 时钟偏移。 -->
+    <resultMap id="leaseRowMap" type="io.agentscope.examples.payroll.db.JobLeaseStore$LeaseRow">
+        <constructor>
+            <arg column="job_name" javaType="java.lang.String"/>
+            <arg column="owner" javaType="java.lang.String"/>
+            <arg column="acquired_at" javaType="java.time.LocalDateTime"/>
+            <arg column="expires_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <update id="takeover">
+        UPDATE job_lease
+        SET owner = #{owner},
+            acquired_at = CURRENT_TIMESTAMP,
+            expires_at = TIMESTAMPADD(SECOND, #{ttlSeconds}, CURRENT_TIMESTAMP)
+        WHERE job_name = #{jobName} AND expires_at &lt; CURRENT_TIMESTAMP
+    </update>
+
+    <insert id="insert">
+        INSERT INTO job_lease (job_name, owner, acquired_at, expires_at)
+        VALUES (#{jobName}, #{owner}, CURRENT_TIMESTAMP,
+            TIMESTAMPADD(SECOND, #{ttlSeconds}, CURRENT_TIMESTAMP))
+    </insert>
+
+    <update id="renew">
+        UPDATE job_lease
+        SET expires_at = TIMESTAMPADD(SECOND, #{ttlSeconds}, CURRENT_TIMESTAMP)
+        WHERE job_name = #{jobName} AND owner = #{owner}
+    </update>
+
+    <update id="release">
+        UPDATE job_lease
+        SET expires_at = TIMESTAMPADD(SECOND, -1, CURRENT_TIMESTAMP)
+        WHERE job_name = #{jobName} AND owner = #{owner}
+    </update>
+
+    <select id="find" resultMap="leaseRowMap">
+        SELECT job_name, owner, acquired_at, expires_at FROM job_lease WHERE job_name = #{jobName}
+    </select>
+</mapper>

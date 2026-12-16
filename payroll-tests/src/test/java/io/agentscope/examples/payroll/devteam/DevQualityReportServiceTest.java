@@ -10,6 +10,7 @@ import io.agentscope.examples.payroll.db.DevArtifactStore;
 import io.agentscope.examples.payroll.db.DevDeliveryStore;
 import io.agentscope.examples.payroll.db.DevTaskStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import java.time.Clock;
 import java.time.Instant;
@@ -21,8 +22,11 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** P2-3 质量评分：扣分口径、回归集与团队效果报表。 */
+@Tag("integration")
 class DevQualityReportServiceTest {
 
     private static final String PLAN = "plan-p2-3";
@@ -57,11 +61,12 @@ class DevQualityReportServiceTest {
 
     @BeforeEach
     void setUp() {
-        PayrollDatabase database = PayrollDatabase.inMemory("dev-quality-" + System.nanoTime());
-        tasks = new DevTaskStore(database);
-        artifacts = new DevArtifactStore(database);
-        approvals = new DevApprovalStore(database);
-        deliveries = new DevDeliveryStore(database);
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("dev-quality-" + System.nanoTime());
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        tasks = mappers.devTaskStore();
+        artifacts = mappers.devArtifactStore();
+        approvals = mappers.devApprovalStore();
+        deliveries = mappers.devDeliveryStore();
         service = new DevQualityReportService(tasks, artifacts, approvals, deliveries, CLOCK);
     }
 

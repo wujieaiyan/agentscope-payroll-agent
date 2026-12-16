@@ -1,6 +1,6 @@
 package io.agentscope.examples.payroll.team;
 
-import io.agentscope.examples.payroll.db.H2AgentTeamStore;
+import io.agentscope.examples.payroll.db.JdbcAgentTeamStore;
 import io.agentscope.examples.payroll.domain.AgentRunRecord;
 import io.agentscope.examples.payroll.domain.ChatToolTrace;
 import io.agentscope.examples.payroll.service.PayrollChat;
@@ -19,7 +19,7 @@ final class TeamRunRecords {
     }
 
     static void persistStages(
-            H2AgentTeamStore store,
+            JdbcAgentTeamStore store,
             long runId,
             List<PayrollChat.StageRun> stages,
             List<ChatToolTrace> traces) {

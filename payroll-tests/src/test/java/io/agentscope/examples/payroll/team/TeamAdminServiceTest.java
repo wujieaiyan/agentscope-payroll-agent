@@ -5,24 +5,28 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.agentscope.examples.payroll.db.H2AgentTeamStore;
+import io.agentscope.examples.payroll.db.JdbcAgentTeamStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AgentTeamRun;
 import java.time.LocalDateTime;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class TeamAdminServiceTest {
 
-    private H2AgentTeamStore teamStore;
+    private JdbcAgentTeamStore teamStore;
     private TeamAdminService adminService;
 
     @BeforeEach
     void setUp() {
-        PayrollDatabase database = PayrollDatabase.inMemory("team-admin-" + System.nanoTime());
-        teamStore = new H2AgentTeamStore(database);
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("team-admin-" + System.nanoTime());
+        teamStore = PayrollMappers.forDatabase(database).agentTeamStore();
         adminService =
                 new TeamAdminService(
                         new TeamSettings(TeamMode.ACTIVE, 90, 14, 0.5D, Set.of(7L), Set.of()),

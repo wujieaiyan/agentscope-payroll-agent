@@ -5,7 +5,11 @@ spring:
     # 本地默认走 MySQL；容器与部门部署仍通过 SPRING_PROFILES_ACTIVE 覆盖。
     active: "${SPRING_PROFILES_ACTIVE:mysql}"
   config:
-    import: classpath:application-common.yml
+    import:
+      - classpath:application-common.yml
+      # 本机配置（已 gitignore）：仓库根 config/application.yml，兼容 project root 与模块目录两种工作目录。
+      - optional:file:./config/application.yml
+      - optional:file:../config/application.yml
   web:
     resources:
       # 前端由 Nginx 托管，后端不再提供静态页面。
@@ -13,5 +17,15 @@ spring:
 
 payroll:
   node-role: "${PAYROLL_NODE_ROLE:web}"
+  ops:
+    metrics:
+      # 运行监控读取外部 Prometheus HTTP API；关闭时接口 503、前端菜单隐藏。
+      enabled: "${PAYROLL_OPS_METRICS_ENABLED:false}"
+      prometheus-url: "${PAYROLL_PROMETHEUS_URL:}"
+      connect-timeout-ms: "${PAYROLL_OPS_METRICS_CONNECT_TIMEOUT_MS:1000}"
+      request-timeout-ms: "${PAYROLL_OPS_METRICS_REQUEST_TIMEOUT_MS:2500}"
+      max-points: "${PAYROLL_OPS_METRICS_MAX_POINTS:3000}"
+      # 可选 Bearer Token：仅进请求头，不写日志、不回显。
+      bearer-token: "${PAYROLL_PROMETHEUS_TOKEN:}"
 server:
   port: "${PAYROLL_WEB_PORT:8080}"

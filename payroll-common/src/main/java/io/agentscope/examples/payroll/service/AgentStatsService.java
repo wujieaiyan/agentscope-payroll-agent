@@ -1,7 +1,7 @@
 package io.agentscope.examples.payroll.service;
 
-import io.agentscope.examples.payroll.db.H2AgentTeamStore;
-import io.agentscope.examples.payroll.db.H2ChatFeedbackStore;
+import io.agentscope.examples.payroll.db.JdbcAgentTeamStore;
+import io.agentscope.examples.payroll.db.JdbcChatFeedbackStore;
 import io.agentscope.examples.payroll.domain.AgentDefinition;
 import io.agentscope.examples.payroll.domain.AgentRunRecord;
 import io.agentscope.examples.payroll.domain.AgentStats;
@@ -24,7 +24,7 @@ import java.util.function.Supplier;
 /**
  * 智能体评分聚合：Wilson 下界、时延、稳定性、反馈平滑与冷启动收缩。
  *
- * <p>公式见规格 §7.3–7.6；结果缓存 5 分钟，避免管理页轮询反复扫描 H2。
+ * <p>公式见规格 §7.3–7.6；结果缓存 5 分钟，避免管理页轮询反复扫描数据库。
  */
 public final class AgentStatsService {
 
@@ -62,15 +62,15 @@ public final class AgentStatsService {
                     "OFF_TOPIC", 1D,
                     "OTHER", 1D);
 
-    private final H2AgentTeamStore teamStore;
-    private final H2ChatFeedbackStore feedbackStore;
+    private final JdbcAgentTeamStore teamStore;
+    private final JdbcChatFeedbackStore feedbackStore;
     private final TeamSettings settings;
     private final Supplier<List<AgentDefinition>> agentDefinitions;
     private final Map<Integer, CachedSnapshot> cache = new ConcurrentHashMap<>();
 
     public AgentStatsService(
-            H2AgentTeamStore teamStore,
-            H2ChatFeedbackStore feedbackStore,
+            JdbcAgentTeamStore teamStore,
+            JdbcChatFeedbackStore feedbackStore,
             TeamSettings settings,
             Supplier<List<AgentDefinition>> agentDefinitions) {
         this.teamStore = teamStore;

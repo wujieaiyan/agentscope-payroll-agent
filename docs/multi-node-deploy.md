@@ -47,6 +47,9 @@ Web 无状态：登录态在 Redis Session，消息与轮次在 MySQL，事件�
 | `PAYROLL_RUNTIME_PER_URL_TIMEOUT_MS` | `5000` | 单个 runtime 地址的提交超时 |
 | `PAYROLL_RUNTIME_SUBMIT_BUDGET_MS` | `10000` | 一次提交的总预算（含逐个节点重试）；耗尽后立即失败并释放轮次 |
 | `PAYROLL_NODE_ID` | `local` | 节点标识，写入 `chat_turns.owner_node` 与日志 |
+| `PAYROLL_OPS_METRICS_ENABLED` | `false` | 运行监控页开关；仅 Web 提供页面与代理，启用时还须配置 `PAYROLL_PROMETHEUS_URL` |
+| `PAYROLL_PROMETHEUS_URL` | 空 | 外部 Prometheus 基址；Prometheus 需抓取各节点 `/actuator/prometheus`，用 `job` 区分 web/runtime |
+| `PAYROLL_PROMETHEUS_TOKEN` | 空 | 可选 Bearer Token，仅随查询请求头发送 |
 | `PAYROLL_AGENT_RUNTIME_URLS` | 空 | Web 调用的 runtime 地址，逗号分隔；为空时对话接口直接返回“智能体运行期未配置”，不做本机回退 |
 | `PAYROLL_AGENT_RUNTIME_TOKEN` | 空 | 内部接口 HMAC 密钥；为空时内部提交不可用。生产环境必须替换默认值 |
 | `PAYROLL_WEB_NODE_URLS` | `http://127.0.0.1:8080` | runtime 调用 Web 知识库内部接口的地址，逗号分隔；知识库工具注册在 runtime，执行与鉴权仍由 Web 完成 |

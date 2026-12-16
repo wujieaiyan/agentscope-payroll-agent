@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.KbTagMapper">
+
+    <resultMap id="tagRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbTagMapper$TagRow">
+        <constructor>
+            <arg column="tag_id" javaType="_long"/>
+            <arg column="series_id" javaType="_long"/>
+            <arg column="name" javaType="java.lang.String"/>
+            <arg column="color" javaType="java.lang.String"/>
+            <arg column="created_by" javaType="_long"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="tagDocumentRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbTagMapper$TagDocumentRow">
+        <constructor>
+            <arg column="document_id" javaType="_long"/>
+            <arg column="tag_id" javaType="_long"/>
+            <arg column="series_id" javaType="_long"/>
+            <arg column="name" javaType="java.lang.String"/>
+            <arg column="color" javaType="java.lang.String"/>
+            <arg column="created_by" javaType="_long"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="tagCountRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbTagMapper$TagCountRow">
+        <constructor>
+            <arg column="tag_id" javaType="_long"/>
+            <arg column="total" javaType="_int"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="columns">
+        tag_id, series_id, name, color, created_by, created_at
+    </sql>
+
+    <select id="findBySeries" resultMap="tagRowMap">
+        SELECT <include refid="columns"/> FROM kb_tag
+        WHERE series_id = #{seriesId} ORDER BY name
+    </select>
+
+    <select id="findById" resultMap="tagRowMap">
+        SELECT <include refid="columns"/> FROM kb_tag
+        WHERE tag_id = #{tagId} AND series_id = #{seriesId}
+    </select>
+
+    <select id="findByName" resultMap="tagRowMap">
+        SELECT <include refid="columns"/> FROM kb_tag
+        WHERE series_id = #{seriesId} AND name = #{name}
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="tagId" keyColumn="tag_id">
+        INSERT INTO kb_tag (series_id, name, color, created_by, created_at)
+        VALUES (#{seriesId}, #{name}, #{color}, #{createdBy}, #{createdAt})
+    </insert>
+
+    <update id="update">
+        UPDATE kb_tag SET name = #{name}, color = #{color} WHERE tag_id = #{tagId}
+    </update>
+
+    <delete id="deleteDocumentTagsByTag">
+        DELETE FROM kb_document_tag WHERE tag_id = #{tagId}
+    </delete>
+
+    <delete id="deleteTag">
+        DELETE FROM kb_tag WHERE tag_id = #{tagId}
+    </delete>
+
+    <delete id="deleteDocumentTags">
+        DELETE FROM kb_document_tag WHERE document_id = #{documentId}
+    </delete>
+
+    <insert id="insertDocumentTags">
+        INSERT INTO kb_document_tag (document_id, tag_id, series_id) VALUES
+        <foreach collection="list" item="link" separator=",">
+            (#{link.documentId}, #{link.tagId}, #{link.seriesId})
+        </foreach>
+    </insert>
+
+    <delete id="deleteDocumentTagsBySeries">
+        DELETE FROM kb_document_tag WHERE series_id = #{seriesId}
+    </delete>
+
+    <delete id="deleteTagsBySeries">
+        DELETE FROM kb_tag WHERE series_id = #{seriesId}
+    </delete>
+
+    <select id="findByDocuments" resultMap="tagDocumentRowMap">
+        SELECT dt.document_id, t.tag_id, t.series_id, t.name, t.color, t.created_by, t.created_at
+        FROM kb_document_tag dt JOIN kb_tag t ON t.tag_id = dt.tag_id
+        WHERE dt.document_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        ORDER BY t.name
+    </select>
+
+    <select id="countDocumentsByTag" resultMap="tagCountRowMap">
+        SELECT dt.tag_id, COUNT(*) AS total FROM kb_document_tag dt
+        JOIN kb_document d ON d.document_id = dt.document_id
+        WHERE dt.series_id = #{seriesId} AND d.deleted_at IS NULL GROUP BY dt.tag_id
+    </select>
+</mapper>

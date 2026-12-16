@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.SkillDataStateMapper">
+
+    <resultMap id="stateRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.SkillDataStateMapper$SkillDataStateRow">
+        <constructor>
+            <arg column="skill_id" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="size_bytes" javaType="_long"/>
+            <arg column="exit_code" javaType="java.lang.Integer"/>
+            <arg column="started_at" javaType="_long"/>
+            <arg column="finished_at" javaType="_long"/>
+            <arg column="message" javaType="java.lang.String"/>
+            <arg column="observed_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="columns">
+        skill_id, status, size_bytes, exit_code, started_at, finished_at, message, observed_at
+    </sql>
+
+    <select id="find" resultMap="stateRowMap">
+        SELECT <include refid="columns"/> FROM skill_data_state WHERE skill_id = #{skillId}
+    </select>
+
+    <select id="findAll" resultMap="stateRowMap">
+        SELECT <include refid="columns"/> FROM skill_data_state ORDER BY skill_id
+    </select>
+
+    <select id="pendingBefore" resultMap="stateRowMap">
+        SELECT <include refid="columns"/> FROM skill_data_state
+        WHERE status IN ('INITIALIZING', 'BUSY') AND observed_at &lt; #{cutoff}
+        ORDER BY observed_at ASC LIMIT #{limit}
+    </select>
+
+    <insert id="upsert">
+        INSERT INTO skill_data_state
+            (skill_id, status, size_bytes, exit_code, started_at, finished_at, message, observed_at)
+        VALUES (#{skillId}, #{status}, #{sizeBytes}, #{exitCode,jdbcType=INTEGER}, #{startedAt},
+            #{finishedAt}, #{message}, #{observedAt})
+        ON DUPLICATE KEY UPDATE
+            status = VALUES(status), size_bytes = VALUES(size_bytes), exit_code = VALUES(exit_code),
+            started_at = VALUES(started_at), finished_at = VALUES(finished_at),
+            message = VALUES(message), observed_at = VALUES(observed_at)
+    </insert>
+
+    <delete id="delete">
+        DELETE FROM skill_data_state WHERE skill_id = #{skillId}
+    </delete>
+</mapper>

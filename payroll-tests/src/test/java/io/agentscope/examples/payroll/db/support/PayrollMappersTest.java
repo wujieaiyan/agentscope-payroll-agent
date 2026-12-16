@@ -6,24 +6,26 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 import io.agentscope.examples.payroll.db.PayrollDatabase;
-import io.agentscope.examples.payroll.db.PayrollDatabaseDataSource;
 import java.util.UUID;
 import org.apache.ibatis.session.Configuration;
 import org.apache.ibatis.session.LocalCacheScope;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mybatis.spring.transaction.SpringManagedTransactionFactory;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /**
  * 测试装配工厂本身的契约：配置必须逐项等于生产 {@code mybatis.configuration}，
  * 否则测试会在与生产不同的会话缓存/超时下跑，把差异藏起来。
  */
+@Tag("integration")
 class PayrollMappersTest {
 
     @Test
     @DisplayName("装配结果与生产配置一致，连接来源仍是 PayrollDatabase")
     void buildsFactoryWithProductionConfiguration() {
-        PayrollDatabase database = PayrollDatabase.inMemory("mappers-contract-" + UUID.randomUUID());
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("mappers-contract-" + UUID.randomUUID());
         try {
             PayrollMappers mappers = PayrollMappers.forDatabase(database);
             Configuration configuration = mappers.sqlSessionFactory().getConfiguration();
@@ -36,9 +38,8 @@ class PayrollMappersTest {
                     configuration.getEnvironment().getTransactionFactory(),
                     "事务必须能被 Spring 的 DataSourceTransactionManager 接管");
 
-            PayrollDatabaseDataSource dataSource =
-                    assertInstanceOf(PayrollDatabaseDataSource.class, configuration.getEnvironment().getDataSource());
-            assertSame(database, dataSource.database(), "MyBatis 只消费 PayrollDatabase 给的连接");
+            assertSame(database.dataSource(), configuration.getEnvironment().getDataSource(),
+                    "MyBatis 直接使用 PayrollDatabase 的连接池，不再包适配层");
         } finally {
             database.close();
         }

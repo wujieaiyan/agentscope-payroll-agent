@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.KbSeriesMapper">
+
+    <resultMap id="seriesRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbSeriesMapper$SeriesRow">
+        <constructor>
+            <arg column="series_id" javaType="_long"/>
+            <arg column="name" javaType="java.lang.String"/>
+            <arg column="description" javaType="java.lang.String"/>
+            <arg column="dept_id" javaType="_long"/>
+            <arg column="author_id" javaType="_long"/>
+            <arg column="index_strategy" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="active_config_version_id" javaType="java.lang.Long"/>
+            <arg column="doc_count" javaType="_int"/>
+            <arg column="ready_doc_count" javaType="_int"/>
+            <arg column="failed_doc_count" javaType="_int"/>
+            <arg column="chunk_count" javaType="_long"/>
+            <arg column="row_version" javaType="_long"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+            <arg column="updated_at" javaType="java.time.Instant"/>
+            <arg column="deleted_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="columns">
+        series_id, name, description, dept_id, author_id, index_strategy, status,
+        active_config_version_id, doc_count, ready_doc_count, failed_doc_count,
+        chunk_count, row_version, created_at, updated_at, deleted_at
+    </sql>
+
+    <select id="findAll" resultMap="seriesRowMap">
+        SELECT <include refid="columns"/>
+        FROM kb_series
+        WHERE deleted_at IS NULL
+        ORDER BY updated_at DESC
+    </select>
+
+    <select id="findById" resultMap="seriesRowMap">
+        SELECT <include refid="columns"/>
+        FROM kb_series
+        WHERE series_id = #{seriesId}
+        <if test="includeDeleted == false">
+            AND deleted_at IS NULL
+        </if>
+    </select>
+
+    <select id="findByIds" resultMap="seriesRowMap">
+        SELECT <include refid="columns"/>
+        FROM kb_series
+        WHERE series_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+          AND deleted_at IS NULL
+    </select>
+
+    <insert id="insert"
+            parameterType="io.agentscope.examples.payroll.db.mapper.KbSeriesMapper$SeriesInsert"
+            useGeneratedKeys="true" keyProperty="seriesId" keyColumn="series_id">
+        INSERT INTO kb_series
+            (name, description, dept_id, author_id, index_strategy, status,
+             active_config_version_id, row_version, created_at, updated_at)
+        VALUES (#{name}, #{description}, #{deptId}, #{authorId}, #{indexStrategy}, #{status},
+            #{activeConfigVersionId,jdbcType=BIGINT}, 1, #{createdAt}, #{updatedAt})
+    </insert>
+
+    <update id="update">
+        UPDATE kb_series SET name = #{name}, description = #{description}, dept_id = #{deptId},
+            index_strategy = #{indexStrategy}, status = #{status},
+            active_config_version_id = #{activeConfigVersionId,jdbcType=BIGINT},
+            updated_at = #{updatedAt}
+        <if test="bumpVersion">, row_version = row_version + 1</if>
+        WHERE series_id = #{seriesId}
+    </update>
+
+    <update id="updateStatus">
+        UPDATE kb_series SET status = #{status}, updated_at = #{updatedAt}
+        WHERE series_id = #{seriesId}
+    </update>
+
+    <update id="softDelete">
+        UPDATE kb_series SET status = 'DELETED', deleted_at = #{deletedAt},
+            updated_at = #{updatedAt}, row_version = row_version + 1
+        WHERE series_id = #{seriesId}
+    </update>
+
+    <update id="updateCounters">
+        UPDATE kb_series SET doc_count = #{docCount}, ready_doc_count = #{readyDocCount},
+            failed_doc_count = #{failedDocCount}, chunk_count = #{chunkCount},
+            updated_at = #{updatedAt}
+        WHERE series_id = #{seriesId}
+    </update>
+</mapper>

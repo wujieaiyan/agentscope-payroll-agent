@@ -4,9 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.agentscope.examples.payroll.db.H2AgentTeamStore;
-import io.agentscope.examples.payroll.db.H2ChatFeedbackStore;
+import io.agentscope.examples.payroll.db.JdbcAgentTeamStore;
+import io.agentscope.examples.payroll.db.JdbcChatFeedbackStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AgentDefinition;
 import io.agentscope.examples.payroll.domain.AgentRunRecord;
 import io.agentscope.examples.payroll.domain.AgentStats;
@@ -19,7 +20,10 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class AgentStatsServiceTest {
 
     private static final AgentDefinition NEW_AGENT =
@@ -36,15 +40,16 @@ class AgentStatsServiceTest {
                     null,
                     null);
 
-    private H2AgentTeamStore teamStore;
-    private H2ChatFeedbackStore feedbackStore;
+    private JdbcAgentTeamStore teamStore;
+    private JdbcChatFeedbackStore feedbackStore;
     private AgentStatsService service;
 
     @BeforeEach
     void setUp() {
-        PayrollDatabase database = PayrollDatabase.inMemory("stats-" + System.nanoTime());
-        teamStore = new H2AgentTeamStore(database);
-        feedbackStore = new H2ChatFeedbackStore(database);
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("stats-" + System.nanoTime());
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        teamStore = mappers.agentTeamStore();
+        feedbackStore = mappers.chatFeedbackStore();
         service =
                 new AgentStatsService(
                         teamStore,

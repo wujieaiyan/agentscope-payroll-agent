@@ -1,6 +1,6 @@
 package io.agentscope.examples.payroll.service;
 
-import io.agentscope.examples.payroll.db.H2AdminRepository;
+import io.agentscope.examples.payroll.db.JdbcAdminRepository;
 import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import io.agentscope.examples.payroll.domain.UserAccount;
@@ -17,18 +17,18 @@ public final class AuthService {
 
     private static final String REQUEST_MUST_CHANGE = "payroll.auth.mustChangePassword";
 
-    private final H2AdminRepository repository;
+    private final JdbcAdminRepository repository;
     private final PasswordEncoder passwordEncoder;
     private final boolean enabled;
     private final boolean forcePasswordChange;
 
     public AuthService(
-            H2AdminRepository repository, PasswordEncoder passwordEncoder, boolean enabled) {
+            JdbcAdminRepository repository, PasswordEncoder passwordEncoder, boolean enabled) {
         this(repository, passwordEncoder, enabled, true);
     }
 
     public AuthService(
-            H2AdminRepository repository,
+            JdbcAdminRepository repository,
             PasswordEncoder passwordEncoder,
             boolean enabled,
             boolean forcePasswordChange) {
@@ -151,7 +151,7 @@ public final class AuthService {
                 || !passwordEncoder.matches(oldPassword, account.passwordHash())) {
             throw new PayrollException("原密码不正确");
         }
-        H2AdminRepository.validatePassword(newPassword);
+        JdbcAdminRepository.validatePassword(newPassword);
         if (passwordEncoder.matches(newPassword, account.passwordHash())) {
             throw new PayrollException("新密码不能与原密码相同");
         }

@@ -1,6 +1,6 @@
 package io.agentscope.examples.payroll.service;
 
-import io.agentscope.examples.payroll.db.H2PayrollRepository;
+import io.agentscope.examples.payroll.db.JdbcPayrollRepository;
 import io.agentscope.examples.payroll.domain.AttendanceSummary;
 import io.agentscope.examples.payroll.domain.Employee;
 import io.agentscope.examples.payroll.domain.PayrollException;
@@ -104,9 +104,9 @@ public final class ExcelImportService {
                     DateTimeFormatter.ofPattern("yyyy.M.d"),
                     DateTimeFormatter.ofPattern("yyyyMMdd"));
 
-    private final H2PayrollRepository repository;
+    private final JdbcPayrollRepository repository;
 
-    public ExcelImportService(H2PayrollRepository repository) {
+    public ExcelImportService(JdbcPayrollRepository repository) {
         this.repository = repository;
     }
 

@@ -1,6 +1,6 @@
 package io.agentscope.examples.payroll.service;
 
-import io.agentscope.examples.payroll.db.H2AuditStore;
+import io.agentscope.examples.payroll.db.JdbcAuditStore;
 import io.agentscope.examples.payroll.domain.AuditEntry;
 import io.agentscope.examples.payroll.domain.AuditPage;
 import io.agentscope.examples.payroll.domain.AuditQuery;
@@ -25,10 +25,10 @@ public final class AuditService {
     private static final int MAX_EXPORT = 10_000;
     private static final int EXPORT_BATCH = 500;
 
-    private final H2AuditStore store;
+    private final JdbcAuditStore store;
     private final int retentionDays;
 
-    public AuditService(H2AuditStore store, int retentionDays) {
+    public AuditService(JdbcAuditStore store, int retentionDays) {
         this.store = store;
         this.retentionDays = Math.max(1, retentionDays);
     }

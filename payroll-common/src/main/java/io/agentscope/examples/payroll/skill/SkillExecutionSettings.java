@@ -18,11 +18,19 @@ public record SkillExecutionSettings(
     }
 
     public static SkillExecutionSettings fromEnvironment() {
-        return new SkillExecutionSettings(
-                !"false".equalsIgnoreCase(env("PAYROLL_SKILL_EXEC_ENABLED", "false").trim()),
+        return fromValues(
+                env("PAYROLL_SKILL_EXEC_ENABLED", "false"),
                 env("PAYROLL_SANDBOX_URL", ""),
                 env("PAYROLL_SANDBOX_TOKEN", ""),
                 intEnv("PAYROLL_SANDBOX_TIMEOUT_MS", DEFAULT_TIMEOUT_MS));
+    }
+
+    /** 从配置值构造：空白开关视为关闭，其余仅显式 false 关闭，保持与旧环境变量语义一致。 */
+    public static SkillExecutionSettings fromValues(
+            String enabled, String sandboxUrl, String sandboxToken, int timeoutMs) {
+        String flag = enabled == null || enabled.isBlank() ? "false" : enabled.trim();
+        return new SkillExecutionSettings(
+                !"false".equalsIgnoreCase(flag), sandboxUrl, sandboxToken, timeoutMs);
     }
 
     public static SkillExecutionSettings disabled() {

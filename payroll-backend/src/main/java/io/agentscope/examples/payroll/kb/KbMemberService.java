@@ -1,6 +1,6 @@
 package io.agentscope.examples.payroll.kb;
 
-import io.agentscope.examples.payroll.db.H2AdminRepository;
+import io.agentscope.examples.payroll.db.JdbcAdminRepository;
 import io.agentscope.examples.payroll.domain.AppUser;
 import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.domain.Department;
@@ -22,13 +22,13 @@ public class KbMemberService {
 
     private final KbMemberStore memberStore;
     private final KbPermissionService permissionService;
-    private final H2AdminRepository adminRepository;
+    private final JdbcAdminRepository adminRepository;
     private final AuditService auditService;
 
     public KbMemberService(
             KbMemberStore memberStore,
             KbPermissionService permissionService,
-            H2AdminRepository adminRepository,
+            JdbcAdminRepository adminRepository,
             AuditService auditService) {
         this.memberStore = memberStore;
         this.permissionService = permissionService;

@@ -115,6 +115,10 @@ public final class TurnLeaseService implements AutoCloseable {
     /**
      * 接管已有租约：Web 提交后由 runtime 继续续约，令牌不变。
      * 令牌不匹配或已过期时返回 false。
+     *
+     * <p>无 Redis 的进程内模式（single）：Web 与 runtime 各自持有本地租约表，
+     * runtime 本地查不到 Web 写入的租约；调用方已校验过轮次行，这里直接以同一令牌登记本地租约，
+     * 供后续续约与释放使用。
      */
     public boolean takeover(long sessionId, String token) {
         if (token == null || token.isBlank()) {
@@ -136,14 +140,17 @@ public final class TurnLeaseService implements AutoCloseable {
                 return false;
             }
         }
+        long now = System.currentTimeMillis();
         LocalLease existing = local.get(sessionId);
-        if (existing == null || existing.expiresAt() <= System.currentTimeMillis()) {
-            return false;
+        if (existing != null && existing.expiresAt() > now) {
+            if (!existing.token().equals(token)) {
+                return false;
+            }
+            existing.touch(now + ttl.toMillis());
+            track(sessionId, token);
+            return true;
         }
-        if (!existing.token().equals(token)) {
-            return false;
-        }
-        existing.touch(System.currentTimeMillis() + ttl.toMillis());
+        local.put(sessionId, new LocalLease(token, now + ttl.toMillis()));
         track(sessionId, token);
         return true;
     }
@@ -151,28 +158,6 @@ public final class TurnLeaseService implements AutoCloseable {
     /** 开始为本节点持有的租约续约。 */
     public void track(long sessionId, String token) {
         tracked.put(sessionId, token);
-    }
-
-    /** 停止续约（交棒给其它节点）。 */
-    public void stopTracking(long sessionId) {
-        tracked.remove(sessionId);
-    }
-
-    public boolean owns(long sessionId, String token) {
-        if (token == null) {
-            return false;
-        }
-        if (redis != null) {
-            try {
-                return token.equals(redis.opsForValue().get(KEY_PREFIX + sessionId));
-            } catch (RuntimeException e) {
-                log.debug("[轮次] 校验租约失败：{}", e.getMessage());
-            }
-        }
-        LocalLease existing = local.get(sessionId);
-        return existing != null
-                && existing.token().equals(token)
-                && existing.expiresAt() > System.currentTimeMillis();
     }
 
     /** 执行端是否仍在续约；用于判断运行中的轮次是「慢」还是「节点已失效」。 */

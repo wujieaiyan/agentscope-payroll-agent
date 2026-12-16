@@ -343,7 +343,7 @@ public final class VectorMemoryService implements AutoCloseable {
         }
     }
 
-    /** 全量重建：清空索引后按 H2 中的历史问题与摘要重灌，返回写入条数。 */
+    /** 全量重建：清空索引后按数据库中的历史问题与摘要重灌，返回写入条数。 */
     public int rebuild(List<MemorySeed> seeds) {
         if (!ready || seeds == null || seeds.isEmpty()) {
             return 0;

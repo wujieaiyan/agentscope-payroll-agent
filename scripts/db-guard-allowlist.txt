@@ -1,0 +1,13 @@
+# 数据库访问守卫允许上限（只许降，不许升）。
+# 每次迁移批次合入后，用 bash scripts/check-db-guards.sh --update 下调到实测值；
+# M5 结束时 A/D 必须为 0，M7 结束时 C 必须为 0。
+#
+# A. 主源码 Java 内联 SQL（"SELECT / "INSERT / "UPDATE / "DELETE / "MERGE，后接空白或 *）
+sql_files=0
+sql_statements=0
+# C. 源码（main 与 test）H2 URL（java/yml）
+h2_files=0
+h2_occurrences=0
+# D. 主源码 database.connection() 调用
+connection_files=0
+connection_calls=0

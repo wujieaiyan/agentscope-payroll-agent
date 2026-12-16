@@ -25,7 +25,6 @@ public final class SkillInitProtocol {
     public static final int MAX_FILE_BYTES = 524_288;
     public static final int MAX_TOTAL_BYTES = 4_194_304;
     public static final int MAX_LOG_BYTES = 8 * 1024;
-    public static final int MAX_SETUP_CHARS = 4_096;
     public static final String SETUP_SCRIPT = "setup.sh";
 
     private static final int MAX_PATH_LENGTH = 200;

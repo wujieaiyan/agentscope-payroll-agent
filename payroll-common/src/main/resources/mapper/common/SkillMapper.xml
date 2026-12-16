@@ -1,0 +1,423 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.SkillMapper">
+
+    <resultMap id="definitionRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.SkillMapper$DefinitionRow">
+        <constructor>
+            <arg column="skill_id" javaType="java.lang.String"/>
+            <arg column="description" javaType="java.lang.String"/>
+            <arg column="tags" javaType="java.lang.String"/>
+            <arg column="skill_version" javaType="java.lang.String"/>
+            <arg column="builtin" javaType="_boolean"/>
+            <arg column="execution_enabled" javaType="_boolean"/>
+            <arg column="content_hash" javaType="java.lang.String"/>
+            <arg column="content_length" javaType="_int"/>
+            <arg column="resource_count" javaType="_int"/>
+            <arg column="resource_hash" javaType="java.lang.String"/>
+            <arg column="current_version_id" javaType="java.lang.Long"/>
+            <arg column="revision" javaType="_long"/>
+            <arg column="updated_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="summaryRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.SkillMapper$SummaryRow">
+        <constructor>
+            <arg column="skill_id" javaType="java.lang.String"/>
+            <arg column="description" javaType="java.lang.String"/>
+            <arg column="builtin" javaType="_boolean"/>
+            <arg column="content_length" javaType="_int"/>
+            <arg column="resource_count" javaType="_int"/>
+            <arg column="updated_at" javaType="java.time.LocalDateTime"/>
+            <arg column="updated_by" javaType="java.lang.String"/>
+            <arg column="revision" javaType="_long"/>
+            <arg column="current_version_id" javaType="java.lang.Long"/>
+            <arg column="version_no" javaType="java.lang.Integer"/>
+            <arg column="meta_json" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="provenanceRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.SkillMapper$ProvenanceRow">
+        <constructor>
+            <arg column="created_by" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+            <arg column="updated_by" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="setupPathRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.SkillMapper$SetupPathRow">
+        <constructor>
+            <arg column="skill_id" javaType="java.lang.String"/>
+            <arg column="path" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="versionAtRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.SkillMapper$VersionAtRow">
+        <constructor>
+            <arg column="version_id" javaType="_long"/>
+            <arg column="version_no" javaType="_int"/>
+            <arg column="body_md" javaType="java.lang.String"/>
+            <arg column="content_length" javaType="_int"/>
+            <arg column="change_note" javaType="java.lang.String"/>
+            <arg column="created_by" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="versionBodyRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.SkillMapper$VersionBodyRow">
+        <constructor>
+            <arg column="version_no" javaType="_int"/>
+            <arg column="body_md" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="versionTargetRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.SkillMapper$VersionTargetRow">
+        <constructor>
+            <arg column="version_id" javaType="_long"/>
+            <arg column="body_md" javaType="java.lang.String"/>
+            <arg column="content_hash" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="versionTextRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.SkillMapper$VersionTextRow">
+        <constructor>
+            <arg column="version_id" javaType="_long"/>
+            <arg column="body_md" javaType="java.lang.String"/>
+            <arg column="meta_json" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="timelineRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.SkillMapper$TimelineRow">
+        <constructor>
+            <arg column="version_id" javaType="_long"/>
+            <arg column="version_no" javaType="_int"/>
+            <arg column="change_note" javaType="java.lang.String"/>
+            <arg column="content_length" javaType="_int"/>
+            <arg column="created_by" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="resourceRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.SkillMapper$ResourceRow">
+        <constructor>
+            <arg column="path" javaType="java.lang.String"/>
+            <arg column="sha256" javaType="java.lang.String"/>
+            <arg column="size_bytes" javaType="_long"/>
+            <arg column="media_type" javaType="java.lang.String"/>
+            <arg column="is_binary" javaType="_boolean"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="versionResourceRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.SkillMapper$VersionResourceRow">
+        <constructor>
+            <arg column="version_id" javaType="_long"/>
+            <arg column="path" javaType="java.lang.String"/>
+            <arg column="sha256" javaType="java.lang.String"/>
+            <arg column="size_bytes" javaType="_long"/>
+            <arg column="media_type" javaType="java.lang.String"/>
+            <arg column="is_binary" javaType="_boolean"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="aggregateRevisionRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.SkillMapper$AggregateRevisionRow">
+        <constructor>
+            <arg column="skill_id" javaType="java.lang.String"/>
+            <arg column="revision" javaType="_long"/>
+            <arg column="updated_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="publishViewRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.SkillMapper$PublishViewRow">
+        <constructor>
+            <arg column="request_id" javaType="_long"/>
+            <arg column="skill_id" javaType="java.lang.String"/>
+            <arg column="target_version_id" javaType="_long"/>
+            <arg column="target_version_no" javaType="java.lang.Integer"/>
+            <arg column="content_hash" javaType="java.lang.String"/>
+            <arg column="target_description" javaType="java.lang.String"/>
+            <arg column="target_execution_enabled" javaType="_boolean"/>
+            <arg column="state" javaType="java.lang.String"/>
+            <arg column="change_note" javaType="java.lang.String"/>
+            <arg column="submitted_by" javaType="java.lang.String"/>
+            <arg column="submitted_at" javaType="java.time.LocalDateTime"/>
+            <arg column="reviewed_by" javaType="java.lang.String"/>
+            <arg column="reviewed_at" javaType="java.time.LocalDateTime"/>
+            <arg column="review_note" javaType="java.lang.String"/>
+            <arg column="revision" javaType="java.lang.String"/>
+            <arg column="current_version_no" javaType="java.lang.Integer"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="lockedPublishRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.SkillMapper$LockedPublishRow">
+        <constructor>
+            <arg column="request_id" javaType="_long"/>
+            <arg column="skill_id" javaType="java.lang.String"/>
+            <arg column="target_version_id" javaType="_long"/>
+            <arg column="content_hash" javaType="java.lang.String"/>
+            <arg column="target_description" javaType="java.lang.String"/>
+            <arg column="target_execution_enabled" javaType="_boolean"/>
+            <arg column="submitted_by" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="definitionColumns">
+        skill_id, description, tags, skill_version, builtin, execution_enabled,
+        content_hash, content_length, resource_count, resource_hash,
+        current_version_id, revision, updated_at
+    </sql>
+
+    <sql id="publishRequestColumns">
+        p.request_id, p.skill_id, p.target_version_id, p.content_hash,
+        p.target_description, p.target_execution_enabled, p.state, p.change_note,
+        p.submitted_by, p.submitted_at, p.reviewed_by, p.reviewed_at, p.review_note,
+        p.revision, tv.version_no AS target_version_no, cv.version_no AS current_version_no
+    </sql>
+
+    <sql id="publishRequestJoins">
+        FROM skill_publish_request p
+        LEFT JOIN skill_version tv ON tv.version_id = p.target_version_id
+        JOIN skill_definition d ON d.skill_id = p.skill_id
+        LEFT JOIN skill_version cv ON cv.version_id = d.current_version_id
+    </sql>
+
+    <select id="selectCatalog" resultMap="definitionRowMap">
+        SELECT <include refid="definitionColumns"/>
+        FROM skill_definition ORDER BY sort_order ASC, skill_id ASC
+    </select>
+
+    <select id="selectDefinition" resultMap="definitionRowMap">
+        SELECT <include refid="definitionColumns"/>
+        FROM skill_definition WHERE skill_id = #{skillId}
+    </select>
+
+    <select id="lockDefinition" resultMap="definitionRowMap">
+        SELECT <include refid="definitionColumns"/>
+        FROM skill_definition WHERE skill_id = #{skillId} FOR UPDATE
+    </select>
+
+    <select id="selectSummaries" resultMap="summaryRowMap">
+        SELECT d.skill_id, d.description, d.builtin, d.content_length, d.resource_count,
+               d.updated_at, d.updated_by, d.revision, d.current_version_id,
+               v.version_no, v.meta_json
+        FROM skill_definition d
+        LEFT JOIN skill_version v ON v.version_id = d.current_version_id
+        ORDER BY d.sort_order ASC, d.skill_id ASC
+    </select>
+
+    <select id="selectSetupPaths" resultMap="setupPathRowMap">
+        SELECT r.skill_id, r.path FROM skill_resource r
+        JOIN skill_definition d ON d.current_version_id = r.version_id
+        WHERE r.skill_id IN
+        <foreach collection="skillIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        AND (r.path = #{setupPath} OR r.path LIKE 'scripts/%')
+    </select>
+
+    <select id="selectProvenance" resultMap="provenanceRowMap">
+        SELECT created_by, created_at, updated_by
+        FROM skill_definition WHERE skill_id = #{skillId}
+    </select>
+
+    <select id="selectVersionAt" resultMap="versionAtRowMap">
+        SELECT version_id, version_no, body_md, content_length, change_note, created_by, created_at
+        FROM skill_version WHERE skill_id = #{skillId} AND version_no = #{versionNo}
+    </select>
+
+    <select id="selectVersionBody" resultMap="versionBodyRowMap">
+        SELECT version_no, body_md FROM skill_version WHERE version_id = #{versionId}
+    </select>
+
+    <select id="selectMetaJson" resultType="java.lang.String">
+        SELECT meta_json FROM skill_version WHERE version_id = #{versionId}
+    </select>
+
+    <select id="selectVersionTimeline" resultMap="timelineRowMap">
+        SELECT version_id, version_no, change_note, content_length, created_by, created_at
+        FROM skill_version WHERE skill_id = #{skillId} ORDER BY version_no DESC
+    </select>
+
+    <select id="selectVersionByNo" resultMap="versionTargetRowMap">
+        SELECT version_id, body_md, content_hash
+        FROM skill_version WHERE skill_id = #{skillId} AND version_no = #{versionNo}
+    </select>
+
+    <select id="selectMaxVersionNo" resultType="java.lang.Integer">
+        SELECT COALESCE(MAX(version_no), 0) FROM skill_version WHERE skill_id = #{skillId}
+    </select>
+
+    <select id="selectNextSortOrder" resultType="_int">
+        SELECT COALESCE(MAX(sort_order), -1) + 1 FROM skill_definition
+    </select>
+
+    <select id="selectAggregateRevision" resultMap="aggregateRevisionRowMap">
+        SELECT skill_id, revision, updated_at FROM skill_definition ORDER BY skill_id
+    </select>
+
+    <select id="selectResources" resultMap="resourceRowMap">
+        SELECT path, sha256, size_bytes, media_type, is_binary
+        FROM skill_resource WHERE version_id = #{versionId} ORDER BY path
+    </select>
+
+    <select id="selectVersionsByIds" resultMap="versionTextRowMap">
+        SELECT version_id, body_md, meta_json FROM skill_version WHERE version_id IN
+        <foreach collection="versionIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <select id="selectResourcesByIds" resultMap="versionResourceRowMap">
+        SELECT version_id, path, sha256, size_bytes, media_type, is_binary
+        FROM skill_resource WHERE version_id IN
+        <foreach collection="versionIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY version_id, path
+    </select>
+
+    <select id="countResourceReferences" resultType="_long">
+        SELECT COUNT(*) FROM skill_resource WHERE sha256 = #{sha256}
+    </select>
+
+    <insert id="insertVersion"
+            parameterType="io.agentscope.examples.payroll.db.mapper.SkillMapper$VersionInsert"
+            useGeneratedKeys="true" keyProperty="versionId" keyColumn="version_id">
+        INSERT INTO skill_version
+            (skill_id, version_no, body_md, meta_json, content_hash, content_length,
+             change_note, created_by)
+        VALUES (#{skillId}, #{versionNo}, #{bodyMd}, #{metaJson}, #{contentHash}, #{contentLength},
+            #{changeNote}, #{createdBy})
+    </insert>
+
+    <update id="updateVersionMeta">
+        UPDATE skill_version SET meta_json = #{metaJson} WHERE version_id = #{versionId}
+    </update>
+
+    <update id="updateVersionNote">
+        UPDATE skill_version SET change_note = #{changeNote} WHERE version_id = #{versionId}
+    </update>
+
+    <insert id="insertResource">
+        INSERT INTO skill_resource
+            (version_id, skill_id, path, sha256, size_bytes, media_type)
+        VALUES (#{versionId}, #{skillId}, #{path}, #{sha256}, #{sizeBytes}, #{mediaType})
+    </insert>
+
+    <insert id="copyResources">
+        INSERT INTO skill_resource
+            (version_id, skill_id, path, sha256, size_bytes, media_type, is_binary)
+        SELECT #{toVersionId}, skill_id, path, sha256, size_bytes, media_type, is_binary
+        FROM skill_resource WHERE version_id = #{fromVersionId}
+    </insert>
+
+    <delete id="deleteResourcesOfVersion">
+        DELETE FROM skill_resource WHERE version_id = #{versionId}
+    </delete>
+
+    <delete id="deleteResourceRow">
+        DELETE FROM skill_resource WHERE version_id = #{versionId} AND path = #{path}
+    </delete>
+
+    <delete id="deleteResourcesOfSkill">
+        DELETE FROM skill_resource WHERE skill_id = #{skillId}
+    </delete>
+
+    <delete id="deleteVersionsOfSkill">
+        DELETE FROM skill_version WHERE skill_id = #{skillId}
+    </delete>
+
+    <delete id="deleteDefinition">
+        DELETE FROM skill_definition WHERE skill_id = #{skillId}
+    </delete>
+
+    <insert id="insertDefinition">
+        INSERT INTO skill_definition
+            (skill_id, name, description, tags, skill_version, execution_enabled,
+             content_hash, content_length, resource_count, resource_bytes, resource_hash,
+             current_version_id, revision, created_by, updated_by, builtin, sort_order)
+        VALUES (#{skillId}, #{name}, #{description}, #{tags}, #{skillVersion}, #{executionEnabled},
+            #{contentHash}, #{contentLength}, #{resourceCount}, #{resourceBytes}, #{resourceHash},
+            #{currentVersionId}, #{revision}, #{createdBy}, #{updatedBy}, #{builtin}, #{sortOrder})
+    </insert>
+
+    <update id="updateDefinition">
+        UPDATE skill_definition
+        SET description = #{description}, tags = #{tags}, skill_version = #{skillVersion},
+            execution_enabled = #{executionEnabled}, content_hash = #{contentHash},
+            content_length = #{contentLength}, resource_count = #{resourceCount},
+            resource_bytes = #{resourceBytes}, resource_hash = #{resourceHash},
+            current_version_id = #{currentVersionId}, revision = #{revision},
+            updated_by = #{updatedBy}, updated_at = CURRENT_TIMESTAMP
+        WHERE skill_id = #{skillId}
+    </update>
+
+    <select id="selectPendingRequests" resultMap="publishViewRowMap">
+        SELECT <include refid="publishRequestColumns"/>
+        <include refid="publishRequestJoins"/>
+        WHERE p.pending_flag = 1 ORDER BY p.submitted_at DESC, p.request_id DESC
+    </select>
+
+    <select id="selectPendingRequestOfSkill" resultMap="publishViewRowMap">
+        SELECT <include refid="publishRequestColumns"/>
+        <include refid="publishRequestJoins"/>
+        WHERE p.skill_id = #{skillId} AND p.pending_flag = 1
+    </select>
+
+    <select id="selectPublishRequestById" resultMap="publishViewRowMap">
+        SELECT <include refid="publishRequestColumns"/>
+        <include refid="publishRequestJoins"/>
+        WHERE p.request_id = #{requestId}
+    </select>
+
+    <update id="updatePublishRequest">
+        UPDATE skill_publish_request
+        SET target_version_id = #{targetVersionId}, content_hash = #{contentHash},
+            target_description = #{targetDescription},
+            target_execution_enabled = #{targetExecutionEnabled}, change_note = #{changeNote},
+            submitted_by = #{submittedBy}, submitted_at = CURRENT_TIMESTAMP, revision = #{revision}
+        WHERE skill_id = #{skillId} AND pending_flag = 1
+    </update>
+
+    <insert id="insertPublishRequest">
+        INSERT INTO skill_publish_request
+            (skill_id, target_version_id, content_hash, target_description,
+             target_execution_enabled, state, pending_flag, change_note,
+             submitted_by, revision)
+        VALUES (#{skillId}, #{targetVersionId}, #{contentHash}, #{targetDescription},
+            #{targetExecutionEnabled}, 'PENDING', 1, #{changeNote}, #{submittedBy}, #{revision})
+    </insert>
+
+    <select id="lockPublishRequest" resultMap="lockedPublishRowMap">
+        SELECT request_id, skill_id, target_version_id, content_hash, target_description,
+               target_execution_enabled, submitted_by
+        FROM skill_publish_request WHERE request_id = #{requestId} AND pending_flag = 1 FOR UPDATE
+    </select>
+
+    <update id="markPublishReviewed">
+        UPDATE skill_publish_request
+        SET state = #{state}, pending_flag = NULL, reviewed_by = #{reviewedBy},
+            reviewed_at = CURRENT_TIMESTAMP, review_note = #{reviewNote}
+        WHERE request_id = #{requestId} AND pending_flag = 1
+    </update>
+
+    <select id="countPendingRequests" resultType="_long">
+        SELECT COUNT(*) FROM skill_publish_request WHERE pending_flag = 1
+    </select>
+
+    <insert id="upsertBlob">
+        INSERT INTO skill_blob
+            (sha256, storage_key, size_bytes, media_type, storage_location)
+        VALUES (#{sha256}, #{storageKey}, #{sizeBytes}, #{mediaType}, #{storageLocation})
+        ON DUPLICATE KEY UPDATE storage_key = VALUES(storage_key),
+                                  media_type = VALUES(media_type)
+    </insert>
+
+</mapper>

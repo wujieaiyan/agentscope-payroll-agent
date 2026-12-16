@@ -3,19 +3,18 @@ package io.agentscope.examples.payroll.db;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.agentscope.examples.payroll.db.mapper.DevTaskMapper;
+import io.agentscope.examples.payroll.db.mapper.DevTaskMapper.TaskRow;
 import io.agentscope.examples.payroll.devteam.DevTask;
 import io.agentscope.examples.payroll.devteam.DevTaskStatus;
 import io.agentscope.examples.payroll.domain.PayrollException;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 研发任务面板存储（P0-7）：按计划整体替换、按任务更新状态与负责人。
@@ -23,7 +22,7 @@ import java.util.regex.Pattern;
  * <p>{@code (plan_id, task_id)} 唯一，重复发布同一计划先删后插，保证面板与
  * {@code tasks.json} 一致；依赖/产物/验收以 JSON 数组落库，数据库仍是唯一事实源。
  */
-public final class DevTaskStore {
+public class DevTaskStore {
 
     private static final int MAX_PLAN_ID = 64;
     private static final int MAX_TASK_ID = 64;
@@ -38,21 +37,16 @@ public final class DevTaskStore {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final TypeReference<List<String>> STRING_LIST = new TypeReference<>() {};
 
-    private static final String SELECT =
-            """
-            SELECT row_id, plan_id, task_id, title, role, owner_agent, priority, status,
-                   depends_on, outputs, acceptance, note, attempt, error,
-                   started_at, finished_at, created_at, updated_at
-            FROM dev_tasks
-            """;
+    private final DevTaskMapper mapper;
 
-    private final PayrollDatabase database;
-
-    public DevTaskStore(PayrollDatabase database) {
-        this.database = database;
+    public DevTaskStore(DevTaskMapper mapper) {
+        this.mapper = mapper;
     }
 
-    /** 整体替换一个计划的任务清单；返回按优先级与行序排好的入库结果。 */
+    /**
+     * 整体替换一个计划的任务清单；先删后插必须同事务，READ_COMMITTED 保证事务内可见性一致。
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public List<DevTask> replacePlan(String planId, List<DevTask> tasks) {
         String plan = requireId(planId, "计划 id", MAX_PLAN_ID);
         List<DevTask> values = tasks == null ? List.of() : tasks;
@@ -60,46 +54,36 @@ public final class DevTaskStore {
             requireTask(task);
         }
         LocalDateTime now = LocalDateTime.now();
-        try (Connection connection = database.connection()) {
-            connection.setAutoCommit(false);
-            try {
-                try (PreparedStatement delete =
-                        connection.prepareStatement("DELETE FROM dev_tasks WHERE plan_id = ?")) {
-                    delete.setString(1, plan);
-                    delete.executeUpdate();
-                }
-                try (PreparedStatement insert = connection.prepareStatement(INSERT)) {
-                    for (DevTask task : values) {
-                        bindInsert(insert, plan, task, now);
-                        insert.addBatch();
-                    }
-                    insert.executeBatch();
-                }
-                connection.commit();
-            } catch (SQLException e) {
-                connection.rollback();
-                throw e;
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("保存研发任务失败：" + e.getMessage(), e);
+        mapper.deleteByPlan(plan);
+        for (DevTask task : values) {
+            mapper.insert(
+                    plan,
+                    task.taskId(),
+                    trimTo(task.title(), MAX_TITLE),
+                    trimTo(task.role(), MAX_ROLE),
+                    trimTo(task.ownerAgent(), MAX_OWNER),
+                    task.priority(),
+                    task.status().wireName(),
+                    toJson(task.dependsOn()),
+                    toJson(task.outputs()),
+                    toJson(task.acceptance()),
+                    trimTo(task.note(), MAX_NOTE),
+                    task.attempt(),
+                    trimTo(task.error(), MAX_NOTE),
+                    task.startedAt(),
+                    task.finishedAt(),
+                    now,
+                    now);
         }
         return list(plan);
     }
 
     public List<DevTask> list(String planId) {
         String plan = requireId(planId, "计划 id", MAX_PLAN_ID);
-        String sql = SELECT + " WHERE plan_id = ? ORDER BY priority DESC, row_id ASC";
-        List<DevTask> tasks = new ArrayList<>();
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, plan);
-            try (ResultSet rows = statement.executeQuery()) {
-                while (rows.next()) {
-                    tasks.add(map(rows));
-                }
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("读取研发任务失败：" + e.getMessage(), e);
+        List<TaskRow> rows = mapper.listByPlan(plan);
+        List<DevTask> tasks = new ArrayList<>(rows.size());
+        for (TaskRow row : rows) {
+            tasks.add(map(row));
         }
         return List.copyOf(tasks);
     }
@@ -107,17 +91,7 @@ public final class DevTaskStore {
     public Optional<DevTask> find(String planId, String taskId) {
         String plan = requireId(planId, "计划 id", MAX_PLAN_ID);
         String task = requireId(taskId, "任务 id", MAX_TASK_ID);
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(SELECT + " WHERE plan_id = ? AND task_id = ?")) {
-            statement.setString(1, plan);
-            statement.setString(2, task);
-            try (ResultSet rows = statement.executeQuery()) {
-                return rows.next() ? Optional.of(map(rows)) : Optional.empty();
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("读取研发任务失败：" + e.getMessage(), e);
-        }
+        return Optional.ofNullable(mapper.find(plan, task)).map(DevTaskStore::map);
     }
 
     /** 更新状态；返回 false 表示任务不存在或未变化。 */
@@ -128,20 +102,9 @@ public final class DevTaskStore {
         if (status == null) {
             throw new PayrollException("任务状态不能为空");
         }
-        String sql =
-                "UPDATE dev_tasks SET status = ?, note = ?, updated_at = ?"
-                        + " WHERE plan_id = ? AND task_id = ?";
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, status.wireName());
-            statement.setString(2, trimTo(note, MAX_NOTE));
-            statement.setTimestamp(3, Timestamp.valueOf(LocalDateTime.now()));
-            statement.setString(4, plan);
-            statement.setString(5, task);
-            return statement.executeUpdate() > 0;
-        } catch (SQLException e) {
-            throw new IllegalStateException("更新研发任务状态失败：" + e.getMessage(), e);
-        }
+        return mapper.updateStatus(
+                        plan, task, status.wireName(), trimTo(note, MAX_NOTE), LocalDateTime.now())
+                > 0;
     }
 
     /** 手动改派负责人；空串表示清空。 */
@@ -149,19 +112,7 @@ public final class DevTaskStore {
         String plan = requireId(planId, "计划 id", MAX_PLAN_ID);
         String task = requireId(taskId, "任务 id", MAX_TASK_ID);
         String owner = trimTo(ownerAgent, MAX_OWNER);
-        String sql =
-                "UPDATE dev_tasks SET owner_agent = ?, updated_at = ?"
-                        + " WHERE plan_id = ? AND task_id = ?";
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, owner);
-            statement.setTimestamp(2, Timestamp.valueOf(LocalDateTime.now()));
-            statement.setString(3, plan);
-            statement.setString(4, task);
-            return statement.executeUpdate() > 0;
-        } catch (SQLException e) {
-            throw new IllegalStateException("改派研发任务失败：" + e.getMessage(), e);
-        }
+        return mapper.assign(plan, task, owner, LocalDateTime.now()) > 0;
     }
 
     /** 进入执行：状态置 RUNNING 并记录开始时间；调用方负责先校验状态流转。 */
@@ -169,22 +120,9 @@ public final class DevTaskStore {
         String plan = requireId(planId, "计划 id", MAX_PLAN_ID);
         String task = requireId(taskId, "任务 id", MAX_TASK_ID);
         LocalDateTime now = LocalDateTime.now();
-        String sql =
-                "UPDATE dev_tasks SET status = ?, note = ?, error = '',"
-                        + " started_at = ?, finished_at = NULL, updated_at = ?"
-                        + " WHERE plan_id = ? AND task_id = ?";
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, DevTaskStatus.RUNNING.wireName());
-            statement.setString(2, trimTo(note, MAX_NOTE));
-            statement.setTimestamp(3, Timestamp.valueOf(now));
-            statement.setTimestamp(4, Timestamp.valueOf(now));
-            statement.setString(5, plan);
-            statement.setString(6, task);
-            return statement.executeUpdate() > 0;
-        } catch (SQLException e) {
-            throw new IllegalStateException("启动研发任务失败：" + e.getMessage(), e);
-        }
+        return mapper.start(
+                        plan, task, DevTaskStatus.RUNNING.wireName(), trimTo(note, MAX_NOTE), now, now)
+                > 0;
     }
 
     /** 结束执行：写入终态、备注与失败原因，并记录结束时间。 */
@@ -196,45 +134,28 @@ public final class DevTaskStore {
             throw new PayrollException("任务状态不能为空");
         }
         LocalDateTime now = LocalDateTime.now();
-        String sql =
-                "UPDATE dev_tasks SET status = ?, note = ?, error = ?,"
-                        + " finished_at = ?, updated_at = ?"
-                        + " WHERE plan_id = ? AND task_id = ?";
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, status.wireName());
-            statement.setString(2, trimTo(note, MAX_NOTE));
-            statement.setString(3, trimTo(error, MAX_NOTE));
-            statement.setTimestamp(4, Timestamp.valueOf(now));
-            statement.setTimestamp(5, Timestamp.valueOf(now));
-            statement.setString(6, plan);
-            statement.setString(7, task);
-            return statement.executeUpdate() > 0;
-        } catch (SQLException e) {
-            throw new IllegalStateException("结束研发任务失败：" + e.getMessage(), e);
-        }
+        return mapper.finish(
+                        plan,
+                        task,
+                        status.wireName(),
+                        trimTo(note, MAX_NOTE),
+                        trimTo(error, MAX_NOTE),
+                        now,
+                        now)
+                > 0;
     }
 
     /** 人工重试：次数加一并重置为 READY，清空上次开始/结束时间与失败原因。 */
     public boolean retry(String planId, String taskId, String note) {
         String plan = requireId(planId, "计划 id", MAX_PLAN_ID);
         String task = requireId(taskId, "任务 id", MAX_TASK_ID);
-        String sql =
-                "UPDATE dev_tasks SET status = ?, note = ?, error = '',"
-                        + " attempt = attempt + 1, started_at = NULL, finished_at = NULL,"
-                        + " updated_at = ?"
-                        + " WHERE plan_id = ? AND task_id = ?";
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, DevTaskStatus.READY.wireName());
-            statement.setString(2, trimTo(note, MAX_NOTE));
-            statement.setTimestamp(3, Timestamp.valueOf(LocalDateTime.now()));
-            statement.setString(4, plan);
-            statement.setString(5, task);
-            return statement.executeUpdate() > 0;
-        } catch (SQLException e) {
-            throw new IllegalStateException("重试研发任务失败：" + e.getMessage(), e);
-        }
+        return mapper.retry(
+                        plan,
+                        task,
+                        DevTaskStatus.READY.wireName(),
+                        trimTo(note, MAX_NOTE),
+                        LocalDateTime.now())
+                > 0;
     }
 
     /**
@@ -243,85 +164,36 @@ public final class DevTaskStore {
      * @return 受影响行数
      */
     public int recoverInterrupted(String note, String error) {
-        String sql =
-                "UPDATE dev_tasks SET status = ?, note = ?, error = ?,"
-                        + " finished_at = ?, updated_at = ?"
-                        + " WHERE status = ?";
         LocalDateTime now = LocalDateTime.now();
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, DevTaskStatus.FAILED.wireName());
-            statement.setString(2, trimTo(note, MAX_NOTE));
-            statement.setString(3, trimTo(error, MAX_NOTE));
-            statement.setTimestamp(4, Timestamp.valueOf(now));
-            statement.setTimestamp(5, Timestamp.valueOf(now));
-            statement.setString(6, DevTaskStatus.RUNNING.wireName());
-            return statement.executeUpdate();
-        } catch (SQLException e) {
-            throw new IllegalStateException("恢复中断的研发任务失败：" + e.getMessage(), e);
-        }
+        return mapper.recoverInterrupted(
+                DevTaskStatus.FAILED.wireName(),
+                trimTo(note, MAX_NOTE),
+                trimTo(error, MAX_NOTE),
+                now,
+                now,
+                DevTaskStatus.RUNNING.wireName());
     }
 
-    private static final String INSERT =
-            """
-            INSERT INTO dev_tasks
-                (plan_id, task_id, title, role, owner_agent, priority, status,
-                 depends_on, outputs, acceptance, note, attempt, error,
-                 started_at, finished_at, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """;
-
-    private static void bindInsert(
-            PreparedStatement statement, String planId, DevTask task, LocalDateTime now)
-            throws SQLException {
-        statement.setString(1, planId);
-        statement.setString(2, task.taskId());
-        statement.setString(3, trimTo(task.title(), MAX_TITLE));
-        statement.setString(4, trimTo(task.role(), MAX_ROLE));
-        statement.setString(5, trimTo(task.ownerAgent(), MAX_OWNER));
-        statement.setInt(6, task.priority());
-        statement.setString(7, task.status().wireName());
-        statement.setString(8, toJson(task.dependsOn()));
-        statement.setString(9, toJson(task.outputs()));
-        statement.setString(10, toJson(task.acceptance()));
-        statement.setString(11, trimTo(task.note(), MAX_NOTE));
-        statement.setInt(12, task.attempt());
-        statement.setString(13, trimTo(task.error(), MAX_NOTE));
-        setTimestamp(statement, 14, task.startedAt());
-        setTimestamp(statement, 15, task.finishedAt());
-        statement.setTimestamp(16, Timestamp.valueOf(now));
-        statement.setTimestamp(17, Timestamp.valueOf(now));
-    }
-
-    private static void setTimestamp(PreparedStatement statement, int index, LocalDateTime value)
-            throws SQLException {
-        if (value == null) {
-            statement.setTimestamp(index, null);
-        } else {
-            statement.setTimestamp(index, Timestamp.valueOf(value));
-        }
-    }
-
-    private static DevTask map(ResultSet rows) throws SQLException {
+    private static DevTask map(TaskRow row) {
         return new DevTask(
-                rows.getLong("row_id"),
-                rows.getString("plan_id"),
-                rows.getString("task_id"),
-                rows.getString("title"),
-                rows.getString("role"),
-                rows.getString("owner_agent"),
-                rows.getInt("priority"),
-                DevTaskStatus.parse(rows.getString("status")).orElse(DevTaskStatus.PENDING),
-                fromJson(rows.getString("depends_on")),
-                fromJson(rows.getString("outputs")),
-                fromJson(rows.getString("acceptance")),
-                rows.getString("note"),
-                rows.getInt("attempt"),
-                rows.getString("error"),
-                rows.getObject("started_at", LocalDateTime.class),
-                rows.getObject("finished_at", LocalDateTime.class),
-                rows.getObject("created_at", LocalDateTime.class),
-                rows.getObject("updated_at", LocalDateTime.class));
+                row.rowId(),
+                row.planId(),
+                row.taskId(),
+                row.title(),
+                row.role(),
+                row.ownerAgent(),
+                row.priority(),
+                DevTaskStatus.parse(row.status()).orElse(DevTaskStatus.PENDING),
+                fromJson(row.dependsOnJson()),
+                fromJson(row.outputsJson()),
+                fromJson(row.acceptanceJson()),
+                row.note(),
+                row.attempt(),
+                row.error(),
+                row.startedAt(),
+                row.finishedAt(),
+                row.createdAt(),
+                row.updatedAt());
     }
 
     private static void requireTask(DevTask task) {

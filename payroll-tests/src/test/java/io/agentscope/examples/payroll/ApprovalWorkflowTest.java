@@ -5,9 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.agentscope.examples.payroll.db.H2ApprovalStore;
-import io.agentscope.examples.payroll.db.H2PayrollRunStore;
+import io.agentscope.examples.payroll.db.JdbcApprovalStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.ApprovalTask;
 import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.domain.PayrollApprovalEvent;
@@ -27,7 +27,10 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class ApprovalWorkflowTest {
 
     private static final AuthUser SUBMITTER =
@@ -40,17 +43,18 @@ class ApprovalWorkflowTest {
 
     private PayrollServices services;
     private PayrollRunService runService;
-    private H2ApprovalStore approvalStore;
+    private JdbcApprovalStore approvalStore;
     private ApprovalService approvalService;
 
     @BeforeEach
     void setUp() throws IOException {
-        PayrollDatabase database = PayrollDatabase.inMemory("workflow-" + UUID.randomUUID());
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("workflow-" + UUID.randomUUID());
         Path outputDir = Files.createTempDirectory("payroll-workflow-");
         services = PayrollServices.forDatabase(database, outputDir);
         runService = services.runService();
-        approvalStore = new H2ApprovalStore(database);
-        approvalService = new ApprovalService(approvalStore, new H2PayrollRunStore(database));
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        approvalStore = mappers.approvalStore();
+        approvalService = new ApprovalService(approvalStore, mappers.payrollRunStore());
     }
 
     @Test
@@ -111,7 +115,7 @@ class ApprovalWorkflowTest {
     @Test
     @DisplayName("提交后修改审批链不影响已提交批次的节点快照")
     void snapshotsStepsAtSubmit() {
-        H2ApprovalStore store = approvalStore;
+        JdbcApprovalStore store = approvalStore;
         var flow =
                 store.createFlow(
                         flowWithSteps(
@@ -208,9 +212,9 @@ class ApprovalWorkflowTest {
         return tasks.stream().anyMatch(task -> task.runId() == runId);
     }
 
-    private static H2ApprovalStore.FlowDraft flowWithSteps(
-            String name, H2ApprovalStore.StepDraft... steps) {
-        return new H2ApprovalStore.FlowDraft(
+    private static JdbcApprovalStore.FlowDraft flowWithSteps(
+            String name, JdbcApprovalStore.StepDraft... steps) {
+        return new JdbcApprovalStore.FlowDraft(
                 name,
                 "DEPARTMENT",
                 "研发部",
@@ -222,12 +226,12 @@ class ApprovalWorkflowTest {
                 List.of(steps));
     }
 
-    private static H2ApprovalStore.StepDraft step(
+    private static JdbcApprovalStore.StepDraft step(
             String name,
             String type,
             String value,
             BigDecimal minAmount,
             BigDecimal maxAmount) {
-        return new H2ApprovalStore.StepDraft(name, type, value, minAmount, maxAmount);
+        return new JdbcApprovalStore.StepDraft(name, type, value, minAmount, maxAmount);
     }
 }

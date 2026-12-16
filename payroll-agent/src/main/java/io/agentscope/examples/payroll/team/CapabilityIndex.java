@@ -5,7 +5,6 @@ import io.agentscope.core.skill.repository.AgentSkillRepository;
 import io.agentscope.examples.payroll.domain.AgentDefinition;
 import io.agentscope.examples.payroll.skill.RoleSkills;
 import io.agentscope.examples.payroll.skill.SkillRepositories;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -219,20 +218,5 @@ public final class CapabilityIndex {
                 TeamIntent.CAP_KB_CONFIG,
                 Set.of("知识库", "建库", "分块", "检索配置", "topk", "入库任务", "重建索引", "kb"));
         return Map.copyOf(map);
-    }
-
-    /** 供测试与报告使用：按角色列出具备该能力且可解析技能的画像。 */
-    public List<AgentCapabilityProfile> candidatesFor(TeamRole role) {
-        List<AgentCapabilityProfile> result = new ArrayList<>();
-        for (AgentCapabilityProfile profile : cache.values()) {
-            AgentDefinition agent = definition(profile.agentId());
-            if (agent == null || !skillsUsable(agent)) {
-                continue;
-            }
-            if (profile.supports(role.capability())) {
-                result.add(profile);
-            }
-        }
-        return result;
     }
 }

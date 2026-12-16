@@ -4,16 +4,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.agentscope.examples.payroll.db.H2AgentTeamStore;
-import io.agentscope.examples.payroll.db.H2ChatStore;
+import io.agentscope.examples.payroll.db.JdbcAgentTeamStore;
+import io.agentscope.examples.payroll.db.JdbcChatStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AgentRunRecord;
 import io.agentscope.examples.payroll.domain.AgentTeamRun;
 import io.agentscope.examples.payroll.domain.ChatSession;
 import io.agentscope.examples.payroll.domain.ChatToolTrace;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import io.agentscope.examples.payroll.domain.TraceScope;
-import io.agentscope.examples.payroll.memory.VectorMemoryService;
 import io.agentscope.examples.payroll.service.ChatSessionManager;
 import io.agentscope.examples.payroll.service.PayrollChat;
 import io.agentscope.examples.payroll.service.StaticRunRecorder;
@@ -24,18 +24,22 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class StaticRunRecorderTest {
 
-    private H2ChatStore chatStore;
-    private H2AgentTeamStore teamStore;
+    private JdbcChatStore chatStore;
+    private JdbcAgentTeamStore teamStore;
     private StubChat chat;
 
     @BeforeEach
     void setUp() {
-        PayrollDatabase database = PayrollDatabase.inMemory("static-run-" + System.nanoTime());
-        chatStore = new H2ChatStore(database);
-        teamStore = new H2AgentTeamStore(database);
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("static-run-" + System.nanoTime());
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        chatStore = mappers.chatStore();
+        teamStore = mappers.agentTeamStore();
         chat = new StubChat(false);
     }
 
@@ -45,12 +49,12 @@ class StaticRunRecorderTest {
         ChatSessionManager manager = manager(TeamMode.STATIC, chat);
         ChatSession session = manager.create(1L, "静态运行");
 
-        PayrollChat payrollChat = manager.begin(1L, session.id(), "算一下张伟 2026-10 的工资");
+        ChatSessionManager.TurnContext turn =
+                manager.beginTurn(1L, session.id(), "算一下张伟 2026-10 的工资");
         assertNotNull(chat.scope);
         assertEquals(AgentTeamRun.MODE_STATIC, chat.scope.mode());
-        PayrollChat.Reply reply = payrollChat.chat("算一下张伟 2026-10 的工资");
-        Long messageId = manager.complete(1L, session.id(), reply);
-        manager.release(session.id());
+        PayrollChat.Reply reply = turn.chat().chat("算一下张伟 2026-10 的工资");
+        Long messageId = manager.completeTurn(turn, reply);
 
         List<AgentTeamRun> runs = teamStore.runsBySession(session.id());
         assertEquals(1, runs.size());
@@ -84,13 +88,12 @@ class StaticRunRecorderTest {
         ChatSessionManager manager = manager(TeamMode.STATIC, failing);
         ChatSession session = manager.create(2L, "失败运行");
 
-        PayrollChat payrollChat = manager.begin(2L, session.id(), "算工资");
+        ChatSessionManager.TurnContext turn = manager.beginTurn(2L, session.id(), "算工资");
         try {
-            payrollChat.chat("算工资");
+            turn.chat().chat("算工资");
         } catch (PayrollException expected) {
-            manager.fail(2L, session.id(), expected.getMessage());
+            manager.failTurn(turn, expected.getMessage());
         }
-        manager.release(session.id());
 
         List<AgentTeamRun> runs = teamStore.runsBySession(session.id());
         assertEquals(1, runs.size());
@@ -111,10 +114,9 @@ class StaticRunRecorderTest {
         ChatSessionManager manager = manager(TeamMode.OFF, chat);
         ChatSession session = manager.create(3L, "关闭");
 
-        PayrollChat payrollChat = manager.begin(3L, session.id(), "算工资");
-        PayrollChat.Reply reply = payrollChat.chat("算工资");
-        manager.complete(3L, session.id(), reply);
-        manager.release(session.id());
+        ChatSessionManager.TurnContext turn = manager.beginTurn(3L, session.id(), "算工资");
+        PayrollChat.Reply reply = turn.chat().chat("算工资");
+        manager.completeTurn(turn, reply);
 
         assertTrue(teamStore.runsBySession(session.id()).isEmpty());
         assertEquals(0, teamStore.records(0L).size());
@@ -125,11 +127,9 @@ class StaticRunRecorderTest {
                 new StaticRunRecorder(
                         mode == TeamMode.OFF ? null : teamStore,
                         new TeamSettings(mode, 180, 30, 0.15));
-        return new ChatSessionManager(
-                chatStore,
-                (sessionId, userId) -> chat,
-                VectorMemoryService.disabled(),
-                recorder);
+        return ChatSessionManager.builder(chatStore, (sessionId, userId) -> chat)
+                .runs(recorder)
+                .build();
     }
 
     private static final class StubChat implements PayrollChat {

@@ -68,10 +68,6 @@ public final class SkillFilePackage {
     }
 
     public record Parsed(String mdHash, Map<String, Object> meta, List<SkillFile> files) {
-
-        public Parsed(String mdHash, List<SkillFile> files) {
-            this(mdHash, Map.of(), files);
-        }
     }
 
     private SkillFilePackage() {

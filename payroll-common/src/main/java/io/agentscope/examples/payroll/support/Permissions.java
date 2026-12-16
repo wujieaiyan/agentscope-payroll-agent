@@ -30,6 +30,7 @@ public final class Permissions {
     public static final String USER_MANAGE = "user:manage";
     public static final String AUDIT_READ = "audit:read";
     public static final String USAGE_READ = "usage:read";
+    public static final String OPS_READ = "ops:read";
     public static final String AGENT_MANAGE = "agent:manage";
     public static final String SKILL_MANAGE = "skill:manage";
     public static final String SKILL_APPROVE = "skill:approve";
@@ -114,6 +115,7 @@ public final class Permissions {
         labels.put(USER_MANAGE, "管理用户");
         labels.put(AUDIT_READ, "查看审计日志");
         labels.put(USAGE_READ, "查看用量看板");
+        labels.put(OPS_READ, "查看运行监控");
         labels.put(AGENT_MANAGE, "管理智能体");
         labels.put(SKILL_MANAGE, "管理技能");
         labels.put(SKILL_APPROVE, "审批技能发布");
@@ -134,15 +136,6 @@ public final class Permissions {
 
     public static boolean known(String code) {
         return code != null && LABELS.containsKey(code);
-    }
-
-    public static int builtinRank(String code) {
-        return switch (code) {
-            case ROLE_ADMIN -> 0;
-            case ROLE_HR -> 1;
-            case ROLE_VIEWER -> 2;
-            default -> 99;
-        };
     }
 
     public static Map<String, Set<String>> builtinRolePermissions() {

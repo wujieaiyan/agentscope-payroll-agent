@@ -13,6 +13,7 @@ import io.agentscope.examples.payroll.kb.KbModels.ConfigVersion;
 import io.agentscope.examples.payroll.kb.KbModels.Document;
 import io.agentscope.examples.payroll.kb.KbRetrievalSettings.Route;
 import io.agentscope.examples.payroll.support.LexicalTokens;
+import io.micrometer.core.instrument.Metrics;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -66,6 +67,7 @@ public class KbRetrievalService {
     private final KbAnswerService answerService;
     private final KbRetrievalSettings settings;
     private final KbRerankService rerankService;
+    private final KbEsSyncService esSyncService;
 
     public KbRetrievalService(
             KbChunkStore chunkStore,
@@ -76,7 +78,8 @@ public class KbRetrievalService {
             KbElasticsearchService elasticsearchService,
             KbAnswerService answerService,
             KbRetrievalSettings settings,
-            KbRerankService rerankService) {
+            KbRerankService rerankService,
+            KbEsSyncService esSyncService) {
         this.chunkStore = chunkStore;
         this.documentStore = documentStore;
         this.configService = configService;
@@ -86,6 +89,7 @@ public class KbRetrievalService {
         this.answerService = answerService;
         this.settings = settings;
         this.rerankService = rerankService;
+        this.esSyncService = esSyncService;
     }
 
     private record ScoredHit(
@@ -183,9 +187,15 @@ public class KbRetrievalService {
                         ? config.admissionThreshold
                         : Math.max(0, Math.min(1, request.admissionThreshold()));
 
+        String esSkippedReason = esSkippedReason(seriesId);
+        boolean esUsable = esSkippedReason == null;
+        if (!esUsable) {
+            Metrics.counter("payroll.kb.es.retrieval.fallback", "reason", esSkippedReason)
+                    .increment();
+        }
         Map<Long, Document> readyDocuments = readyDocuments(seriesId, asOf);
         if (readyDocuments.isEmpty()) {
-            return empty(query, strategy, started, false, hybrid, asOf);
+            return empty(query, strategy, started, false, hybrid, asOf, esSkippedReason);
         }
 
         KbEmbeddingService.Embedding embedding =
@@ -209,7 +219,8 @@ public class KbRetrievalService {
                             hybrid,
                             threshold,
                             recallLimit,
-                            tokenCache);
+                            tokenCache,
+                            esUsable);
             hits = outcome.hits();
             engine = outcome.engine();
             routeDiagnostics.putAll(outcome.diagnostics());
@@ -224,7 +235,8 @@ public class KbRetrievalService {
                             hybrid,
                             threshold,
                             recallLimit,
-                            tokenCache);
+                            tokenCache,
+                            esUsable);
             hits = outcome.hits();
             engine = outcome.engine();
             routeDiagnostics.put("fusion", false);
@@ -264,6 +276,9 @@ public class KbRetrievalService {
         diagnostics.put("resultLimit", resultLimit);
         diagnostics.put("embeddingSource", embedding.source());
         diagnostics.put("esAvailable", elasticsearchService.available());
+        if (esSkippedReason != null) {
+            diagnostics.put("es_skipped_reason", esSkippedReason);
+        }
         diagnostics.put(
                 "suspicious",
                 (int) citations.stream().filter(RetrievalHit::suspicious).count());
@@ -343,7 +358,8 @@ public class KbRetrievalService {
             boolean hybrid,
             double threshold,
             int recallLimit,
-            Map<String, List<String>> tokenCache) {
+            Map<String, List<String>> tokenCache,
+            boolean esUsable) {
         String engine = "LOCAL";
         List<Chunk> candidates = loadCandidates(seriesId, readyDocuments, true);
         List<String> topics = LexicalTokens.asciiTerms(query);
@@ -354,7 +370,7 @@ public class KbRetrievalService {
             }
         }
         List<ScoredHit> hits = new ArrayList<>();
-        if (elasticsearchService.available()) {
+        if (esUsable) {
             List<KbElasticsearchService.SearchHit> esHits =
                     elasticsearchService.search(
                             seriesId, queryVector, query, recallLimit, hybrid, config.vectorWeight);
@@ -383,7 +399,8 @@ public class KbRetrievalService {
             boolean hybrid,
             double threshold,
             int recallLimit,
-            Map<String, List<String>> tokenCache) {
+            Map<String, List<String>> tokenCache,
+            boolean esUsable) {
         List<Route> routes = new ArrayList<>(settings.recallRoutes());
         if (!hybrid) {
             routes.removeIf(route -> route != Route.VECTOR);
@@ -392,7 +409,7 @@ public class KbRetrievalService {
             return new FusionOutcome(List.of(), "LOCAL", diagnostics(true, 0, 0, Map.of()));
         }
         // ES BM25 可用时候选只取键列（无 content/vector），正文在召回后再按命中回表。
-        boolean esBm25 = settings.bm25EngineEs() && elasticsearchService.available();
+        boolean esBm25 = settings.bm25EngineEs() && esUsable;
         List<Chunk> candidates = loadCandidates(seriesId, readyDocuments, !esBm25);
         if (candidates.isEmpty()) {
             return new FusionOutcome(List.of(), "LOCAL", diagnostics(true, 0, 0, Map.of()));
@@ -460,7 +477,8 @@ public class KbRetrievalService {
                                                                 byId,
                                                                 readyDocuments,
                                                                 threshold,
-                                                                recallLimit)))
+                                                                recallLimit,
+                                                                esUsable)))
                         : CompletableFuture.completedFuture(RouteHits.empty());
         CompletableFuture<RouteHits> bm25Future =
                 routes.contains(Route.BM25)
@@ -693,12 +711,13 @@ public class KbRetrievalService {
             Map<Long, Chunk> byId,
             Map<Long, Document> readyDocuments,
             double threshold,
-            int limit) {
+            int limit,
+            boolean esUsable) {
         if (queryVector == null) {
             return RouteHits.empty();
         }
         boolean degraded = false;
-        if (elasticsearchService.available()) {
+        if (esUsable) {
             List<RouteHit> hits = new ArrayList<>();
             boolean failed = false;
             try {
@@ -1156,6 +1175,20 @@ public class KbRetrievalService {
         return citations;
     }
 
+    /** 检索护栏：只有 ES 启用、可用且该库没有未同步行时才允许走 ES 召回。 */
+    private String esSkippedReason(long seriesId) {
+        if (!elasticsearchService.enabled()) {
+            return "ES_DISABLED";
+        }
+        if (!elasticsearchService.available()) {
+            return "ES_UNAVAILABLE";
+        }
+        if (esSyncService != null && esSyncService.hasUnsynced(seriesId)) {
+            return "ES_SYNC_PENDING";
+        }
+        return null;
+    }
+
     private Map<Long, Document> readyDocuments(long seriesId, LocalDate asOf) {
         Map<Long, Document> documents = new LinkedHashMap<>();
         for (Document document : documentStore.findReadyBySeries(seriesId)) {
@@ -1193,9 +1226,13 @@ public class KbRetrievalService {
             long started,
             boolean vectorEnabled,
             boolean hybrid,
-            LocalDate asOf) {
+            LocalDate asOf,
+            String esSkippedReason) {
         Map<String, Object> diagnostics = new LinkedHashMap<>();
         diagnostics.put("engine", "NONE");
+        if (esSkippedReason != null) {
+            diagnostics.put("es_skipped_reason", esSkippedReason);
+        }
         diagnostics.put("hybrid", hybrid);
         diagnostics.put("fusion", settings.fusionEnabled());
         diagnostics.put("reason", "当前知识库没有可检索的已就绪文档");

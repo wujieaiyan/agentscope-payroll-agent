@@ -6,8 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import io.agentscope.examples.payroll.db.ModelCredentialStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.service.ModelCredentialService;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -19,7 +19,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class ModelConnectionTesterTest {
 
     private PayrollDatabase database;
@@ -28,10 +31,10 @@ class ModelConnectionTesterTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("tester-" + UUID.randomUUID());
+        database = MySqlTestDatabase.openDatabase("tester-" + UUID.randomUUID());
         credentials =
                 new ModelCredentialService(
-                        new ModelCredentialStore(database),
+                        PayrollMappers.forDatabase(database).modelCredentialStore(),
                         ModelCredentialCipher.of(
                                 "0123456789abcdef0123456789abcdef"
                                         .getBytes(StandardCharsets.UTF_8)));

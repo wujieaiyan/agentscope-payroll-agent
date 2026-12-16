@@ -1,7 +1,7 @@
 package io.agentscope.examples.payroll.service;
 
-import io.agentscope.examples.payroll.db.H2ChatFeedbackStore;
-import io.agentscope.examples.payroll.db.H2ChatStore;
+import io.agentscope.examples.payroll.db.JdbcChatFeedbackStore;
+import io.agentscope.examples.payroll.db.JdbcChatStore;
 import io.agentscope.examples.payroll.domain.ChatFeedback;
 import io.agentscope.examples.payroll.domain.ChatMessage;
 import io.agentscope.examples.payroll.domain.ChatSession;
@@ -21,10 +21,10 @@ public final class ChatFeedbackService {
     static final List<String> TAGS =
             List.of("WRONG_AMOUNT", "INCOMPLETE", "SLOW", "OFF_TOPIC", "OTHER");
 
-    private final H2ChatStore chatStore;
-    private final H2ChatFeedbackStore feedbackStore;
+    private final JdbcChatStore chatStore;
+    private final JdbcChatFeedbackStore feedbackStore;
 
-    public ChatFeedbackService(H2ChatStore chatStore, H2ChatFeedbackStore feedbackStore) {
+    public ChatFeedbackService(JdbcChatStore chatStore, JdbcChatFeedbackStore feedbackStore) {
         this.chatStore = chatStore;
         this.feedbackStore = feedbackStore;
     }
@@ -64,7 +64,7 @@ public final class ChatFeedbackService {
                 chatStore
                         .message(sessionId, messageId)
                         .orElseThrow(() -> new PayrollException("消息不存在或不属于该会话"));
-        if (!H2ChatStore.ROLE_ASSISTANT.equals(message.role())) {
+        if (!JdbcChatStore.ROLE_ASSISTANT.equals(message.role())) {
             throw new PayrollException("仅可对助手回答反馈");
         }
     }

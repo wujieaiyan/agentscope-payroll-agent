@@ -14,9 +14,12 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,7 +33,10 @@ public class KbElasticsearchService {
     private static final Logger log = LoggerFactory.getLogger(KbElasticsearchService.class);
     private static final long AVAILABILITY_TTL_MS = 30_000;
     private static final Duration INDEX_TIMEOUT = Duration.ofSeconds(10);
+    private static final Duration WRITE_TIMEOUT = Duration.ofSeconds(15);
     private static final int BULK_SHARD_BYTES = 5 * 1024 * 1024;
+    private static final int SEARCH_PAGE_SIZE = 1000;
+    private static final int RECONCILE_AGG_PAGE_SIZE = 500;
 
     private final ObjectMapper objectMapper;
     private final KbEmbeddingService embeddingService;
@@ -75,8 +81,9 @@ public class KbElasticsearchService {
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
     }
 
-    public record SearchHit(long chunkId, double score, double vectorScore, double keywordScore) {
-    }
+    public record SearchHit(long chunkId, double score, double vectorScore, double keywordScore) {}
+
+    public record IndexResult(int written, int skipped) {}
 
     public boolean enabled() {
         return enabled;
@@ -121,35 +128,49 @@ public class KbElasticsearchService {
                             preview(created.body()));
                     Response fallback = request("PUT", "/" + index, mapping(false), INDEX_TIMEOUT);
                     if (fallback.status() / 100 != 2) {
-                        throw new IllegalStateException(
-                                "创建知识库索引失败：HTTP " + fallback.status() + " " + preview(fallback.body()));
+                        throw KbEsErrorClassifier.exception(
+                                fallback.status(), extractErrorType(fallback.body()));
                     }
                 }
+            } else if (head.status() / 100 != 2) {
+                throw KbEsErrorClassifier.exception(head.status(), extractErrorType(head.body()));
             }
             indexChecked = true;
         }
     }
 
-    public void indexChunks(
+    /**
+     * 严格整文档写入：先删 ES 中不在新全集内的旧分块，再以 external version 写入新全集，并刷新索引。
+     * 缺少有效向量的可检索分块、非 2xx、批量项失败与刷新失败都抛类型化异常。
+     */
+    public IndexResult indexDocumentStrict(
             long seriesId,
             long documentId,
+            long revision,
             String documentName,
             String documentExt,
             List<Chunk> chunks) {
-        if (!available() || chunks == null || chunks.isEmpty()) {
-            return;
+        if (!enabled) {
+            return new IndexResult(0, 0);
+        }
+        if (revision <= 0) {
+            throw new KbEsPermanentException("ES_INVALID_REVISION");
+        }
+        if (chunks == null || chunks.isEmpty()) {
+            throw new KbEsPermanentException("ES_NO_INDEXABLE_CHUNKS");
         }
         ensureIndex();
-        StringBuilder body = new StringBuilder();
-        int pendingBytes = 0;
-        int count = 0;
+        int skipped = 0;
+        List<Map<String, Object>> sources = new ArrayList<>();
+        Set<Long> newIds = new LinkedHashSet<>();
         for (Chunk chunk : chunks) {
             if (chunk.level() == ChunkLevel.PARENT) {
+                skipped++;
                 continue;
             }
             float[] vector = embeddingService.fromJson(chunk.vector());
             if (vector == null || vector.length != dim) {
-                continue;
+                throw new KbEsPermanentException("ES_VECTOR_INVALID");
             }
             Map<String, Object> source = new LinkedHashMap<>();
             source.put("chunkId", chunk.id());
@@ -164,69 +185,408 @@ public class KbElasticsearchService {
             source.put("documentName", documentName);
             source.put("documentExt", documentExt);
             source.put("vector", vector);
-            try {
-                String action =
-                        "{\"index\":{\"_index\":\""
-                                + index
-                                + "\",\"_id\":\""
-                                + chunk.id()
-                                + "\"}}\n";
-                String document = objectMapper.writeValueAsString(source);
-                int bytes =
-                        action.getBytes(StandardCharsets.UTF_8).length
-                                + document.getBytes(StandardCharsets.UTF_8).length
-                                + 1;
-                if (pendingBytes > 0 && pendingBytes + bytes > BULK_SHARD_BYTES) {
-                    submitBulk(body);
-                    body.setLength(0);
-                    pendingBytes = 0;
+            sources.add(source);
+            newIds.add(chunk.id());
+        }
+        if (sources.isEmpty()) {
+            throw new KbEsPermanentException("ES_NO_INDEXABLE_CHUNKS");
+        }
+        Set<Long> existing = findDocumentChunkIdsStrict(seriesId, documentId);
+        List<Long> staleIds = new ArrayList<>();
+        for (Long existingId : existing) {
+            if (!newIds.contains(existingId)) {
+                staleIds.add(existingId);
+            }
+        }
+        if (!staleIds.isEmpty()) {
+            bulkDeleteStrict(staleIds, revision, false);
+        }
+        bulkIndexStrict(sources, revision);
+        refreshIndexStrict();
+        return new IndexResult(sources.size(), skipped);
+    }
+
+    /** 严格按 ID 删除文档分块（活系列禁止 delete_by_query）；ES 未启用才是成功空操作。 */
+    public void deleteDocumentStrict(long seriesId, long documentId, long revision) {
+        deleteDocumentStrict(seriesId, documentId, revision, List.of());
+    }
+
+    /** 同上，并合并 MySQL 现态中已知的分块 ID（ES 查询与 MySQL 现态取并集）。 */
+    public void deleteDocumentStrict(
+            long seriesId, long documentId, long revision, Collection<Long> knownChunkIds) {
+        if (!enabled) {
+            return;
+        }
+        if (revision <= 0) {
+            throw new KbEsPermanentException("ES_INVALID_REVISION");
+        }
+        Set<Long> targets = new LinkedHashSet<>(findDocumentChunkIdsStrict(seriesId, documentId));
+        if (knownChunkIds != null) {
+            for (Long id : knownChunkIds) {
+                if (id != null) {
+                    targets.add(id);
                 }
-                body.append(action).append(document).append('\n');
-                pendingBytes += bytes;
-                count++;
+            }
+        }
+        if (targets.isEmpty()) {
+            return;
+        }
+        bulkDeleteStrict(new ArrayList<>(targets), revision, true);
+    }
+
+    /** 仅用于系列已删除/不存在的清理；失败必须抛类型化异常。 */
+    public void deleteSeriesStrict(long seriesId) {
+        if (!enabled) {
+            return;
+        }
+        Map<String, Object> query = Map.of("query", Map.of("term", Map.of("seriesId", seriesId)));
+        String body;
+        try {
+            body = objectMapper.writeValueAsString(query);
+        } catch (IOException e) {
+            throw new IllegalStateException("序列化 ES 删除请求失败：" + e.getMessage(), e);
+        }
+        Response response =
+                request(
+                        "POST",
+                        "/" + index + "/_delete_by_query?refresh=true&conflicts=proceed",
+                        body,
+                        WRITE_TIMEOUT);
+        if (response.status() == 404
+                && "index_not_found_exception".equals(extractErrorType(response.body()))) {
+            return;
+        }
+        if (response.status() / 100 != 2) {
+            throw KbEsErrorClassifier.exception(response.status(), extractErrorType(response.body()));
+        }
+        try {
+            JsonNode root = objectMapper.readTree(response.body());
+            JsonNode failures = root.path("failures");
+            if (failures.isArray() && !failures.isEmpty()) {
+                JsonNode first = failures.get(0);
+                String type = first.path("cause").path("type").asText(null);
+                if (type == null || type.isBlank()) {
+                    type = first.path("reason").path("type").asText(null);
+                }
+                throw KbEsErrorClassifier.exception(500, type);
+            }
+        } catch (IOException e) {
+            throw new KbEsTransientException("ES_INVALID_RESPONSE", false, e);
+        }
+    }
+
+    /** 读取索引 UUID，用于识别索引被删除重建；索引不存在时按需创建。 */
+    public String currentIndexUuid() {
+        if (!enabled) {
+            return null;
+        }
+        ensureIndex();
+        Response response = request("GET", "/" + index, null, INDEX_TIMEOUT);
+        if (response.status() / 100 != 2) {
+            throw KbEsErrorClassifier.exception(response.status(), extractErrorType(response.body()));
+        }
+        try {
+            String uuid = objectMapper.readTree(response.body()).path("uuid").asText("");
+            if (uuid.isBlank()) {
+                throw new KbEsTransientException("ES_UUID_MISSING", true);
+            }
+            return uuid;
+        } catch (IOException e) {
+            throw new KbEsTransientException("ES_INVALID_RESPONSE", false, e);
+        }
+    }
+
+    /** 按 seriesId + documentId 查询 ES 现有分块 ID（SINGLE/CHILD）。 */
+    public Set<Long> findDocumentChunkIdsStrict(long seriesId, long documentId) {
+        Set<Long> ids = new LinkedHashSet<>();
+        if (!enabled) {
+            return ids;
+        }
+        Long last = null;
+        while (true) {
+            Map<String, Object> query = new LinkedHashMap<>();
+            query.put("size", SEARCH_PAGE_SIZE);
+            query.put("_source", List.of("chunkId"));
+            query.put("sort", List.of(Map.of("chunkId", "asc")));
+            if (last != null) {
+                query.put("search_after", List.of(last));
+            }
+            query.put(
+                    "query",
+                    Map.of(
+                            "bool",
+                            Map.of(
+                                    "filter",
+                                    List.of(
+                                            Map.of("term", Map.of("seriesId", seriesId)),
+                                            Map.of("term", Map.of("documentId", documentId)),
+                                            Map.of(
+                                                    "terms",
+                                                    Map.of(
+                                                            "chunkLevel",
+                                                            List.of("SINGLE", "CHILD")))))));
+            String body;
+            try {
+                body = objectMapper.writeValueAsString(query);
+            } catch (IOException e) {
+                throw new IllegalStateException("序列化 ES 查询请求失败：" + e.getMessage(), e);
+            }
+            Response response =
+                    request(
+                            "POST",
+                            "/" + index + "/_search",
+                            body,
+                            searchTimeout.compareTo(WRITE_TIMEOUT) > 0
+                                    ? searchTimeout
+                                    : WRITE_TIMEOUT);
+            if (response.status() == 404
+                    && "index_not_found_exception".equals(extractErrorType(response.body()))) {
+                return ids;
+            }
+            if (response.status() / 100 != 2) {
+                throw KbEsErrorClassifier.exception(
+                        response.status(), extractErrorType(response.body()));
+            }
+            try {
+                JsonNode hits = objectMapper.readTree(response.body()).path("hits").path("hits");
+                for (JsonNode hit : hits) {
+                    long chunkId = hit.path("_source").path("chunkId").asLong(0);
+                    if (chunkId > 0) {
+                        ids.add(chunkId);
+                    }
+                    JsonNode sort = hit.path("sort").path(0);
+                    if (sort.isNumber()) {
+                        last = sort.asLong();
+                    }
+                }
+                if (hits.size() < SEARCH_PAGE_SIZE || last == null) {
+                    return ids;
+                }
+            } catch (IOException e) {
+                throw new KbEsTransientException("ES_INVALID_RESPONSE", false, e);
+            }
+        }
+    }
+
+    /**
+     * 按系列聚合各文档在 ES 中的可检索分块数（SINGLE/CHILD），供对账比对；
+     * 使用 composite 分页，避免一次拉取全部文档。
+     */
+    public Map<Long, Long> countDocumentChunksBySeries(long seriesId) {
+        Map<Long, Long> counts = new LinkedHashMap<>();
+        if (!enabled) {
+            return counts;
+        }
+        Map<String, Object> after = null;
+        while (true) {
+            Map<String, Object> composite = new LinkedHashMap<>();
+            composite.put("size", RECONCILE_AGG_PAGE_SIZE);
+            composite.put(
+                    "sources",
+                    List.of(Map.of("documentId", Map.of("terms", Map.of("field", "documentId")))));
+            if (after != null) {
+                composite.put("after", after);
+            }
+            Map<String, Object> query = new LinkedHashMap<>();
+            query.put("size", 0);
+            query.put(
+                    "query",
+                    Map.of(
+                            "bool",
+                            Map.of(
+                                    "filter",
+                                    List.of(
+                                            Map.of("term", Map.of("seriesId", seriesId)),
+                                            Map.of(
+                                                    "terms",
+                                                    Map.of(
+                                                            "chunkLevel",
+                                                            List.of("SINGLE", "CHILD")))))));
+            query.put("aggs", Map.of("by_doc", Map.of("composite", composite)));
+            String body;
+            try {
+                body = objectMapper.writeValueAsString(query);
+            } catch (IOException e) {
+                throw new IllegalStateException("序列化 ES 对账聚合请求失败：" + e.getMessage(), e);
+            }
+            Response response =
+                    request("POST", "/" + index + "/_search", body, WRITE_TIMEOUT);
+            if (response.status() == 404
+                    && "index_not_found_exception".equals(extractErrorType(response.body()))) {
+                return counts;
+            }
+            if (response.status() / 100 != 2) {
+                throw KbEsErrorClassifier.exception(
+                        response.status(), extractErrorType(response.body()));
+            }
+            try {
+                JsonNode agg = objectMapper.readTree(response.body()).path("aggregations").path("by_doc");
+                JsonNode buckets = agg.path("buckets");
+                int size = 0;
+                for (JsonNode bucket : buckets) {
+                    long documentId = bucket.path("key").path("documentId").asLong(0);
+                    long docCount = bucket.path("doc_count").asLong(0);
+                    if (documentId > 0) {
+                        counts.put(documentId, docCount);
+                    }
+                    size++;
+                }
+                JsonNode afterKey = agg.path("after_key");
+                if (size < RECONCILE_AGG_PAGE_SIZE || !afterKey.isObject() || afterKey.isEmpty()) {
+                    return counts;
+                }
+                Map<String, Object> next = new LinkedHashMap<>();
+                JsonNode docKey = afterKey.path("documentId");
+                if (!docKey.isNumber()) {
+                    return counts;
+                }
+                next.put("documentId", docKey.asLong());
+                after = next;
+            } catch (IOException e) {
+                throw new KbEsTransientException("ES_INVALID_RESPONSE", false, e);
+            }
+        }
+    }
+
+    private void bulkIndexStrict(List<Map<String, Object>> sources, long revision) {
+        StringBuilder body = new StringBuilder();
+        int pendingBytes = 0;
+        for (Map<String, Object> source : sources) {
+            String action =
+                    "{\"index\":{\"_index\":\""
+                            + index
+                            + "\",\"_id\":\""
+                            + source.get("chunkId")
+                            + "\",\"version\":"
+                            + revision
+                            + ",\"version_type\":\"external\"}}\n";
+            String document;
+            try {
+                document = objectMapper.writeValueAsString(source);
             } catch (IOException e) {
                 throw new IllegalStateException("序列化索引文档失败：" + e.getMessage(), e);
             }
-        }
-        if (count == 0) {
-            return;
-        }
-        submitBulk(body);
-        try {
-            Response refresh =
-                    request("POST", "/" + index + "/_refresh", null, Duration.ofSeconds(15));
-            if (refresh.status() / 100 != 2) {
-                log.warn(
-                        "[知识库] 刷新索引失败：status={}，body={}",
-                        refresh.status(),
-                        preview(refresh.body()));
+            int bytes =
+                    action.getBytes(StandardCharsets.UTF_8).length
+                            + document.getBytes(StandardCharsets.UTF_8).length
+                            + 1;
+            if (pendingBytes > 0 && pendingBytes + bytes > BULK_SHARD_BYTES) {
+                postBulkStrict(body.toString(), false, revision);
+                body.setLength(0);
+                pendingBytes = 0;
             }
-        } catch (RuntimeException e) {
-            log.warn("[知识库] 刷新索引失败：{}", e.getMessage());
+            body.append(action).append(document).append('\n');
+            pendingBytes += bytes;
+        }
+        if (pendingBytes > 0) {
+            postBulkStrict(body.toString(), false, revision);
         }
     }
 
-    private void submitBulk(CharSequence body) {
-        Response response =
-                request("POST", "/_bulk?refresh=false", body.toString(), Duration.ofSeconds(15));
-        if (response.status() / 100 != 2 || containsBulkErrors(response.body())) {
-            throw new IllegalStateException(
-                    "写入知识库索引失败：HTTP " + response.status() + " " + preview(response.body()));
-        }
-    }
-
-    public void deleteDocument(long documentId) {
-        if (!available()) {
+    private void bulkDeleteStrict(List<Long> ids, long revision, boolean refresh) {
+        if (ids == null || ids.isEmpty()) {
             return;
         }
-        deleteByTerm("documentId", documentId);
+        StringBuilder body = new StringBuilder();
+        for (Long id : ids) {
+            body.append(
+                    "{\"delete\":{\"_index\":\""
+                            + index
+                            + "\",\"_id\":\""
+                            + id
+                            + "\",\"version\":"
+                            + revision
+                            + ",\"version_type\":\"external\"}}\n");
+        }
+        postBulkStrict(body.toString(), refresh, revision);
     }
 
-    public void deleteSeries(long seriesId) {
-        if (!available()) {
+    private void postBulkStrict(String body, boolean refresh, long revision) {
+        Response response = request("POST", "/_bulk?refresh=" + refresh, body, WRITE_TIMEOUT);
+        if (response.status() / 100 != 2) {
+            throw KbEsErrorClassifier.exception(response.status(), extractErrorType(response.body()));
+        }
+        JsonNode root;
+        try {
+            root = objectMapper.readTree(response.body());
+        } catch (IOException e) {
+            throw new KbEsTransientException("ES_INVALID_RESPONSE", false, e);
+        }
+        if (!root.path("errors").asBoolean(false)) {
             return;
         }
-        deleteByTerm("seriesId", seriesId);
+        for (JsonNode item : root.path("items")) {
+            if (!item.isObject()) {
+                continue;
+            }
+            var fields = item.fields();
+            while (fields.hasNext()) {
+                Map.Entry<String, JsonNode> entry = fields.next();
+                JsonNode result = entry.getValue();
+                int status = result.path("status").asInt(0);
+                if (status >= 200 && status < 300) {
+                    continue;
+                }
+                if ("delete".equals(entry.getKey()) && status == 404) {
+                    continue;
+                }
+                String errorType = result.path("error").path("type").asText(null);
+                if (errorType == null && result.path("error").isTextual()) {
+                    errorType = result.path("error").asText();
+                }
+                boolean conflict =
+                        status == 409
+                                || KbEsErrorClassifier.VERSION_CONFLICT.equals(
+                                        KbEsErrorClassifier.normalize(errorType));
+                if (conflict) {
+                    long chunkId = parseId(result.path("_id").asText(null));
+                    handleVersionConflict(chunkId, revision);
+                    continue;
+                }
+                throw KbEsErrorClassifier.exception(status, errorType);
+            }
+        }
+    }
+
+    private long parseId(String idText) {
+        if (idText != null && !idText.isBlank()) {
+            try {
+                return Long.parseLong(idText.trim());
+            } catch (NumberFormatException ignored) {
+                throw new KbEsTransientException("ES_INVALID_RESPONSE", false);
+            }
+        }
+        throw new KbEsTransientException("ES_INVALID_RESPONSE", false);
+    }
+
+    private void handleVersionConflict(long chunkId, long revision) {
+        Response response = request("GET", "/" + index + "/_doc/" + chunkId, null, INDEX_TIMEOUT);
+        if (response.status() == 404) {
+            return;
+        }
+        if (response.status() / 100 != 2) {
+            throw KbEsErrorClassifier.exception(response.status(), extractErrorType(response.body()));
+        }
+        try {
+            JsonNode root = objectMapper.readTree(response.body());
+            long version = root.path("_version").asLong(0);
+            if (version == revision) {
+                return;
+            }
+            if (version > revision) {
+                throw new KbEsStaleExecutionException(KbEsErrorClassifier.VERSION_CONFLICT);
+            }
+            throw new KbEsTransientException(KbEsErrorClassifier.VERSION_CONFLICT, false);
+        } catch (IOException e) {
+            throw new KbEsTransientException("ES_INVALID_RESPONSE", false, e);
+        }
+    }
+
+    private void refreshIndexStrict() {
+        Response response = request("POST", "/" + index + "/_refresh", null, WRITE_TIMEOUT);
+        if (response.status() / 100 != 2) {
+            throw KbEsErrorClassifier.exception(response.status(), extractErrorType(response.body()));
+        }
     }
 
     public List<SearchHit> search(
@@ -249,7 +609,8 @@ public class KbElasticsearchService {
         }
         if (hybrid && queryText != null && !queryText.isBlank()) {
             List<SearchHit> keywordHits = keywordSearch(seriesId, queryText, size);
-            double maxKeyword = keywordHits.stream().mapToDouble(SearchHit::keywordScore).max().orElse(0);
+            double maxKeyword =
+                    keywordHits.stream().mapToDouble(SearchHit::keywordScore).max().orElse(0);
             for (SearchHit keyword : keywordHits) {
                 double normalized = maxKeyword > 0 ? keyword.keywordScore() / maxKeyword : 0;
                 SearchHit existing = merged.get(keyword.chunkId());
@@ -280,7 +641,12 @@ public class KbElasticsearchService {
                     hit.vectorScore() > 0 || keyword == 0
                             ? hit.vectorScore() * weight + keyword * (1 - weight)
                             : keyword;
-            result.add(new SearchHit(hit.chunkId(), Math.max(0, Math.min(1, score)), hit.vectorScore(), keyword));
+            result.add(
+                    new SearchHit(
+                            hit.chunkId(),
+                            Math.max(0, Math.min(1, score)),
+                            hit.vectorScore(),
+                            keyword));
         }
         result.sort((a, b) -> Double.compare(b.score(), a.score()));
         return result.size() > topK ? result.subList(0, topK) : result;
@@ -320,7 +686,10 @@ public class KbElasticsearchService {
                             objectMapper.writeValueAsString(query),
                             searchTimeout);
             if (response.status() / 100 != 2) {
-                log.warn("[知识库] ES 向量检索失败：status={}，body={}", response.status(), preview(response.body()));
+                log.warn(
+                        "[知识库] ES 向量检索失败：status={}，body={}",
+                        response.status(),
+                        preview(response.body()));
                 return List.of();
             }
             List<SearchHit> hits = new ArrayList<>();
@@ -391,23 +760,6 @@ public class KbElasticsearchService {
         }
     }
 
-    private void deleteByTerm(String field, long value) {
-        Map<String, Object> query = Map.of("query", Map.of("term", Map.of(field, value)));
-        try {
-            Response response =
-                    request(
-                            "POST",
-                            "/" + index + "/_delete_by_query?refresh=true&conflicts=proceed",
-                            objectMapper.writeValueAsString(query),
-                            Duration.ofSeconds(10));
-            if (response.status() / 100 != 2 && response.status() != 404) {
-                log.warn("[知识库] 清理索引失败：status={}，body={}", response.status(), preview(response.body()));
-            }
-        } catch (IOException e) {
-            log.warn("[知识库] 清理索引失败：{}", e.getMessage());
-        }
-    }
-
     private String mapping(boolean cjk) {
         String analyzerPart =
                 cjk
@@ -450,15 +802,37 @@ public class KbElasticsearchService {
                 .formatted(analyzerPart, analyzer, analyzer, dim);
     }
 
-    private boolean containsBulkErrors(String body) {
-        try {
-            return objectMapper.readTree(body).path("errors").asBoolean(false);
-        } catch (IOException e) {
-            return false;
+    private String extractErrorType(String body) {
+        if (body == null || body.isBlank()) {
+            return null;
         }
+        try {
+            JsonNode root = objectMapper.readTree(body);
+            JsonNode error = root.path("error");
+            if (error.isTextual()) {
+                return error.asText();
+            }
+            if (error.isObject()) {
+                JsonNode type = error.path("type");
+                if (type.isTextual() && !type.asText().isBlank()) {
+                    return type.asText();
+                }
+                JsonNode rootCause = error.path("root_cause").path(0).path("type");
+                if (rootCause.isTextual() && !rootCause.asText().isBlank()) {
+                    return rootCause.asText();
+                }
+            }
+            JsonNode cause = root.path("failures").path(0).path("cause").path("type");
+            if (cause.isTextual() && !cause.asText().isBlank()) {
+                return cause.asText();
+            }
+        } catch (IOException ignored) {
+            // 非 JSON 响应按状态码归类
+        }
+        return null;
     }
 
-    private Response request(String method, String path, String body, Duration timeout) {
+    protected Response request(String method, String path, String body, Duration timeout) {
         long startedAt = EsMetrics.start();
         try {
             HttpRequest.Builder builder =
@@ -475,13 +849,15 @@ public class KbElasticsearchService {
             builder.method(method, publisher);
             try {
                 HttpResponse<String> response =
-                        http.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                        http.send(
+                                builder.build(),
+                                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
                 return new Response(response.statusCode(), response.body());
             } catch (IOException e) {
-                throw new IllegalStateException("连接 Elasticsearch 失败：" + e.getMessage(), e);
+                throw new KbEsTransientException("ES_IO_ERROR", true, e);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new IllegalStateException("Elasticsearch 请求被中断", e);
+                throw new KbEsTransientException("ES_INTERRUPTED", true, e);
             }
         } finally {
             EsMetrics.record(op(path), startedAt);
@@ -508,8 +884,7 @@ public class KbElasticsearchService {
         return "admin";
     }
 
-    private record Response(int status, String body) {
-    }
+    protected record Response(int status, String body) {}
 
     private List<Float> toList(float[] vector) {
         List<Float> values = new ArrayList<>(vector.length);

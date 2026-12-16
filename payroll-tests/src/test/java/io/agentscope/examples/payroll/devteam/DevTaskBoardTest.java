@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.db.DevTaskStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import io.agentscope.examples.payroll.team.TeamPlan;
 import java.util.List;
@@ -15,7 +16,10 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class DevTaskBoardTest {
 
     private DevTaskBoard board;
@@ -23,7 +27,8 @@ class DevTaskBoardTest {
 
     @BeforeEach
     void setUp() {
-        board = new DevTaskBoard(new DevTaskStore(PayrollDatabase.inMemory("dev-board-" + System.nanoTime())));
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("dev-board-" + System.nanoTime());
+        board = new DevTaskBoard(PayrollMappers.forDatabase(database).devTaskStore());
         plan = DevTaskPlannerTest.plan();
     }
 

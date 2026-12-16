@@ -7,16 +7,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.agentscope.examples.payroll.agent.SemanticRouteClassifier;
 import io.agentscope.examples.payroll.agent.SemanticShadowRecorder;
 import io.agentscope.examples.payroll.config.PayrollCoreConfiguration;
-import io.agentscope.examples.payroll.db.H2ChatStore;
-import io.agentscope.examples.payroll.db.H2ChatTurnStore;
+import io.agentscope.examples.payroll.db.JdbcChatStore;
+import io.agentscope.examples.payroll.db.JdbcChatTurnStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.ChatTurn;
-import io.agentscope.examples.payroll.memory.VectorMemoryService;
 import io.agentscope.examples.payroll.router.AgentRouter;
 import io.agentscope.examples.payroll.router.PayrollRouteAdvisor;
 import io.agentscope.examples.payroll.support.JsonSupport;
 import io.agentscope.examples.payroll.team.ActiveTeamService;
-import io.agentscope.examples.payroll.team.ShadowTeamService;
 import io.agentscope.payroll.runtime.InternalTurnController;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Instant;
@@ -32,16 +31,20 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class InternalTurnControllerTest {
 
     private static final long USER_ID = 7L;
     private static final String TOKEN = "test-token";
 
     private PayrollDatabase database;
-    private H2ChatStore chatStore;
-    private H2ChatTurnStore turnStore;
-    private TurnLeaseService leases;
+    private JdbcChatStore chatStore;
+    private JdbcChatTurnStore turnStore;
+    private TurnLeaseService webLeases;
+    private TurnLeaseService runtimeLeases;
     private InMemoryTurnEventBus bus;
     private SimpleMeterRegistry registry;
     private CountDownLatch release;
@@ -49,10 +52,13 @@ class InternalTurnControllerTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("internal-turn-" + System.nanoTime());
-        chatStore = new H2ChatStore(database);
-        turnStore = new H2ChatTurnStore(database);
-        leases = TurnLeaseService.disabled();
+        database = MySqlTestDatabase.openDatabase("internal-turn-" + System.nanoTime());
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        chatStore = mappers.chatStore();
+        turnStore = mappers.chatTurnStore();
+        // 拆分部署下 Web 与 runtime 是两个 JVM，各自持有进程内租约表，不能共用同一个实例。
+        webLeases = TurnLeaseService.disabled();
+        runtimeLeases = TurnLeaseService.disabled();
         bus = new InMemoryTurnEventBus();
         registry = new SimpleMeterRegistry();
         TurnMetrics.useRegistry(registry);
@@ -65,6 +71,8 @@ class InternalTurnControllerTest {
         if (executor != null) {
             executor.shutdownNow();
         }
+        webLeases.close();
+        runtimeLeases.close();
         TurnMetrics.useRegistry(null);
     }
 
@@ -222,20 +230,14 @@ class InternalTurnControllerTest {
                                 return new Reply("ok", List.of(), "stub");
                             }
                         };
-        return new ChatSessionManager(
-                chatStore,
-                factory,
-                VectorMemoryService.disabled(),
-                StaticRunRecorder.disabled(),
-                ShadowTeamService.disabled(),
-                ActiveTeamService.disabled(),
-                10,
-                60,
-                null,
-                turnStore,
-                leases,
-                bus,
-                node,
-                10);
+        return ChatSessionManager.builder(chatStore, factory)
+                .maxCachedChats(10)
+                .cacheIdleMinutes(60)
+                .turnStore(turnStore)
+                .leases(node.startsWith("web") ? webLeases : runtimeLeases)
+                .events(bus)
+                .nodeId(node)
+                .heartbeatSeconds(10)
+                .build();
     }
 }

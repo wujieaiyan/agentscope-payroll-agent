@@ -8,7 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.zaxxer.hikari.HikariDataSource;
 import io.agentscope.examples.payroll.PayrollWebApplication;
+import io.agentscope.examples.payroll.config.DataSourceConfiguration;
 import io.agentscope.examples.payroll.db.support.MappedStatementVerifier;
 import io.agentscope.examples.payroll.health.PayrollReadinessHealthIndicator;
 import java.io.IOException;
@@ -37,9 +39,11 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.AfterAll;
 
 /**
- * P0-4 启动冒烟：DataSource / 事务管理器由本项目装配，Boot 的 JDBC 自动配置被排除。
+ * P0-4 / M1 启动冒烟：容器里只有一个 Spring 管理的 Hikari 池，事务管理器与 MyBatis 共用它。
  *
  * <p>Flyway 只能由 {@code PayrollDatabase.migrate()} 跑一次——两套迁移共用
  * {@code flyway_schema_history} 时会以重复版本失败，这是引入 DataSource Bean 后最容易踩的坑。
@@ -49,14 +53,14 @@ import org.springframework.transaction.PlatformTransactionManager;
 class MybatisStartupSmokeTest {
 
     private static final Path OUTPUT_DIR = tempDir();
-    private static final String DB_URL =
-            "jdbc:h2:mem:mybatis-smoke-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1";
+    private static final String DB_SCHEMA = MySqlTestDatabase.createSchema("mybatis-smoke");
+    private static final String DB_URL = MySqlTestDatabase.schemaUrl(DB_SCHEMA);
 
     @DynamicPropertySource
     static void payrollProperties(DynamicPropertyRegistry registry) {
         registry.add("payroll.db.url", () -> DB_URL);
-        registry.add("payroll.db.user", () -> "sa");
-        registry.add("payroll.db.password", () -> "");
+        registry.add("payroll.db.user", () -> MySqlTestDatabase.conf().user());
+        registry.add("payroll.db.password", () -> MySqlTestDatabase.conf().password());
         registry.add("payroll.output-dir", () -> OUTPUT_DIR.toString());
         registry.add("payroll.auth.enabled", () -> "false");
     }
@@ -77,17 +81,18 @@ class MybatisStartupSmokeTest {
     private HealthContributorRegistry healthContributors;
 
     @Test
-    @DisplayName("装配：唯一的 DataSource 是适配器，事务管理器是 DataSourceTransactionManager")
+    @DisplayName("装配：唯一的 DataSource 是 Spring 管理的 Hikari 池，事务管理器使用同一个池")
     void wiringUsesPayrollDatabase() throws SQLException {
         assertEquals(1, context.getBeansOfType(DataSource.class).size());
-        PayrollDatabaseDataSource adapter = assertInstanceOf(PayrollDatabaseDataSource.class, dataSource);
-        assertSame(database, adapter.database());
+        HikariDataSource pool = assertInstanceOf(HikariDataSource.class, dataSource);
+        assertEquals(DataSourceConfiguration.POOL_NAME, pool.getPoolName());
+        assertSame(dataSource, database.dataSource());
 
         DataSourceTransactionManager manager =
                 assertInstanceOf(DataSourceTransactionManager.class, transactionManager);
         assertSame(dataSource, manager.getDataSource());
 
-        // 非事务路径不改变 autoCommit：适配器直连 PayrollDatabase 归还/关闭的行为不变。
+        // 非事务路径不改变 autoCommit：池连接的默认值保持 true。
         try (Connection connection = dataSource.getConnection()) {
             assertTrue(connection.getAutoCommit());
         }
@@ -113,12 +118,12 @@ class MybatisStartupSmokeTest {
         String sql =
                 """
                 SELECT COUNT(*) AS total,
-                       COUNT(DISTINCT "version") AS versions,
-                       SUM(CASE WHEN "success" = FALSE THEN 1 ELSE 0 END) AS failed
-                FROM "flyway_schema_history"
-                WHERE "version" IS NOT NULL
+                       COUNT(DISTINCT `version`) AS versions,
+                       SUM(CASE WHEN `success` = 0 THEN 1 ELSE 0 END) AS failed
+                FROM `flyway_schema_history`
+                WHERE `version` IS NOT NULL
                 """;
-        try (Connection connection = database.connection();
+        try (Connection connection = database.dataSource().getConnection();
                 Statement statement = connection.createStatement();
                 ResultSet rs = statement.executeQuery(sql)) {
             assertTrue(rs.next());
@@ -150,5 +155,10 @@ class MybatisStartupSmokeTest {
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    @AfterAll
+    static void dropTestSchema() {
+        MySqlTestDatabase.dropSchema(DB_SCHEMA);
     }
 }

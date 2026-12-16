@@ -1,9 +1,9 @@
 package io.agentscope.examples.payroll.web;
 
-import io.agentscope.examples.payroll.db.H2AdminRepository;
-import io.agentscope.examples.payroll.db.H2ApprovalStore;
-import io.agentscope.examples.payroll.db.H2ApprovalStore.FlowDraft;
-import io.agentscope.examples.payroll.db.H2ApprovalStore.StepDraft;
+import io.agentscope.examples.payroll.db.JdbcAdminRepository;
+import io.agentscope.examples.payroll.db.JdbcApprovalStore;
+import io.agentscope.examples.payroll.db.JdbcApprovalStore.FlowDraft;
+import io.agentscope.examples.payroll.db.JdbcApprovalStore.StepDraft;
 import io.agentscope.examples.payroll.domain.AppUser;
 import io.agentscope.examples.payroll.domain.ApprovalFlow;
 import io.agentscope.examples.payroll.domain.PayrollException;
@@ -29,15 +29,15 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/approval")
 public class ApprovalController {
 
-    private final H2ApprovalStore store;
-    private final H2AdminRepository adminRepository;
+    private final JdbcApprovalStore store;
+    private final JdbcAdminRepository adminRepository;
     private final ApprovalService approvalService;
     private final AuthService authService;
     private final AuditService auditService;
 
     public ApprovalController(
-            H2ApprovalStore store,
-            H2AdminRepository adminRepository,
+            JdbcApprovalStore store,
+            JdbcAdminRepository adminRepository,
             ApprovalService approvalService,
             AuthService authService,
             AuditService auditService) {

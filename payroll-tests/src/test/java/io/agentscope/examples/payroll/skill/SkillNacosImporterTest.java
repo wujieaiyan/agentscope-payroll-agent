@@ -23,6 +23,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /**
  * Nacos → 库的一次性导入（§18 T-05）：全量顺序、内置技能落库策略、坏文件包只记问题、
@@ -32,6 +34,7 @@ import org.junit.jupiter.api.io.TempDir;
  * 本批的价值在于「两头都是真的」，桩掉任何一头都只剩在验证 {@code List.add}。
  * {@code SkillFileSettings} 一律显式给 {@code defaults()}，结论不随环境变量漂移。
  */
+@Tag("integration")
 class SkillNacosImporterTest {
 
     private static final String RULES = "先取员工档案与考勤，再按参保城市政策测算，最后输出可复核的明细与依据。";
@@ -54,7 +57,7 @@ class SkillNacosImporterTest {
     @BeforeEach
     void setUp() throws IOException {
         nacos = new FakeNacosServer();
-        database = PayrollDatabase.inMemory("skill-import-" + System.nanoTime());
+        database = MySqlTestDatabase.openDatabase("skill-import-" + System.nanoTime());
         store =
                 new JdbcSkillStore(
                         database,
@@ -246,7 +249,7 @@ class SkillNacosImporterTest {
 
         @Override
         public String location() {
-            return "h2:skill_definition";
+            return "mysql:skill_definition";
         }
 
         @Override

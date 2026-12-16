@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.ActionProposalMapper">
+
+    <resultMap id="proposalMap"
+               type="io.agentscope.examples.payroll.domain.ActionProposal">
+        <constructor>
+            <arg column="proposal_id" javaType="java.lang.String"/>
+            <arg column="user_id" javaType="_long"/>
+            <arg column="session_id" javaType="_long"/>
+            <arg column="message_id" javaType="_long"/>
+            <arg column="agent_path" javaType="java.lang.String"/>
+            <arg column="tool_name" javaType="java.lang.String"/>
+            <arg column="params_json" javaType="java.lang.String"/>
+            <arg column="summary" javaType="java.lang.String"/>
+            <arg column="risk_level" javaType="java.lang.String"/>
+            <arg column="safety_source" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="idempotency_key" javaType="java.lang.String"/>
+            <arg column="snapshot_hash" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+            <arg column="expires_at" javaType="java.time.LocalDateTime"/>
+            <arg column="confirmed_by" javaType="_long"/>
+            <arg column="confirmed_at" javaType="java.time.LocalDateTime"/>
+            <arg column="executed_at" javaType="java.time.LocalDateTime"/>
+            <arg column="result_json" javaType="java.lang.String"/>
+            <arg column="error_message" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="columns">
+        proposal_id, user_id, session_id, message_id, agent_path, tool_name, params_json,
+        summary, risk_level, safety_source, status, idempotency_key, snapshot_hash, created_at,
+        expires_at, COALESCE(confirmed_by, 0) AS confirmed_by, confirmed_at, executed_at,
+        result_json, error_message
+    </sql>
+
+    <insert id="insert">
+        INSERT INTO chat_action_proposals (proposal_id, user_id, session_id, message_id,
+            agent_path, tool_name, params_json, summary, risk_level, safety_source, status,
+            idempotency_key, snapshot_hash, created_at, expires_at, confirmed_by,
+            confirmed_at, executed_at, result_json, error_message)
+        VALUES (#{proposalId}, #{userId}, #{sessionId}, #{messageId}, #{agentPath},
+            #{toolName},
+            <choose>
+                <when test="paramsJson != null and paramsJson != ''">
+                    #{paramsJson,jdbcType=CLOB}
+                </when>
+                <otherwise>NULL</otherwise>
+            </choose>,
+            #{summary}, #{riskLevel}, #{safetySource}, #{status},
+            #{idempotencyKey,jdbcType=VARCHAR}, #{snapshotHash,jdbcType=VARCHAR},
+            #{createdAt}, #{expiresAt},
+            <choose>
+                <when test="confirmedBy > 0">#{confirmedBy}</when>
+                <otherwise>NULL</otherwise>
+            </choose>,
+            #{confirmedAt}, #{executedAt},
+            <choose>
+                <when test="resultJson != null and resultJson != ''">
+                    #{resultJson,jdbcType=CLOB}
+                </when>
+                <otherwise>NULL</otherwise>
+            </choose>,
+            #{errorMessage,jdbcType=VARCHAR})
+    </insert>
+
+    <select id="find" resultMap="proposalMap">
+        SELECT <include refid="columns"/> FROM chat_action_proposals
+        WHERE proposal_id = #{proposalId}
+    </select>
+
+    <select id="listBySession" resultMap="proposalMap">
+        SELECT <include refid="columns"/> FROM chat_action_proposals
+        WHERE session_id = #{sessionId}
+        ORDER BY created_at, proposal_id
+    </select>
+
+    <!-- 条件 UPDATE：只有第一个把 PENDING 改成 CONFIRMED 的请求拿到执行权。 -->
+    <update id="confirmPending">
+        UPDATE chat_action_proposals
+        SET status = 'CONFIRMED', confirmed_by = #{userId}, confirmed_at = #{now},
+            idempotency_key = #{idempotencyKey}
+        WHERE proposal_id = #{proposalId} AND status = 'PENDING'
+    </update>
+
+    <update id="markExecuted">
+        UPDATE chat_action_proposals
+        SET status = 'EXECUTED', executed_at = #{now}, result_json = #{resultJson,jdbcType=CLOB},
+            error_message = NULL
+        WHERE proposal_id = #{proposalId} AND status = 'CONFIRMED'
+    </update>
+
+    <update id="markFailed">
+        UPDATE chat_action_proposals
+        SET status = 'FAILED', executed_at = #{now}, error_message = #{errorMessage},
+            result_json = NULL
+        WHERE proposal_id = #{proposalId} AND status = 'CONFIRMED'
+    </update>
+
+    <update id="setPendingStatus">
+        UPDATE chat_action_proposals
+        SET status = #{status}
+        WHERE proposal_id = #{proposalId} AND status = 'PENDING'
+    </update>
+
+    <update id="expireDue">
+        UPDATE chat_action_proposals
+        SET status = 'EXPIRED'
+        WHERE session_id = #{sessionId} AND status = 'PENDING'
+            AND expires_at IS NOT NULL AND expires_at &lt;= #{now}
+    </update>
+
+    <update id="cancelPendingForSession">
+        UPDATE chat_action_proposals
+        SET status = 'CANCELED'
+        WHERE session_id = #{sessionId} AND status = 'PENDING'
+    </update>
+
+    <delete id="deleteBySession">
+        DELETE FROM chat_action_proposals WHERE session_id = #{sessionId}
+    </delete>
+</mapper>

@@ -39,9 +39,6 @@ final class TurnEventFanout implements AutoCloseable {
     /** 单次读取的最大事件数。 */
     private static final int READ_BATCH = 200;
 
-    /** 单个订阅的待写队列上限默认值；实际值由 {@code payroll.chat.sse.subscriber-buffer} 覆盖。 */
-    static final int SUBSCRIPTION_QUEUE_LIMIT = 512;
-
     /** 订阅者全部离开后的保留时长，便于短暂重连直接从本地缓冲补齐。 */
     private static final long DEFAULT_IDLE_MILLIS = 60_000L;
 
@@ -76,16 +73,8 @@ final class TurnEventFanout implements AutoCloseable {
     private volatile boolean watchdogStarted;
     private volatile ScheduledFuture<?> watchdogFuture;
 
-    TurnEventFanout(TurnEventBus bus) {
-        this(bus, DEFAULT_IDLE_MILLIS, DEFAULT_POLLER_THREADS, null);
-    }
-
     TurnEventFanout(TurnEventBus bus, Duration ignoredPollBlock, long idleMillis) {
         this(bus, idleMillis, DEFAULT_POLLER_THREADS, null);
-    }
-
-    TurnEventFanout(TurnEventBus bus, long idleMillis, int pollerThreads) {
-        this(bus, idleMillis, pollerThreads, null);
     }
 
     TurnEventFanout(

@@ -63,10 +63,6 @@ public final class TeamIntentExtractor {
         this.llm = llm == null ? TeamLlmClient.disabled() : llm;
     }
 
-    public static TeamIntentExtractor rulesOnly() {
-        return new TeamIntentExtractor(TeamLlmClient.disabled());
-    }
-
     public TeamIntent extract(String question) {
         return extract(question, false);
     }

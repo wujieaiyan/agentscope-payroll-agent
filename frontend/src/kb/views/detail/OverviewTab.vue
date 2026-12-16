@@ -52,6 +52,138 @@
       </div>
     </div>
 
+    <div class="panel es-sync-panel">
+      <div class="panel-head">
+        <div>
+          <h3 class="section-title">索引同步</h3>
+          <p class="section-subtitle">Elasticsearch 索引与数据库分块的一致性状态</p>
+        </div>
+        <div class="es-sync-actions">
+          <el-button
+            v-if="canManage"
+            size="small"
+            :loading="esSyncing"
+            :disabled="!esSync?.es_sync_enabled"
+            @click="runReconcile"
+          >
+            立即对账
+          </el-button>
+          <el-button
+            v-if="canMaintain"
+            size="small"
+            type="primary"
+            :loading="esRetrying"
+            :disabled="!esSync?.es_sync_enabled || !(esSync?.failed > 0)"
+            @click="runRetry"
+          >
+            重试失败项
+          </el-button>
+        </div>
+      </div>
+
+      <div v-loading="esSyncLoading" class="es-sync-body">
+        <el-alert
+          v-if="esSync && !esSync.es_sync_enabled"
+          type="info"
+          :closable="false"
+          show-icon
+          title="索引同步补偿未启用（es-sync.enabled=false 或 ES 未启用）"
+        />
+        <el-alert
+          v-else-if="esSync && !esSync.es_usable"
+          type="warning"
+          :closable="false"
+          show-icon
+          title="当前该库检索使用本地索引"
+          description="存在待同步或失败的索引变更，或 ES 暂不可用，检索已自动回退到本地分块。"
+        />
+        <div v-if="esSync" class="es-sync-grid">
+          <div class="es-sync-cell">
+            <span>待同步</span>
+            <strong :class="{ warn: esSync.pending > 0 }">{{ esSync.pending }}</strong>
+          </div>
+          <div class="es-sync-cell">
+            <span>同步失败</span>
+            <strong :class="{ bad: esSync.failed > 0 }">{{ esSync.failed }}</strong>
+            <small v-if="esSync.failed > 0">
+              永久 {{ esSync.failed_by_type?.PERMANENT || 0 }} · 瞬时 {{ esSync.failed_by_type?.TRANSIENT || 0 }}
+            </small>
+          </div>
+          <div class="es-sync-cell">
+            <span>最近同步</span>
+            <strong class="time">{{ formatTime(esSync.last_synced_at) }}</strong>
+          </div>
+          <div class="es-sync-cell">
+            <span>最近对账</span>
+            <strong class="time">{{ formatTime(esSync.last_reconcile_at) }}</strong>
+          </div>
+          <div class="es-sync-cell">
+            <span>ES 状态</span>
+            <strong>
+              {{ esSync.es_enabled ? (esSync.es_available ? '已启用且可用' : '已启用但不可用') : '未启用' }}
+            </strong>
+          </div>
+        </div>
+        <el-table
+          v-if="esSync?.failures?.length"
+          :data="esSync.failures"
+          size="small"
+          class="es-failure-table"
+          empty-text=""
+        >
+          <el-table-column prop="document_id" label="文档" width="100">
+            <template #default="{ row }">
+              <span class="mono">{{ row.document_id === 0 ? '整库' : '#' + row.document_id }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="failure_type" label="类型" width="110" />
+          <el-table-column prop="last_error_code" label="错误码" width="180" show-overflow-tooltip />
+          <el-table-column prop="last_error" label="原因" min-width="200" show-overflow-tooltip />
+        </el-table>
+      </div>
+
+      <div v-if="esOverview" class="es-overview">
+        <div class="es-overview-title">平台索引同步总览</div>
+        <div class="es-sync-grid">
+          <div class="es-sync-cell">
+            <span>全局待同步</span>
+            <strong :class="{ warn: esOverview.pending > 0 }">{{ esOverview.pending }}</strong>
+          </div>
+          <div class="es-sync-cell">
+            <span>全局失败</span>
+            <strong :class="{ bad: esOverview.failed > 0 }">{{ esOverview.failed }}</strong>
+            <small>
+              永久 {{ esOverview.failed_by_type?.PERMANENT || 0 }} · 瞬时 {{ esOverview.failed_by_type?.TRANSIENT || 0 }}
+            </small>
+          </div>
+          <div class="es-sync-cell">
+            <span>检索降级计数</span>
+            <strong class="time">
+              禁用 {{ esOverview.retrieval_fallback?.ES_DISABLED || 0 }} · 不可用
+              {{ esOverview.retrieval_fallback?.ES_UNAVAILABLE || 0 }} · 待同步
+              {{ esOverview.retrieval_fallback?.ES_SYNC_PENDING || 0 }}
+            </strong>
+          </div>
+          <div class="es-sync-cell">
+            <span>最近对账 / 游标</span>
+            <strong class="time">
+              {{ formatTime(esOverview.last_reconcile_at) }} / {{ esOverview.reconcile_cursor || 0 }}
+            </strong>
+          </div>
+        </div>
+        <el-table
+          v-if="esOverview.top_failing_series?.length"
+          :data="esOverview.top_failing_series"
+          size="small"
+          class="es-failure-table"
+        >
+          <el-table-column prop="series_id" label="知识库 ID" width="120" />
+          <el-table-column prop="permanent_count" label="永久失败" width="110" />
+          <el-table-column prop="transient_count" label="瞬时失败" width="110" />
+        </el-table>
+      </div>
+    </div>
+
     <div class="panel">
       <div class="panel-head">
         <div>
@@ -97,10 +229,12 @@
 
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { configApi, documentApi, taskApi } from '../../api'
+import { ElMessage } from 'element-plus'
+import { configApi, documentApi, esSyncApi, taskApi } from '../../api'
 import { formatDuration, formatTime } from '../../utils/format'
 import {
   canAdmin,
+  canMaintain as hasMaintain,
   chunkStrategyMap,
   docStatusMap,
   parseStrategyMap,
@@ -118,6 +252,7 @@ const props = defineProps({
 defineEmits(['jump'])
 
 const canManage = computed(() => canAdmin(props.role))
+const canMaintain = computed(() => hasMaintain(props.role))
 
 const config = ref(null)
 const configLoading = ref(false)
@@ -125,6 +260,11 @@ const summary = ref({})
 const summaryLoading = ref(false)
 const recentTasks = ref([])
 const taskLoading = ref(false)
+const esSync = ref(null)
+const esSyncLoading = ref(false)
+const esOverview = ref(null)
+const esSyncing = ref(false)
+const esRetrying = ref(false)
 
 const parseSummary = computed(() => {
   if (!config.value) return '未配置'
@@ -222,10 +362,58 @@ async function loadTasks() {
   }
 }
 
+async function loadEsSync() {
+  esSyncLoading.value = true
+  try {
+    esSync.value = await esSyncApi.summary(props.series.id)
+  } catch (error) {
+    esSync.value = null
+  } finally {
+    esSyncLoading.value = false
+  }
+  await loadEsOverview()
+}
+
+async function loadEsOverview() {
+  try {
+    esOverview.value = await esSyncApi.overview()
+  } catch (error) {
+    esOverview.value = null
+  }
+}
+
+async function runReconcile() {
+  esSyncing.value = true
+  try {
+    const result = await esSyncApi.reconcile(props.series.id)
+    const enqueued = result?.enqueued ?? 0
+    ElMessage.success(enqueued > 0 ? `对账完成，已入队 ${enqueued} 项修复` : '对账完成，未发现差异')
+    await loadEsSync()
+  } catch (error) {
+    // 请求层已提示错误
+  } finally {
+    esSyncing.value = false
+  }
+}
+
+async function runRetry() {
+  esRetrying.value = true
+  try {
+    const result = await esSyncApi.retry(props.series.id)
+    ElMessage.success(`已重置 ${result?.requeued ?? 0} 条失败记录`)
+    await loadEsSync()
+  } catch (error) {
+    // 请求层已提示错误
+  } finally {
+    esRetrying.value = false
+  }
+}
+
 function loadAll() {
   loadConfig()
   loadSummary()
   loadTasks()
+  loadEsSync()
 }
 
 watch(() => props.series.id, loadAll)
@@ -341,6 +529,87 @@ onMounted(loadAll)
 
 .status-fill.failed {
   background: var(--kb-danger);
+}
+
+.es-sync-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.es-sync-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 60px;
+}
+
+.es-sync-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.es-sync-cell {
+  padding: 12px 14px;
+  border-radius: 7px;
+  background: var(--kb-surface-2);
+  border: 1px solid var(--kb-line-soft);
+}
+
+.es-sync-cell span {
+  display: block;
+  font-size: 11px;
+  color: var(--kb-muted);
+}
+
+.es-sync-cell strong {
+  display: block;
+  margin-top: 6px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--kb-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.es-sync-cell strong.time {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.6;
+  color: var(--kb-ink-soft);
+}
+
+.es-sync-cell strong.warn {
+  color: var(--kb-warning);
+}
+
+.es-sync-cell strong.bad {
+  color: var(--kb-danger);
+}
+
+.es-sync-cell small {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--kb-muted);
+}
+
+.es-failure-table {
+  margin-top: 4px;
+}
+
+.es-overview {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--kb-line);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.es-overview-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--kb-ink-soft);
 }
 
 .progress-text {

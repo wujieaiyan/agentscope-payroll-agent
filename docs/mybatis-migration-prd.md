@@ -119,7 +119,7 @@
 
 | 层 | 适用 | 标注位置 | 判据 |
 |---|---|---|---|
-| **L1 跨 store 级联** | 一个逻辑删除横跨多个 store | 服务层 `@Transactional` | 只有 `H2ChatStore.delete` / `clear` |
+| **L1 跨 store 级联** | 一个逻辑删除横跨多个 store | 服务层 `@Transactional` | 只有 `H2ChatStore.delete` / `clear`（M3c 起落在 `ChatDataService`） |
 | **L2 store 方法级** | 23 处 `setAutoCommit(false)` 拆出的 27 个事务体 | store 公开方法 | 一个方法内多条语句必须同成败 |
 | **L3 单语句** | 其余全部 | 不标注 | Mapper 一条语句，autocommit |
 
@@ -127,7 +127,11 @@
 
 **`clear` 的现状是缺陷，不是等价基线**：它没有 `setAutoCommit(false)`，级联中的每条 `DELETE` 各自提交（[:866](file:///D:/workspace/agentscope-payroll-agent/payroll-common/src/main/java/io/agentscope/examples/payroll/db/H2ChatStore.java#L866)），中途失败会留下半清空的会话。上移到 L1 后语义由「部分成功」变为「全成全败」，这是**有意的行为变更**，必须由专门的失败注入用例断言，并写进交接文档。
 
+**施工状态（M3c 已落地，工作树未提交）**：`delete` / `clear` 的级联已搬进 `ChatDataService`，两个公开方法带 `@Transactional(isolation = READ_COMMITTED)`；该服务注入 `ChatMapper` / `ChatTurnMapper` / `ActionProposalMapper` / `ChatAttachmentMapper` / `AgentTeamMapper` / `ChatFeedbackMapper`，四个 `deleteForSession` 已是 Mapper 方法，`static + Connection` 签名已删除。`H2ChatStore.delete/clear` 改为委托；`clear` 的「全成全败」由 `ChatDataServiceTransactionTest`（附件 Mapper 抛 `DataIntegrityViolationException`，断言消息/轮次/会话仍在）锁定。
+
 **事务登记表（29 行 = 27 L2 + 2 L1，P0 首日产物）**：
+
+> 施工状态：测试侧 `TransactionRegistry` 随各批迁移已扩到 **39 行（37 L2 + 2 L1）**，新增行（P2 补全的 prompt override / rollback 与 M5 的 `SkillWriteDao` 10 行）以 `TransactionRegistry.java` 为准；下表保留 P0 立项时的 29 行原始清单与当时行号。
 
 | # | 批次 | store | 方法（行） | 事务内容 | 迁移落点 |
 |---|---|---|---|---|---|
@@ -138,8 +142,8 @@
 | 5 | P2 | `H2ChatTurnStore` | `nextFencing`（[197](file:///D:/workspace/agentscope-payroll-agent/payroll-common/src/main/java/io/agentscope/examples/payroll/db/H2ChatTurnStore.java#L197)） | SELECT 最大值 → UPDATE/INSERT 计数器 → SELECT 回读；`finally` 还原 autoCommit | L2；行锁必须跨语句持有 |
 | 6 | P2 | `H2ChatStore` | `appendAssistant`（[413](file:///D:/workspace/agentscope-payroll-agent/payroll-common/src/main/java/io/agentscope/examples/payroll/db/H2ChatStore.java#L413)） | INSERT 消息 → 提案 / 追溯 / 引用 | L2 |
 | 7 | P2 | `H2ChatStore` | `appendTraces`（[576](file:///D:/workspace/agentscope-payroll-agent/payroll-common/src/main/java/io/agentscope/examples/payroll/db/H2ChatStore.java#L576)） | 循环 INSERT 追溯 | L2 |
-| 8 | P2 | `H2ChatStore` | `delete`（[167](file:///D:/workspace/agentscope-payroll-agent/payroll-common/src/main/java/io/agentscope/examples/payroll/db/H2ChatStore.java#L167)） | 3 个 `deleteForSession` + 工具追溯 / 消息 / 团队 / 会话 | **L1 上移 `ChatDataService`** |
-| 9 | P2 | `H2ChatStore` | `clear`（[866](file:///D:/workspace/agentscope-payroll-agent/payroll-common/src/main/java/io/agentscope/examples/payroll/db/H2ChatStore.java#L866)） | 与 `delete` 同构，**现状无事务** | **L1 上移**；行为由「部分成功」改为「全成全败」 |
+| 8 | P2 | `H2ChatStore` | `delete`（[167](file:///D:/workspace/agentscope-payroll-agent/payroll-common/src/main/java/io/agentscope/examples/payroll/db/H2ChatStore.java#L167)） | 3 个 `deleteForSession` + 工具追溯 / 消息 / 团队 / 会话 | **L1 上移 `ChatDataService`（M3c 已迁）** |
+| 9 | P2 | `H2ChatStore` | `clear`（[866](file:///D:/workspace/agentscope-payroll-agent/payroll-common/src/main/java/io/agentscope/examples/payroll/db/H2ChatStore.java#L866)） | 与 `delete` 同构，**现状无事务** | **L1 上移 `ChatDataService`（M3c 已迁）**；行为由「部分成功」改为「全成全败」 |
 | 10 | P2 | `ChatAttachmentStore` | `bind`（[248](file:///D:/workspace/agentscope-payroll-agent/payroll-common/src/main/java/io/agentscope/examples/payroll/db/ChatAttachmentStore.java#L248)） | 循环条件 UPDATE（`status=READY` → 已绑定） | L2 |
 | 11 | P2 | `H2AgentTeamStore` | `markPrimary`（[138](file:///D:/workspace/agentscope-payroll-agent/payroll-common/src/main/java/io/agentscope/examples/payroll/db/H2AgentTeamStore.java#L138)） | SELECT 运行 → 清同消息主标记 → 置本次主标记 | L2 |
 | 12 | P2 | `H2PayrollRunStore` | `createDraft`（[49](file:///D:/workspace/agentscope-payroll-agent/payroll-common/src/main/java/io/agentscope/examples/payroll/db/H2PayrollRunStore.java#L49)） | INSERT 批次（自增）→ 明细 → 失败行 | L2 |
@@ -299,7 +303,7 @@ mybatis:
 
 > 注意：一旦容器里出现 `DataSource` Bean，Boot 的 `FlywayAutoConfiguration` 会尝试对默认位置迁移。必须排除，否则会和 `PayrollDatabase.migrate()` 抢同一张 `flyway_schema_history`。
 
-**Java 装配**（`PayrollCoreConfiguration`）：`DataSource` Bean、`DataSourceTransactionManager` Bean、`@MapperScan` 扫描 `...db.mapper`（`...skill.mapper` 随 P4 追加）；backend 侧单独一个 `KbMybatisConfiguration` 扫描 `...kb.mapper`（`...retention.mapper` 随 P1 追加），避免 common 反向依赖 backend。Mapper XML 随各自模块放在 `src/main/resources/mapper/<module>/`，由 `classpath*:` 统一加载。
+**Java 装配**（`PayrollCoreConfiguration`）：`DataSource` Bean、`DataSourceTransactionManager` Bean、`@MapperScan` 扫描 `...db.mapper`（`...skill.mapper` 随 P4 追加）；backend 侧**不另建 `KbMybatisConfiguration`**——M4 实测把 KB Mapper 接口放在 `io.agentscope.examples.payroll.db.mapper`（物理位于 backend 模块）即可被 common 的 `@MapperScan` 跨 jar 命中，无需第二个扫描入口。Mapper XML 随各自模块放在 `src/main/resources/mapper/<module>/`（KB 为 `payroll-backend/src/main/resources/mapper/kb/`），由 `classpath*:` 统一加载。
 
 两条装配约束：
 
@@ -468,11 +472,27 @@ mvn -o -B -pl payroll-tests -am test -Dtest=MySQLGateTest \
 - KB 任务表字段多、更新频繁，Mapper 只暴露语义方法（`markRunning`、`markFailed`），不暴露通用 `update`，避免把状态机打散。
 - 分页统一 `LIMIT ? OFFSET ?`；不引入 PageHelper，避免多一条 count 查询改变慢查询画像。
 
+**施工状态（M4 已落地，工作树未提交）**：8 个 Mapper（`KbSeriesMapper` 8 / `KbMemberMapper` 10 / `KbConfigMapper` 6 / `KbDirectoryMapper` 12 / `KbTagMapper` 13 / `KbDocumentMapper` 17 / `KbChunkMapper` 17 / `KbTaskMapper` 17，共 100 条语句），XML 位于 `payroll-backend/src/main/resources/mapper/kb/`；8 个 store 改为构造注入 Mapper，**KB 层整体保持无事务**（不新增 `@Transactional`，`TransactionRegistry` 不加行）。`MappedStatementVerifier.EXPECTED_STATEMENTS` 由 311 更新为 411。两处实现决议与上文注意项有出入，按 as-built 为准：
+
+- 「先查后写」的 upsert（`KbMemberStore.upsert`、`KbTagStore.insert`）保留 find→update/insert→find 控制流：唯一键冲突由 `DataIntegrityViolationException` 兜底，不改成 `ON DUPLICATE KEY`，避免把 H2/MySQL 方言差异带进 store。
+- 「条件更新 + 影响行数」只用于确有乐观锁列的方法（`KbDocumentStore.updateEffectivity` 的 `row_version` 判 0 行）；`KbTaskStore` 的状态推进沿用原 SQL 的 `WHERE status IN (...)` 语义，未额外收敛。
+- 聚合列必须防 NULL：`KbDocumentMapper.countStatus` 的 `SUM(CASE …)` 已包 `COALESCE(…, 0)`。空集时 `SUM` 为 NULL，而 Row/构造器用 primitive 类型，会与旧 JDBC `rs.getInt` 的语义分叉（异常而非 0）。后续 Mapper 规则：凡 `SUM/MAX/MIN` 映射到 primitive 一律给默认值。
+- 全量验证：`mvn -o test` 1924 通过 / 0 失败 / 0 错误 / 10 跳过（修复后复跑）。
+
 ### 5.6 P4：技能仓储与收尾（4–5 人日，约 17 条 SQL）
 
 - `JdbcSkillStore`：17 条 SQL（全项目单文件最多）+ 手工事务（[JdbcSkillStore.java:1577](file:///D:/workspace/agentscope-payroll-agent/payroll-common/src/main/java/io/agentscope/examples/payroll/skill/JdbcSkillStore.java#L1577)）是最后一块，因为涉及版本表、blob 指针、revision 递增和回滚。按 §5.0.1 保持 **L2**，但**不能直接把注解加到现有公开方法上**：当前 `writeResources` 在事务体内执行 `blobStore.put`（[:1803](file:///D:/workspace/agentscope-payroll-agent/payroll-common/src/main/java/io/agentscope/examples/payroll/skill/JdbcSkillStore.java#L1803)），回滚后再用 `cleanupBlobs` 补偿，也就是文件 IO 今天就在事务里。P4 必须先拆成「公开入口先落盘 → 独立 `@Transactional` 组件只登记指针」，否则注解会把文件 IO 一并包进事务，违反 §5.0.3。
 - 技能 blob upsert 目前用 `dialect(UPSERT_BLOB_H2, UPSERT_BLOB_MYSQL)`（[:1846](file:///D:/workspace/agentscope-payroll-agent/payroll-common/src/main/java/io/agentscope/examples/payroll/skill/JdbcSkillStore.java#L1846)），按 D4 收敛为 `ON DUPLICATE KEY UPDATE`。
 - 收尾：删除仓储层所有 `database.dialect(...)` 调用；`PayrollDatabase.dialect()` 仅保留给内部种子 SQL（P4 评估后再删）；同步更新 [`architecture.md`](architecture.md) §5（「SQL 需双方言可执行」改为「统一 MySQL 方言 + H2 兼容执行 + 双引擎测试」）。
+
+**施工状态（M5 已落地，工作树未提交）**：
+
+- `SkillMapper` 39 条语句 + XML 位于 `payroll-common/src/main/resources/mapper/common/SkillMapper.xml`；`JdbcSkillStore` 重写为读门面（13 个读端口全部走 Mapper），写路径先在事务外 `blobStore.put` 落盘，再委托独立的 `SkillWriteDao`（10 个 `@Transactional(READ_COMMITTED)` 方法：`write` / `replaceFiles` / `deleteFile` / `writeFile` / `delete` / `rollback` / `stagePublish` / `approvePublish` / `rejectPublish` / `withdrawPublish`）登记版本、清单与 blob 指针；事务回滚后由门面按 `countResourceReferences` 清理新建且无引用的 blob。
+- blob upsert 收敛为单条 `ON DUPLICATE KEY UPDATE`（`SkillMapper.xml`），H2（`MODE=MySQL`）与 MySQL 共用；仓储层已无任何 `database.dialect(...)` 调用（`PayrollDatabase.dialect()` 仅余内部种子 SQL 使用）。
+- `TransactionRegistry` 由 35 行（29 migrated）更新为 **39 行（全部 migrated）**：删除 6 条 P4 `JdbcSkillStore` 行，新增 10 条 M5 `SkillWriteDao` 行；`TransactionWhitelistTest` 同步 39 行与期望键集合。
+- `DbMappers.skillWriteDao()` 与 `PayrollCoreConfiguration` 的 `SkillWriteDao` / `JdbcSkillStore` bean 已接线；`SkillDbSourceWiringTest` 的裸上下文补注册 `MybatisAutoConfiguration` 与 `mybatis.mapper-locations`（与真实容器一致）。
+- `MappedStatementVerifier.EXPECTED_STATEMENTS` 由 411 更新为 **450**。全量 `mvn -o test`：1924 通过 / 0 失败 / 0 错误 / 10 跳过；`architecture.md` §5 已同步为「统一 MySQL 方言 + H2 兼容执行 + 双引擎测试」。
+- 行为差异：无。`JdbcSkillStore` 旧的双参/三参构造保留（内部走 `DbMappers.forDatabase`），无容器调用方与既有测试无需改动。
 
 ### 5.7 每批的验收与回滚
 

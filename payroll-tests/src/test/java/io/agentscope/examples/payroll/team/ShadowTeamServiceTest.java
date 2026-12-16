@@ -5,9 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.agentscope.examples.payroll.db.H2AgentTeamStore;
-import io.agentscope.examples.payroll.db.H2ChatStore;
+import io.agentscope.examples.payroll.db.JdbcAgentTeamStore;
+import io.agentscope.examples.payroll.db.JdbcChatStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AgentDefinition;
 import io.agentscope.examples.payroll.domain.AgentTeamRun;
 import java.util.List;
@@ -17,19 +18,23 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class ShadowTeamServiceTest {
 
-    private H2AgentTeamStore teamStore;
-    private H2ChatStore chatStore;
+    private JdbcAgentTeamStore teamStore;
+    private JdbcChatStore chatStore;
     private long sessionId;
     private ShadowTeamService service;
 
     @BeforeEach
     void setUp() {
-        PayrollDatabase database = PayrollDatabase.inMemory("shadow-" + System.nanoTime());
-        teamStore = new H2AgentTeamStore(database);
-        chatStore = new H2ChatStore(database);
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("shadow-" + System.nanoTime());
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        teamStore = mappers.agentTeamStore();
+        chatStore = mappers.chatStore();
         sessionId = chatStore.create(7L, "影子").id();
         service = create(TeamTestFixtures.builtinCatalog(), TeamMode.SHADOW, 1D);
     }

@@ -18,7 +18,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import io.agentscope.examples.payroll.db.H2AdminRepository;
+import io.agentscope.examples.payroll.db.JdbcAdminRepository;
 import io.agentscope.examples.payroll.domain.AgentDefinition;
 import io.agentscope.examples.payroll.domain.AppUser;
 import io.agentscope.examples.payroll.domain.AuthUser;
@@ -858,7 +858,7 @@ class SkillAdminControllerTest {
     @DisplayName("列表批量装配绑定、数据状态与显示名，无需数据的技能不出现")
     void listAssemblesBindingsDataStatesAndUsers() {
         SkillDataStateStore states = mock(SkillDataStateStore.class);
-        H2AdminRepository users = mock(H2AdminRepository.class);
+        JdbcAdminRepository users = mock(JdbcAdminRepository.class);
         SkillAdminController rich =
                 richController(states, SkillCreationOriginStore.none(), users);
         when(registry.summaries())
@@ -980,7 +980,7 @@ class SkillAdminControllerTest {
     @DisplayName("概览一次返回身份、健康、清单与时间线，并解析显示名")
     void overviewAssemblesIdentityHealthChecklistAndTimeline() {
         SkillDataStateStore states = mock(SkillDataStateStore.class);
-        H2AdminRepository users = mock(H2AdminRepository.class);
+        JdbcAdminRepository users = mock(JdbcAdminRepository.class);
         SkillAdminController rich =
                 richController(states, SkillCreationOriginStore.none(), users);
         String content =
@@ -1774,7 +1774,7 @@ class SkillAdminControllerTest {
     }
 
     private SkillAdminController richController(
-            SkillDataStateStore states, SkillCreationOriginStore origins, H2AdminRepository users) {
+            SkillDataStateStore states, SkillCreationOriginStore origins, JdbcAdminRepository users) {
         return new SkillAdminController(
                 registry,
                 agentRegistry,

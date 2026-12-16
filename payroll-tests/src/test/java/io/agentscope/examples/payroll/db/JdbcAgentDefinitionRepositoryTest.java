@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AgentDefinition;
 import io.agentscope.examples.payroll.domain.PayrollConflictException;
 import io.agentscope.examples.payroll.domain.PayrollException;
@@ -20,17 +21,20 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** 智能体定义落库：内容往返、行级 revision 递增、写前 409、空表导入幂等。 */
+@Tag("integration")
 class JdbcAgentDefinitionRepositoryTest {
 
     private PayrollDatabase database;
-    private JdbcAgentDefinitionRepository repository;
+    private AgentDefinitionRepository repository;
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("agent-def-" + System.nanoTime());
-        repository = new JdbcAgentDefinitionRepository(database);
+        database = MySqlTestDatabase.openDatabase("agent-def-" + System.nanoTime());
+        repository = PayrollMappers.forDatabase(database).agentDefinitionRepository();
     }
 
     @Test
@@ -223,7 +227,7 @@ class JdbcAgentDefinitionRepositoryTest {
     }
 
     private long rowRevision(String id) throws Exception {
-        try (var connection = database.connection();
+        try (var connection = database.dataSource().getConnection();
                 var statement =
                         connection.prepareStatement(
                                 "SELECT revision FROM agent_definition WHERE id = ?")) {

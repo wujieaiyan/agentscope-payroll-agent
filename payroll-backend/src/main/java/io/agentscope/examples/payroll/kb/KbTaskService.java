@@ -2,7 +2,7 @@ package io.agentscope.examples.payroll.kb;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.agentscope.examples.payroll.db.H2AdminRepository;
+import io.agentscope.examples.payroll.db.JdbcAdminRepository;
 import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.domain.PayrollConflictException;
 import io.agentscope.examples.payroll.domain.PayrollException;
@@ -45,7 +45,9 @@ public class KbTaskService {
     private final KbSeriesService seriesService;
     private final KbPermissionService permissionService;
     private final KbIngestService ingestService;
-    private final H2AdminRepository adminRepository;
+    private final KbIndexStateTx indexStateTx;
+    private final KbEsSyncService syncService;
+    private final JdbcAdminRepository adminRepository;
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
     private final ExecutorService executor;
@@ -57,7 +59,9 @@ public class KbTaskService {
             KbSeriesService seriesService,
             KbPermissionService permissionService,
             KbIngestService ingestService,
-            H2AdminRepository adminRepository,
+            KbIndexStateTx indexStateTx,
+            KbEsSyncService syncService,
+            JdbcAdminRepository adminRepository,
             AuditService auditService,
             ObjectMapper objectMapper,
             @Qualifier("kbIngestExecutor") ExecutorService executor,
@@ -67,6 +71,8 @@ public class KbTaskService {
         this.seriesService = seriesService;
         this.permissionService = permissionService;
         this.ingestService = ingestService;
+        this.indexStateTx = indexStateTx;
+        this.syncService = syncService;
         this.adminRepository = adminRepository;
         this.auditService = auditService;
         this.objectMapper = objectMapper;
@@ -87,8 +93,17 @@ public class KbTaskService {
         if (taskStore.hasActiveTask(documentId)) {
             throw new PayrollConflictException("该文档已有入库任务在执行，请等待完成");
         }
-        IngestTask task = insert(seriesId, documentId, type, configVersionId, user, null, 0);
-        documentStore.updateStatus(documentId, DocStatus.PENDING, null, null);
+        IngestTask task =
+                indexStateTx.queueIngest(
+                        draft(
+                                seriesId,
+                                documentId,
+                                type,
+                                configVersionId,
+                                user.id(),
+                                null,
+                                0));
+        syncService.syncNow(seriesId, documentId);
         submit(task.id());
         auditService.record(
                 "kb.task.create", "kb_ingest_task", String.valueOf(task.id()), null, task.type());
@@ -118,8 +133,16 @@ public class KbTaskService {
                 continue;
             }
             IngestTask task =
-                    insert(seriesId, document.id(), TaskType.REBUILD, null, user, null, 0);
-            documentStore.updateStatus(document.id(), DocStatus.PENDING, null, null);
+                    indexStateTx.queueIngest(
+                            draft(
+                                    seriesId,
+                                    document.id(),
+                                    TaskType.REBUILD,
+                                    null,
+                                    user.id(),
+                                    null,
+                                    0));
+            syncService.syncNow(seriesId, document.id());
             submit(task.id());
             tasks.add(view(task));
         }
@@ -170,9 +193,10 @@ public class KbTaskService {
                 || task.status() == TaskStatus.CANCELED) {
             throw new PayrollException("任务已结束，无法取消");
         }
-        taskStore.requestCancel(taskId);
-        if (task.status() == TaskStatus.QUEUED) {
-            taskStore.markCanceled(taskId);
+        indexStateTx.cancelTask(
+                taskId, seriesId, task.documentId(), task.status() == TaskStatus.QUEUED);
+        if (task.documentId() != null) {
+            syncService.syncNow(seriesId, task.documentId());
         }
         auditService.record("kb.task.cancel", "kb_ingest_task", String.valueOf(taskId), task.status(), "CANCELED");
         return view(taskStore.findById(taskId).orElseThrow());
@@ -195,15 +219,16 @@ public class KbTaskService {
             throw new PayrollConflictException("该文档已有入库任务在执行");
         }
         IngestTask created =
-                insert(
-                        seriesId,
-                        task.documentId(),
-                        task.type(),
-                        task.configVersionId(),
-                        user,
-                        task.id(),
-                        task.retryCount() + 1);
-        documentStore.updateStatus(task.documentId(), DocStatus.PENDING, null, null);
+                indexStateTx.queueIngest(
+                        draft(
+                                seriesId,
+                                task.documentId(),
+                                task.type(),
+                                task.configVersionId(),
+                                user.id(),
+                                task.id(),
+                                task.retryCount() + 1));
+        syncService.syncNow(seriesId, task.documentId());
         submit(created.id());
         auditService.record(
                 "kb.task.retry", "kb_ingest_task", String.valueOf(taskId), task.status(), created.id());
@@ -261,43 +286,47 @@ public class KbTaskService {
                 seriesTouched.add(document.seriesId());
                 switch (current.status()) {
                     case CANCELING -> {
-                        taskStore.markCanceled(current.id());
-                        ingestService.cleanupArtifacts(document.id());
-                        documentStore.updateStatus(
-                                document.id(), DocStatus.PENDING, null, "入库任务已取消");
+                        indexStateTx.recoverCancelAndCleanup(
+                                current.id(), document.id(), document.seriesId());
+                        syncService.syncNow(document.seriesId(), document.id());
                         canceled++;
                     }
                     case QUEUED -> {
-                        documentStore.updateStatus(document.id(), DocStatus.PENDING, null, null);
+                        indexStateTx.recoverRequeue(
+                                current.id(), document.id(), document.seriesId());
+                        syncService.syncNow(document.seriesId(), document.id());
                         submit(current.id());
                         queued++;
                     }
                     case RUNNING -> {
-                        taskStore.markFailed(
-                                current.id(), "SERVICE_RESTART", "服务重启导致入库中断", null);
-                        ingestService.cleanupArtifacts(document.id());
                         if (current.retryCount() < maxRetries) {
                             IngestTask next =
-                                    insert(
-                                            document.seriesId(),
-                                            document.id(),
-                                            current.type(),
-                                            current.configVersionId(),
-                                            current.operatorId(),
+                                    indexStateTx.recoverRetry(
                                             current.id(),
-                                            current.retryCount() + 1);
-                            documentStore.updateStatus(
-                                    document.id(), DocStatus.PENDING, null, null);
+                                            document.id(),
+                                            document.seriesId(),
+                                            draft(
+                                                    document.seriesId(),
+                                                    document.id(),
+                                                    current.type(),
+                                                    current.configVersionId(),
+                                                    current.operatorId(),
+                                                    current.id(),
+                                                    current.retryCount() + 1),
+                                            "服务重启导致入库中断");
+                            syncService.syncNow(document.seriesId(), document.id());
                             submit(next.id());
                             retried++;
                         } else {
-                            documentStore.updateStatus(
+                            indexStateTx.recoverExhausted(
+                                    current.id(),
                                     document.id(),
-                                    DocStatus.FAILED,
-                                    "RECOVERY_EXHAUSTED",
+                                    document.seriesId(),
                                     "服务重启后自动重试已达上限（"
                                             + maxRetries
-                                            + " 次），请人工排查后重新导入");
+                                            + " 次），请人工排查后重新导入",
+                                    "RECOVERY_EXHAUSTED");
+                            syncService.syncNow(document.seriesId(), document.id());
                             exhausted++;
                         }
                     }
@@ -358,34 +387,24 @@ public class KbTaskService {
             executor.submit(() -> ingestService.run(taskId));
         } catch (RejectedExecutionException e) {
             log.warn("[知识库] 入库队列已满，拒绝任务：task={}", taskId);
-            taskStore.markFailed(taskId, "QUEUE_FULL", "入库队列已满，请稍后重试", null);
             IngestTask task = taskStore.findById(taskId).orElse(null);
-            if (task != null) {
-                if (task.documentId() != null) {
-                    documentStore.updateStatus(
-                            task.documentId(),
-                            DocStatus.FAILED,
-                            "QUEUE_FULL",
-                            "入库队列已满，请稍后重试");
-                }
+            if (task != null && task.documentId() != null) {
+                indexStateTx.failQueuedTask(
+                        taskId,
+                        task.seriesId(),
+                        task.documentId(),
+                        "QUEUE_FULL",
+                        "入库队列已满，请稍后重试");
+                syncService.syncNow(task.seriesId(), task.documentId());
                 seriesService.refreshCounters(task.seriesId());
+            } else {
+                taskStore.markFailed(taskId, "QUEUE_FULL", "入库队列已满，请稍后重试", null);
             }
             throw new TooManyRequestsException("入库队列已满，请稍后重试");
         }
     }
 
-    private IngestTask insert(
-            long seriesId,
-            Long documentId,
-            TaskType type,
-            Long configVersionId,
-            AuthUser user,
-            Long retryOf,
-            int retryCount) {
-        return insert(seriesId, documentId, type, configVersionId, user.id(), retryOf, retryCount);
-    }
-
-    private IngestTask insert(
+    private IngestTask draft(
             long seriesId,
             Long documentId,
             TaskType type,
@@ -401,28 +420,27 @@ public class KbTaskService {
         } catch (JsonProcessingException e) {
             payload = "{}";
         }
-        return taskStore.insert(
-                new IngestTask(
-                        0L,
-                        seriesId,
-                        documentId,
-                        type,
-                        TaskStatus.QUEUED,
-                        0,
-                        "QUEUED",
-                        retryCount,
-                        retryOf,
-                        configVersionId,
-                        UUID.randomUUID().toString(),
-                        payload,
-                        null,
-                        null,
-                        null,
-                        operatorId,
-                        null,
-                        null,
-                        null,
-                        null));
+        return new IngestTask(
+                0L,
+                seriesId,
+                documentId,
+                type,
+                TaskStatus.QUEUED,
+                0,
+                "QUEUED",
+                retryCount,
+                retryOf,
+                configVersionId,
+                UUID.randomUUID().toString(),
+                payload,
+                null,
+                null,
+                null,
+                operatorId,
+                null,
+                null,
+                null,
+                null);
     }
 
     private IngestTask requireTask(long seriesId, long taskId) {

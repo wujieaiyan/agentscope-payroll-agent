@@ -1,7 +1,7 @@
 package io.agentscope.examples.payroll.team;
 
 import com.fasterxml.jackson.core.type.TypeReference;
-import io.agentscope.examples.payroll.db.H2AgentTeamStore;
+import io.agentscope.examples.payroll.db.JdbcAgentTeamStore;
 import io.agentscope.examples.payroll.domain.AgentTeamRun;
 import io.agentscope.examples.payroll.support.JsonSupport;
 import java.time.LocalDateTime;
@@ -19,10 +19,10 @@ public final class ShadowReportService {
     private static final Logger log = LoggerFactory.getLogger(ShadowReportService.class);
     private static final int TOP_AGENTS = 10;
 
-    private final H2AgentTeamStore teamStore;
+    private final JdbcAgentTeamStore teamStore;
     private final TeamSettings settings;
 
-    public ShadowReportService(H2AgentTeamStore teamStore, TeamSettings settings) {
+    public ShadowReportService(JdbcAgentTeamStore teamStore, TeamSettings settings) {
         this.teamStore = teamStore;
         this.settings = settings == null ? new TeamSettings(TeamMode.OFF, 0, 0, 0D) : settings;
     }

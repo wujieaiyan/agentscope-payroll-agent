@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.KbDocumentMapper">
+
+    <resultMap id="documentRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbDocumentMapper$DocumentRow">
+        <constructor>
+            <arg column="document_id" javaType="_long"/>
+            <arg column="series_id" javaType="_long"/>
+            <arg column="directory_id" javaType="_long"/>
+            <arg column="name" javaType="java.lang.String"/>
+            <arg column="ext" javaType="java.lang.String"/>
+            <arg column="mime_type" javaType="java.lang.String"/>
+            <arg column="size_bytes" javaType="_long"/>
+            <arg column="sha256" javaType="java.lang.String"/>
+            <arg column="storage_key" javaType="java.lang.String"/>
+            <arg column="page_count" javaType="java.lang.Integer"/>
+            <arg column="char_count" javaType="java.lang.Long"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="error_code" javaType="java.lang.String"/>
+            <arg column="error_message" javaType="java.lang.String"/>
+            <arg column="chunk_count" javaType="_int"/>
+            <arg column="config_version_id" javaType="java.lang.Long"/>
+            <arg column="uploaded_by" javaType="_long"/>
+            <arg column="row_version" javaType="_long"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+            <arg column="updated_at" javaType="java.time.Instant"/>
+            <arg column="deleted_at" javaType="java.time.Instant"/>
+            <arg column="effective_from" javaType="java.time.LocalDate"/>
+            <arg column="effective_to" javaType="java.time.LocalDate"/>
+            <arg column="version_label" javaType="java.lang.String"/>
+            <arg column="content_version" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="statusCountsMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbDocumentMapper$DocumentStatusCounts">
+        <constructor>
+            <arg column="total" javaType="_int"/>
+            <arg column="ready" javaType="_int"/>
+            <arg column="failed" javaType="_int"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="columns">
+        document_id, series_id, directory_id, name, ext, mime_type, size_bytes, sha256,
+        storage_key, page_count, char_count, status, error_code, error_message,
+        chunk_count, config_version_id, uploaded_by, row_version, created_at,
+        updated_at, deleted_at, effective_from, effective_to, version_label,
+        content_version
+    </sql>
+
+    <select id="findByIdAndSeries" resultMap="documentRowMap">
+        SELECT <include refid="columns"/> FROM kb_document
+        WHERE document_id = #{documentId} AND series_id = #{seriesId}
+    </select>
+
+    <select id="findById" resultMap="documentRowMap">
+        SELECT <include refid="columns"/> FROM kb_document
+        WHERE document_id = #{documentId}
+    </select>
+
+    <select id="findByIds" resultMap="documentRowMap">
+        SELECT <include refid="columns"/> FROM kb_document
+        WHERE series_id = #{seriesId} AND deleted_at IS NULL AND document_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        ORDER BY updated_at DESC
+    </select>
+
+    <select id="findBySeries" resultMap="documentRowMap">
+        SELECT <include refid="columns"/> FROM kb_document
+        WHERE series_id = #{seriesId} AND deleted_at IS NULL
+        <if test="directoryId != null">
+            AND directory_id = #{directoryId,jdbcType=BIGINT}
+        </if>
+        <if test="status != null">
+            AND status = #{status}
+        </if>
+        <if test="namePattern != null">
+            AND LOWER(name) LIKE #{namePattern}
+        </if>
+        <if test="cursorUpdatedAt != null and cursorDocumentId != null">
+            AND (updated_at &lt; #{cursorUpdatedAt}
+                 OR (updated_at = #{cursorUpdatedAt} AND document_id &lt; #{cursorDocumentId,jdbcType=BIGINT}))
+        </if>
+        ORDER BY updated_at DESC, document_id DESC LIMIT #{limit}
+    </select>
+
+    <select id="findReadyBySeries" resultMap="documentRowMap">
+        SELECT <include refid="columns"/> FROM kb_document
+        WHERE series_id = #{seriesId} AND status = 'READY' AND deleted_at IS NULL
+    </select>
+
+    <select id="findBySha" resultMap="documentRowMap">
+        SELECT <include refid="columns"/> FROM kb_document
+        WHERE series_id = #{seriesId} AND sha256 = #{sha256} AND deleted_at IS NULL
+        ORDER BY document_id LIMIT 1
+    </select>
+
+    <select id="findByDirectory" resultMap="documentRowMap">
+        SELECT <include refid="columns"/> FROM kb_document
+        WHERE series_id = #{seriesId} AND directory_id = #{directoryId} AND deleted_at IS NULL
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="documentId" keyColumn="document_id">
+        INSERT INTO kb_document
+            (series_id, directory_id, name, ext, mime_type, size_bytes, sha256, storage_key,
+             status, chunk_count, config_version_id, uploaded_by, row_version,
+             created_at, updated_at)
+        VALUES (#{seriesId}, #{directoryId}, #{name}, #{ext}, #{mimeType}, #{sizeBytes},
+            #{sha256}, #{storageKey}, #{status}, 0, #{configVersionId,jdbcType=BIGINT},
+            #{uploadedBy}, 1, #{createdAt}, #{updatedAt})
+    </insert>
+
+    <update id="updateStatus">
+        UPDATE kb_document SET status = #{status}, error_code = #{errorCode,jdbcType=VARCHAR},
+            error_message = #{errorMessage,jdbcType=VARCHAR}, updated_at = #{updatedAt}
+        WHERE document_id = #{documentId}
+    </update>
+
+    <update id="updateResult">
+        UPDATE kb_document SET page_count = #{pageCount,jdbcType=INTEGER},
+            char_count = #{charCount,jdbcType=BIGINT}, chunk_count = #{chunkCount},
+            config_version_id = #{configVersionId,jdbcType=BIGINT},
+            content_version = #{contentVersion}, updated_at = #{updatedAt}
+        WHERE document_id = #{documentId}
+    </update>
+
+    <update id="updateEffectivity">
+        UPDATE kb_document SET effective_from = #{effectiveFrom,jdbcType=DATE},
+            effective_to = #{effectiveTo,jdbcType=DATE},
+            version_label = #{versionLabel,jdbcType=VARCHAR}, updated_at = #{updatedAt},
+            row_version = row_version + 1
+        WHERE document_id = #{documentId} AND row_version = #{expectedRowVersion}
+    </update>
+
+    <update id="updateName">
+        UPDATE kb_document SET name = #{name}, updated_at = #{updatedAt},
+            row_version = row_version + 1 WHERE document_id = #{documentId}
+    </update>
+
+    <update id="move">
+        UPDATE kb_document SET directory_id = #{directoryId}, updated_at = #{updatedAt},
+            row_version = row_version + 1 WHERE document_id = #{documentId}
+    </update>
+
+    <update id="softDelete">
+        UPDATE kb_document SET status = 'DELETED', deleted_at = #{deletedAt},
+            updated_at = #{updatedAt}, row_version = row_version + 1
+        WHERE document_id = #{documentId}
+    </update>
+
+    <select id="countStatus" resultMap="statusCountsMap">
+        SELECT COUNT(*) AS total,
+               COALESCE(SUM(CASE WHEN status = 'READY' THEN 1 ELSE 0 END), 0) AS ready,
+               COALESCE(SUM(CASE WHEN status = 'FAILED' THEN 1 ELSE 0 END), 0) AS failed
+        FROM kb_document WHERE series_id = #{seriesId} AND deleted_at IS NULL
+    </select>
+
+    <select id="sumChunkCount" resultType="_long">
+        SELECT COALESCE(SUM(chunk_count), 0) FROM kb_document
+        WHERE series_id = #{seriesId} AND deleted_at IS NULL
+    </select>
+
+    <update id="clearStorageKey">
+        UPDATE kb_document SET storage_key = '', updated_at = #{updatedAt}
+        WHERE document_id = #{documentId}
+    </update>
+</mapper>

@@ -17,8 +17,10 @@ import io.agentscope.examples.payroll.agent.SemanticShadowRecorder;
 import io.agentscope.examples.payroll.agent.ToolSafety;
 import io.agentscope.examples.payroll.db.DevArtifactStore;
 import io.agentscope.examples.payroll.db.DevTaskStore;
-import io.agentscope.examples.payroll.db.H2AgentTeamStore;
-import io.agentscope.examples.payroll.db.H2ChatStore;
+import io.agentscope.examples.payroll.db.mapper.DevArtifactMapper;
+import io.agentscope.examples.payroll.db.mapper.DevTaskMapper;
+import io.agentscope.examples.payroll.db.JdbcAgentTeamStore;
+import io.agentscope.examples.payroll.db.JdbcChatStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
 import io.agentscope.examples.payroll.devteam.DevBuildRunner;
 import io.agentscope.examples.payroll.devteam.DevDockerBuildRunner;
@@ -255,13 +257,13 @@ public class PayrollAgentConfiguration {
     }
 
     @Bean
-    public DevTaskStore devTaskStore(PayrollDatabase database) {
-        return new DevTaskStore(database);
+    public DevTaskStore devTaskStore(DevTaskMapper mapper) {
+        return new DevTaskStore(mapper);
     }
 
     @Bean
-    public DevArtifactStore devArtifactStore(PayrollDatabase database) {
-        return new DevArtifactStore(database);
+    public DevArtifactStore devArtifactStore(DevArtifactMapper mapper) {
+        return new DevArtifactStore(mapper);
     }
 
     /** 任务面板：状态机与依赖调度都落库，后端与执行节点按同一份数据工作。 */
@@ -471,7 +473,7 @@ public class PayrollAgentConfiguration {
     @Bean
     public ActiveTeamService activeTeamService(
             TeamSettings teamSettings,
-            H2AgentTeamStore agentTeamStore,
+            JdbcAgentTeamStore agentTeamStore,
             AgentStatsService agentStatsService,
             NacosAgentRegistry agentRegistry,
             TeamLlmClient teamLlmClient,
@@ -493,8 +495,8 @@ public class PayrollAgentConfiguration {
     @Bean(destroyMethod = "close")
     public ShadowTeamService shadowTeamService(
             TeamSettings teamSettings,
-            H2AgentTeamStore agentTeamStore,
-            H2ChatStore chatStore,
+            JdbcAgentTeamStore agentTeamStore,
+            JdbcChatStore chatStore,
             AgentStatsService agentStatsService,
             NacosAgentRegistry agentRegistry,
             PayrollChatFactory payrollChatFactory,
@@ -591,10 +593,32 @@ public class PayrollAgentConfiguration {
         return settings;
     }
 
+    /** 知识库内部通道按 Spring 配置装配（payroll.kb-skill.* / payroll.internal.token）。 */
+    @Bean
+    public KbSkillGateway kbSkillGateway(
+            @Value("${payroll.kb-skill.enabled:true}") boolean enabled,
+            @Value("${payroll.kb-skill.web-urls:http://127.0.0.1:8080}") String webUrls,
+            @Value("${payroll.internal.token:}") String token) {
+        return KbSkillClient.of(enabled, webUrls, token);
+    }
+
+    /** 智能体工厂的工具注册是静态入口，启动时注入同一通道实例。 */
+    @Bean
+    public ApplicationRunner kbGatewayConfigurer(KbSkillGateway gateway) {
+        return args -> PayrollAgentFactory.configureKbSkill(gateway);
+    }
+
+    /** 沙箱执行配置同样按 Spring 配置装配，启动时注入静态工厂。 */
+    @Bean
+    public ApplicationRunner skillExecutionConfigurer(
+            io.agentscope.examples.payroll.skill.SkillExecutionSettings settings) {
+        return args -> PayrollAgentFactory.configureSkillExecution(settings);
+    }
+
     /** 预取复用与工具相同的内部通道；通道未配置或 B1 关闭时只返回空实现，不注册必然失败的能力。 */
     @Bean
-    public KbContextPrefetcher kbContextPrefetcher(KbChatSettings kbChatSettings) {
-        KbSkillGateway gateway = KbSkillClient.fromEnvironment();
+    public KbContextPrefetcher kbContextPrefetcher(
+            KbChatSettings kbChatSettings, KbSkillGateway gateway) {
         if (!kbChatSettings.contextEnabled()) {
             return KbContextPrefetcher.disabled(kbChatSettings);
         }
@@ -744,7 +768,7 @@ public class PayrollAgentConfiguration {
     @Bean
     public PayrollChatFactory payrollChatFactory(
             PayrollEngine engine,
-            H2ChatStore chatStore,
+            JdbcChatStore chatStore,
             VectorMemoryService memory,
             AnswerCache answerCache,
             NacosAgentRegistry agentRegistry,

@@ -24,7 +24,12 @@ public record Citation(
         Long documentVersion,
         String contentSnapshot,
         String versionLabel,
-        boolean lowConfidence) {
+        boolean lowConfidence,
+        String sourceType,
+        long faqId) {
+
+    public static final String SOURCE_CHUNK = "CHUNK";
+    public static final String SOURCE_FAQ = "FAQ";
 
     public Citation {
         pointId = pointId == null ? "" : pointId;
@@ -37,6 +42,53 @@ public record Citation(
         retrievedAt = retrievedAt == null ? "" : retrievedAt;
         contentSnapshot = contentSnapshot == null ? "" : contentSnapshot;
         versionLabel = versionLabel == null ? "" : versionLabel;
+        sourceType = sourceType == null || sourceType.isBlank() ? SOURCE_CHUNK : sourceType;
+        faqId = Math.max(0L, faqId);
+    }
+
+    /** 兼容尚未区分来源类型的构造：按普通分块处理。 */
+    public Citation(
+            int index,
+            String pointId,
+            long seriesId,
+            String seriesName,
+            long documentId,
+            String documentName,
+            long chunkId,
+            Integer pageNo,
+            String titlePath,
+            double score,
+            List<String> routes,
+            String snippet,
+            String query,
+            String retrievedAt,
+            Integer chunkSeq,
+            Long documentVersion,
+            String contentSnapshot,
+            String versionLabel,
+            boolean lowConfidence) {
+        this(
+                index,
+                pointId,
+                seriesId,
+                seriesName,
+                documentId,
+                documentName,
+                chunkId,
+                pageNo,
+                titlePath,
+                score,
+                routes,
+                snippet,
+                query,
+                retrievedAt,
+                chunkSeq,
+                documentVersion,
+                contentSnapshot,
+                versionLabel,
+                lowConfidence,
+                SOURCE_CHUNK,
+                0L);
     }
 
     /** 兼容未带版本标签的构造：版本字段留空。 */
@@ -78,7 +130,9 @@ public record Citation(
                 documentVersion,
                 contentSnapshot,
                 "",
-                lowConfidence);
+                lowConfidence,
+                SOURCE_CHUNK,
+                0L);
     }
 
     /** 兼容旧构造：历史代码与旧消息没有溯源快照字段。 */
@@ -114,6 +168,8 @@ public record Citation(
                 null,
                 "",
                 "",
-                false);
+                false,
+                SOURCE_CHUNK,
+                0L);
     }
 }

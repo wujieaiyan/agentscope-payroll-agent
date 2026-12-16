@@ -3,18 +3,16 @@ package io.agentscope.examples.payroll.db;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.agentscope.examples.payroll.db.mapper.DevDeliveryMapper;
+import io.agentscope.examples.payroll.db.mapper.DevDeliveryMapper.DeliveryRow;
 import io.agentscope.examples.payroll.devteam.DevDelivery;
 import io.agentscope.examples.payroll.devteam.DevDeliveryPatch;
 import io.agentscope.examples.payroll.devteam.DevDeliveryStatus;
 import io.agentscope.examples.payroll.domain.PayrollException;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -37,17 +35,10 @@ public final class DevDeliveryStore {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final TypeReference<List<DevDeliveryPatch>> PATCH_LIST = new TypeReference<>() {};
 
-    private static final String SELECT =
-            """
-            SELECT delivery_id, plan_id, branch, base_commit, pr_title, pr_body, status,
-                   patches_json, commit_id, decided_by, note, created_at, decided_at
-            FROM dev_deliveries
-            """;
+    private final DevDeliveryMapper mapper;
 
-    private final PayrollDatabase database;
-
-    public DevDeliveryStore(PayrollDatabase database) {
-        this.database = database;
+    public DevDeliveryStore(DevDeliveryMapper mapper) {
+        this.mapper = mapper;
     }
 
     public DevDelivery create(
@@ -64,35 +55,26 @@ public final class DevDeliveryStore {
         }
         String deliveryId = UUID.randomUUID().toString();
         LocalDateTime now = LocalDateTime.now();
-        String sql =
-                """
-                INSERT INTO dev_deliveries
-                    (delivery_id, plan_id, branch, base_commit, pr_title, pr_body, status,
-                     patches_json, commit_id, decided_by, note, created_at, decided_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', '', '', ?, NULL)
-                """;
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, deliveryId);
-            statement.setString(2, plan);
-            statement.setString(3, branchValue);
-            statement.setString(4, trimTo(baseCommit, 64));
-            statement.setString(5, trimTo(prTitle, MAX_TITLE));
-            statement.setString(6, trimTo(prBody, MAX_BODY));
-            statement.setString(7, DevDeliveryStatus.PENDING.wireName());
-            statement.setString(8, toJson(patches));
-            statement.setTimestamp(9, Timestamp.valueOf(now));
-            statement.executeUpdate();
-        } catch (SQLException e) {
-            throw new IllegalStateException("创建交付申请失败：" + e.getMessage(), e);
-        }
+        String base = trimTo(baseCommit, 64);
+        String title = trimTo(prTitle, MAX_TITLE);
+        String body = trimTo(prBody, MAX_BODY);
+        mapper.create(
+                deliveryId,
+                plan,
+                branchValue,
+                base,
+                title,
+                body,
+                DevDeliveryStatus.PENDING.wireName(),
+                toJson(patches),
+                now);
         return new DevDelivery(
                 deliveryId,
                 plan,
                 branchValue,
-                trimTo(baseCommit, 64),
-                trimTo(prTitle, MAX_TITLE),
-                trimTo(prBody, MAX_BODY),
+                base,
+                title,
+                body,
                 DevDeliveryStatus.PENDING,
                 List.copyOf(patches),
                 "",
@@ -106,35 +88,17 @@ public final class DevDeliveryStore {
         if (deliveryId == null || deliveryId.isBlank()) {
             return Optional.empty();
         }
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(SELECT + " WHERE delivery_id = ?")) {
-            statement.setString(1, deliveryId.trim());
-            try (ResultSet rows = statement.executeQuery()) {
-                return rows.next() ? Optional.of(map(rows)) : Optional.empty();
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("读取交付申请失败：" + e.getMessage(), e);
-        }
+        return Optional.ofNullable(mapper.find(deliveryId.trim())).map(DevDeliveryStore::map);
     }
 
     public List<DevDelivery> list(String planId) {
         String plan = requirePlan(planId);
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(
-                                SELECT + " WHERE plan_id = ? ORDER BY created_at DESC")) {
-            statement.setString(1, plan);
-            try (ResultSet rows = statement.executeQuery()) {
-                List<DevDelivery> deliveries = new ArrayList<>();
-                while (rows.next()) {
-                    deliveries.add(map(rows));
-                }
-                return List.copyOf(deliveries);
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("读取交付申请失败：" + e.getMessage(), e);
+        List<DeliveryRow> rows = mapper.listByPlan(plan);
+        List<DevDelivery> deliveries = new ArrayList<>(rows.size());
+        for (DeliveryRow row : rows) {
+            deliveries.add(map(row));
         }
+        return List.copyOf(deliveries);
     }
 
     /** 条件更新：仅 PENDING 可决策；返回 false 表示已被其他请求决策。 */
@@ -150,42 +114,31 @@ public final class DevDeliveryStore {
         if (status == null || status == DevDeliveryStatus.PENDING) {
             throw new PayrollException("决策状态必须为 approved/rejected/stale");
         }
-        String sql =
-                """
-                UPDATE dev_deliveries
-                SET status = ?, commit_id = ?, decided_by = ?, note = ?, decided_at = ?
-                WHERE delivery_id = ? AND status = 'pending'
-                """;
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, status.wireName());
-            statement.setString(2, trimTo(commitId, 64));
-            statement.setString(3, trimTo(decidedBy, 64));
-            statement.setString(4, trimTo(note, MAX_NOTE));
-            statement.setTimestamp(5, Timestamp.valueOf(LocalDateTime.now()));
-            statement.setString(6, deliveryId.trim());
-            return statement.executeUpdate() > 0;
-        } catch (SQLException e) {
-            throw new IllegalStateException("更新交付申请失败：" + e.getMessage(), e);
-        }
+        return mapper.decide(
+                        deliveryId.trim(),
+                        status.wireName(),
+                        trimTo(commitId, 64),
+                        trimTo(decidedBy, 64),
+                        trimTo(note, MAX_NOTE),
+                        LocalDateTime.now())
+                > 0;
     }
 
-    private static DevDelivery map(ResultSet rows) throws SQLException {
+    private static DevDelivery map(DeliveryRow row) {
         return new DevDelivery(
-                rows.getString("delivery_id"),
-                rows.getString("plan_id"),
-                rows.getString("branch"),
-                rows.getString("base_commit"),
-                rows.getString("pr_title"),
-                rows.getString("pr_body"),
-                DevDeliveryStatus.parse(rows.getString("status"))
-                        .orElse(DevDeliveryStatus.PENDING),
-                fromJson(rows.getString("patches_json")),
-                rows.getString("commit_id"),
-                rows.getString("decided_by"),
-                rows.getString("note"),
-                rows.getObject("created_at", LocalDateTime.class),
-                rows.getObject("decided_at", LocalDateTime.class));
+                row.deliveryId(),
+                row.planId(),
+                row.branch(),
+                row.baseCommit(),
+                row.prTitle(),
+                row.prBody(),
+                DevDeliveryStatus.parse(row.status()).orElse(DevDeliveryStatus.PENDING),
+                fromJson(row.patchesJson()),
+                row.commitId(),
+                row.decidedBy(),
+                row.note(),
+                row.createdAt(),
+                row.decidedAt());
     }
 
     private static String toJson(List<DevDeliveryPatch> patches) {
@@ -228,7 +181,7 @@ public final class DevDeliveryStore {
                 || value.endsWith(".lock")) {
             throw new PayrollException("交付分支名非法：" + branch);
         }
-        String normalized = value.toLowerCase(java.util.Locale.ROOT);
+        String normalized = value.toLowerCase(Locale.ROOT);
         if (normalized.equals("main") || normalized.equals("master") || normalized.equals("head")) {
             throw new PayrollException("交付分支不能是默认分支：" + value);
         }

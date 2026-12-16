@@ -125,7 +125,7 @@ class SkillCatalogOrderContractTest {
 
         @Override
         public String location() {
-            return "jdbc:h2:mem:order-test";
+            return "mysql://order-test";
         }
 
         /** 顺序契约不比对指纹；给一个只由行集决定的稳定值即可。 */

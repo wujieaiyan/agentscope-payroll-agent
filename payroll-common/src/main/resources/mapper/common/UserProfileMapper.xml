@@ -1,0 +1,255 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.UserProfileMapper">
+
+    <resultMap id="itemRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.UserProfileMapper$ItemRow">
+        <constructor>
+            <arg column="item_id" javaType="_long"/>
+            <arg column="user_id" javaType="_long"/>
+            <arg column="category" javaType="java.lang.String"/>
+            <arg column="item_key" javaType="java.lang.String"/>
+            <arg column="item_value" javaType="java.lang.String"/>
+            <arg column="confidence" javaType="_double"/>
+            <arg column="source" javaType="java.lang.String"/>
+            <arg column="source_turn_id" javaType="java.lang.String"/>
+            <arg column="evidence" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="injected_count" javaType="_int"/>
+            <arg column="last_injected_at" javaType="java.time.LocalDateTime"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+            <arg column="updated_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="revisionRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.UserProfileMapper$RevisionRow">
+        <constructor>
+            <arg column="last_at" javaType="java.time.LocalDateTime"/>
+            <arg column="total" javaType="_int"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="cursorRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.UserProfileMapper$CursorRow">
+        <constructor>
+            <arg column="started_at" javaType="java.time.LocalDateTime"/>
+            <arg column="turn_id" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="turnRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.UserProfileMapper$TurnRow">
+        <constructor>
+            <arg column="turn_id" javaType="java.lang.String"/>
+            <arg column="user_id" javaType="_long"/>
+            <arg column="started_at" javaType="java.time.LocalDateTime"/>
+            <arg column="content" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="extractionRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.UserProfileMapper$ExtractionRow">
+        <constructor>
+            <arg column="extraction_id" javaType="_long"/>
+            <arg column="user_id" javaType="_long"/>
+            <arg column="target_turn_id" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="attempts" javaType="_int"/>
+            <arg column="detail" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+            <arg column="updated_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="extractionStateRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.UserProfileMapper$ExtractionStateRow">
+        <constructor>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="attempts" javaType="_int"/>
+            <arg column="updated_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="itemColumns">
+        item_id, user_id, category, item_key, item_value, confidence, source,
+        source_turn_id, evidence, status, injected_count, last_injected_at,
+        created_at, updated_at
+    </sql>
+
+    <sql id="itemOrder">
+        ORDER BY CASE category
+                    WHEN 'ROLE' THEN 0
+                    WHEN 'SCOPE' THEN 1
+                    WHEN 'PREFERENCE' THEN 2
+                    WHEN 'TOPIC' THEN 3
+                    ELSE 9
+                END,
+                updated_at DESC, item_key
+    </sql>
+
+    <select id="items" resultMap="itemRowMap">
+        SELECT <include refid="itemColumns"/>
+        FROM user_profile_items WHERE user_id = #{userId}
+        <if test="includeInactive == false">
+            AND status &lt;&gt; 'DISABLED'
+        </if>
+        <include refid="itemOrder"/>
+    </select>
+
+    <select id="active" resultMap="itemRowMap">
+        SELECT <include refid="itemColumns"/>
+        FROM user_profile_items WHERE user_id = #{userId} AND status = 'ACTIVE'
+        <include refid="itemOrder"/>
+        LIMIT #{limit}
+    </select>
+
+    <select id="revision" resultMap="revisionRowMap">
+        SELECT MAX(updated_at) AS last_at, COUNT(*) AS total
+        FROM user_profile_items
+        WHERE user_id = #{userId} AND status = 'ACTIVE'
+    </select>
+
+    <select id="item" resultMap="itemRowMap">
+        SELECT <include refid="itemColumns"/>
+        FROM user_profile_items WHERE item_id = #{itemId} AND user_id = #{userId}
+    </select>
+
+    <select id="findIdByKey" resultType="java.lang.Long">
+        SELECT item_id FROM user_profile_items
+        WHERE user_id = #{userId} AND category = #{category} AND item_key = #{itemKey}
+    </select>
+
+    <insert id="insertItem" useGeneratedKeys="true" keyProperty="itemId" keyColumn="item_id">
+        INSERT INTO user_profile_items
+            (user_id, category, item_key, item_value, confidence, source,
+             source_turn_id, evidence, status, injected_count, created_at, updated_at)
+        VALUES (#{userId}, #{category}, #{itemKey}, #{itemValue}, #{confidence}, #{source},
+            #{sourceTurnId}, #{evidence}, #{status}, 0, #{createdAt}, #{updatedAt})
+    </insert>
+
+    <!-- 用户主动停用的条目不会被自动抽取悄悄恢复；只有 MANUAL 写入可以重新启用。 -->
+    <update id="updateItem">
+        UPDATE user_profile_items
+        SET item_value = #{itemValue}, confidence = #{confidence}, source = #{source},
+            source_turn_id = #{sourceTurnId}, evidence = #{evidence}, updated_at = #{now},
+            status = CASE WHEN status = 'DISABLED' AND #{manual} = FALSE THEN 'DISABLED' ELSE #{status} END
+        WHERE user_id = #{userId} AND category = #{category} AND item_key = #{itemKey}
+    </update>
+
+    <update id="updateStatus">
+        UPDATE user_profile_items SET status = #{status}, updated_at = #{now}
+        WHERE item_id = #{itemId} AND user_id = #{userId}
+    </update>
+
+    <delete id="delete">
+        DELETE FROM user_profile_items WHERE item_id = #{itemId} AND user_id = #{userId}
+    </delete>
+
+    <delete id="deleteAll">
+        DELETE FROM user_profile_items WHERE user_id = #{userId}
+    </delete>
+
+    <update id="touchInjected">
+        UPDATE user_profile_items
+        SET injected_count = injected_count + 1, last_injected_at = #{now}
+        WHERE user_id = #{userId} AND item_id IN
+        <foreach collection="itemIds" item="itemId" open="(" separator="," close=")">
+            #{itemId}
+        </foreach>
+    </update>
+
+    <delete id="deleteExtractions">
+        DELETE FROM user_profile_extractions WHERE user_id = #{userId}
+    </delete>
+
+    <select id="departmentNames" resultType="java.lang.String">
+        SELECT name FROM departments WHERE active = TRUE ORDER BY name
+    </select>
+
+    <select id="allDepartmentNames" resultType="java.lang.String">
+        SELECT name FROM departments
+    </select>
+
+    <select id="cities" resultType="java.lang.String">
+        SELECT city FROM city_policies ORDER BY city
+    </select>
+
+    <select id="cursor" resultMap="cursorRowMap">
+        SELECT t.started_at, t.turn_id
+        FROM chat_turns t
+        WHERE t.turn_id =
+            (SELECT e.target_turn_id FROM user_profile_extractions e
+             WHERE e.user_id = #{userId} AND e.status IN ('DONE', 'SKIPPED')
+             ORDER BY e.updated_at DESC, e.extraction_id DESC LIMIT 1)
+    </select>
+
+    <select id="window" resultMap="turnRowMap">
+        SELECT t.turn_id, t.user_id, t.started_at, m.content
+        FROM chat_turns t
+        INNER JOIN chat_messages m ON m.message_id = t.user_message_id
+        WHERE t.user_id = #{userId} AND t.status = 'SUCCEEDED' AND t.user_message_id > 0
+        <if test="cursorStartedAt != null">
+            AND (t.started_at &gt; #{cursorStartedAt}
+                 OR (t.started_at = #{cursorStartedAt} AND t.turn_id &gt; #{cursorTurnId}))
+        </if>
+        ORDER BY t.started_at, t.turn_id LIMIT #{limit}
+    </select>
+
+    <insert id="insertExtraction">
+        INSERT INTO user_profile_extractions
+            (user_id, target_turn_id, status, attempts, detail, created_at, updated_at)
+        VALUES (#{userId}, #{targetTurnId}, 'CLAIMED', 0, NULL, #{now}, #{now})
+    </insert>
+
+    <select id="extraction" resultMap="extractionRowMap">
+        SELECT extraction_id, user_id, target_turn_id, status, attempts, detail,
+               created_at, updated_at
+        FROM user_profile_extractions
+        WHERE user_id = #{userId} AND target_turn_id = #{targetTurnId}
+    </select>
+
+    <select id="extractionState" resultMap="extractionStateRowMap">
+        SELECT status, attempts, updated_at FROM user_profile_extractions
+        WHERE user_id = #{userId} AND target_turn_id = #{targetTurnId}
+    </select>
+
+    <update id="takeoverClaimed">
+        UPDATE user_profile_extractions SET status = 'CLAIMED', updated_at = #{now}
+        WHERE user_id = #{userId} AND target_turn_id = #{targetTurnId}
+          AND status = 'CLAIMED' AND updated_at &lt; #{guardBefore}
+    </update>
+
+    <update id="takeoverFailed">
+        UPDATE user_profile_extractions SET status = 'CLAIMED', updated_at = #{now}
+        WHERE user_id = #{userId} AND target_turn_id = #{targetTurnId}
+          AND status = 'FAILED' AND updated_at &lt; #{guardBefore}
+    </update>
+
+    <update id="skipFailed">
+        UPDATE user_profile_extractions
+        SET status = 'SKIPPED', updated_at = #{now}
+        WHERE user_id = #{userId} AND target_turn_id = #{targetTurnId} AND status = 'FAILED'
+    </update>
+
+    <update id="markDone">
+        UPDATE user_profile_extractions
+        SET status = 'DONE', detail = NULL, updated_at = #{now}
+        WHERE user_id = #{userId} AND target_turn_id = #{targetTurnId} AND status = 'CLAIMED'
+    </update>
+
+    <!-- status 必须写在 attempts 自增之前：MySQL 单表 UPDATE 按从左到右求值，
+         attempts 先自增会让 CASE 看到新值而提前转 SKIPPED。 -->
+    <update id="markFailed">
+        UPDATE user_profile_extractions
+        SET status = CASE WHEN attempts + 1 &gt;= #{maxAttempts} THEN 'SKIPPED' ELSE 'FAILED' END,
+            attempts = attempts + 1,
+            detail = #{detail}, updated_at = #{now}
+        WHERE user_id = #{userId} AND target_turn_id = #{targetTurnId} AND status = 'CLAIMED'
+    </update>
+
+    <delete id="cleanup">
+        DELETE FROM user_profile_extractions WHERE updated_at &lt; #{before}
+    </delete>
+</mapper>

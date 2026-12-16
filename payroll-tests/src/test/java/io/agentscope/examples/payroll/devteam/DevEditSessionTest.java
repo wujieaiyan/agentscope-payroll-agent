@@ -24,7 +24,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class DevEditSessionTest {
 
     private static final String BACKEND_FILE = "payroll-common/src/main/java/A.java";
@@ -42,9 +45,10 @@ class DevEditSessionTest {
         Files.writeString(source.resolve("README.md"), "demo\n");
         initRepo(source);
         workspace = DevWorkspace.clone(source, temp.resolve("work/task-a"));
-        PayrollDatabase database = PayrollDatabase.inMemory("dev-edit-" + System.nanoTime());
-        artifacts = new DevArtifactStore(database);
-        audit = new AuditService(PayrollMappers.forDatabase(database).auditStore(), 30);
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("dev-edit-" + System.nanoTime());
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        artifacts = mappers.devArtifactStore();
+        audit = new AuditService(mappers.auditStore(), 30);
     }
 
     @AfterEach

@@ -30,14 +30,14 @@ class TopologyGuardTest {
         MockEnvironment env = new MockEnvironment();
         env.setProperty("payroll.guard.strict", "fail");
         env.setProperty("payroll.deployment.mode", "cluster");
-        env.setProperty("payroll.db.url", "jdbc:h2:mem:test");
+        env.setProperty("payroll.db.url", "jdbc:postgresql://db:5432/payroll");
         Map<String, String> vars = new HashMap<>();
         vars.put("PAYROLL_NACOS_ENABLED", "false");
         assertThatThrownBy(() -> guard(env, vars).run(null))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("payroll.guard.strict=fail")
                 .hasMessageContaining("启动拓扑校验发现 10 项问题")
-                .hasMessageContaining("禁止 H2")
+                .hasMessageContaining("payroll.db.url")
                 .hasMessageContaining("spring.data.redis.host")
                 .hasMessageContaining("PAYROLL_NACOS")
                 .hasMessageContaining("知识库 ES 地址")
@@ -48,10 +48,10 @@ class TopologyGuardTest {
     }
 
     @Test
-    void rejectsH2Database() {
+    void rejectsNonMysqlDatabase() {
         MockEnvironment env = validEnv();
-        env.setProperty("payroll.db.url", "jdbc:h2:file:./data/payroll");
-        assertFailsWith(env, validEnvVars(), "禁止 H2");
+        env.setProperty("payroll.db.url", "jdbc:postgresql://db:5432/payroll");
+        assertFailsWith(env, validEnvVars(), "必须为 MySQL");
     }
 
     @Test

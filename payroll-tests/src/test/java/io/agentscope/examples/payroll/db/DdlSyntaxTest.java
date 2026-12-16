@@ -4,10 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
 import io.agentscope.examples.payroll.skill.SkillIds;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.ArrayList;
@@ -18,22 +18,21 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import org.flywaydb.core.Flyway;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * 共享迁移脚本要在 H2(MySQL 模式) 与真 MySQL 上产出同一套结构。
+ * 共享迁移脚本要在真 MySQL 上产出可移植的结构。
  *
- * <p>断言只走 JDBC 元数据，两条腿复用；保留字与列宽这类「H2 放行、MySQL 才炸」的问题，
+ * <p>断言只走 JDBC 元数据；保留字与列宽这类「放行、线上才炸」的问题，
  * 靠建表跑通是发现不了的。
  */
+@Tag("integration")
 class DdlSyntaxTest {
 
     /**
-     * MySQL 8.0 关键字表里标 (R) 的保留字。H2(MySQL 模式) 只拦其中一部分，而 CI 不连真库：
-     * 「H2 建得出来、MySQL 直接报错」的名字只能在这里挡，否则要到生产切换那天才暴露。
+     * MySQL 8.0 关键字表里标 (R) 的保留字：列名与索引名若撞上，只能在建表前由这里挡住。
      */
     private static final String MYSQL_RESERVED =
             """
@@ -79,12 +78,12 @@ class DdlSyntaxTest {
                     "idx_skill_resource_blob", "skill_resource:sha256:false",
                     "idx_skill_def_updated", "skill_definition:updated_at,skill_id:false");
 
-    private final PayrollDatabase database = PayrollDatabase.inMemory("ddl-" + System.nanoTime());
+    private final PayrollDatabase database = MySqlTestDatabase.openDatabase("ddl-" + System.nanoTime());
 
     @Test
     @DisplayName("全部列名与索引名都不是 MySQL 保留字")
     void identifiersAvoidReservedWords() throws Exception {
-        try (Connection connection = database.connection()) {
+        try (Connection connection = database.dataSource().getConnection()) {
             assertIdentifiersPortable(connection);
         }
     }
@@ -92,7 +91,7 @@ class DdlSyntaxTest {
     @Test
     @DisplayName("技能四表的索引名、列序与唯一性符合运行期查询")
     void skillIndexesMatchRuntimeQueries() throws Exception {
-        try (Connection connection = database.connection()) {
+        try (Connection connection = database.dataSource().getConnection()) {
             assertSkillIndexes(connection);
         }
     }
@@ -100,7 +99,7 @@ class DdlSyntaxTest {
     @Test
     @DisplayName("skill_id 列宽与 SkillIds 的 ID 规则同源，且存得下满长 ID")
     void skillIdColumnsMatchIdRule() throws Exception {
-        try (Connection connection = database.connection()) {
+        try (Connection connection = database.dataSource().getConnection()) {
             assertSkillIdColumns(connection);
             insertMaxLengthId(connection);
         }
@@ -109,25 +108,12 @@ class DdlSyntaxTest {
     @Test
     @DisplayName("同一套迁移在真 MySQL 上执行并产出相同结构")
     void sharedMigrationsApplyOnRealMysql() throws Exception {
-        String url = System.getenv("PAYROLL_TEST_MYSQL_JDBC");
-        String user = System.getenv("PAYROLL_TEST_MYSQL_USER");
-        String password = System.getenv("PAYROLL_TEST_MYSQL_PASSWORD");
-        // 未配置就跳过：不能让「全绿」被读成 MySQL 已验证。目标库必须是专用空库。
-        Assumptions.assumeTrue(url != null && !url.isBlank(), "未配置 PAYROLL_TEST_MYSQL_JDBC");
-        try {
-            Flyway.configure()
-                    .locations(PayrollDatabase.MIGRATION_LOCATION)
-                    .dataSource(url, user, password)
-                    .load()
-                    .migrate();
-        } catch (RuntimeException e) {
-            // 不带原始消息：Flyway 的失败文本会拼上 JDBC URL。
-            throw new IllegalStateException("共享迁移在 MySQL 上执行失败，检查 PAYROLL_TEST_MYSQL_*", e);
-        }
-        try (Connection connection = DriverManager.getConnection(url, user, password)) {
-            assertIdentifiersPortable(connection);
-            assertSkillIndexes(connection);
-            assertSkillIdColumns(connection);
+        try (MySqlTestDatabase.Handle handle = MySqlTestDatabase.open("ddl-mysql")) {
+            try (Connection connection = handle.database().dataSource().getConnection()) {
+                assertIdentifiersPortable(connection);
+                assertSkillIndexes(connection);
+                assertSkillIdColumns(connection);
+            }
         }
     }
 
@@ -141,7 +127,7 @@ class DdlSyntaxTest {
             }
             for (String index : indexColumns(connection, table).keySet()) {
                 // MySQL 把聚簇主键索引固定命名为 PRIMARY（改不了，也不需要反引号），它撞保留字表但不是可移植性问题；
-                // 这条检查管的是我们自己起的索引名。H2 那边叫 PRIMARY_KEY_xxx，所以只有 MySQL 腿会碰到。
+                // 这条检查管的是我们自己起的索引名。
                 if ("PRIMARY".equalsIgnoreCase(index)) {
                     continue;
                 }
@@ -157,8 +143,7 @@ class DdlSyntaxTest {
         Map<String, String> actual = skillIndexSignatures(connection);
         for (Map.Entry<String, String> expected : EXPECTED_SKILL_INDEXES.entrySet()) {
             String name = expected.getKey();
-            // 唯一键折进建表体才能随表幂等重放，而 H2 给约束派生的索引加 _INDEX_n 后缀，MySQL 用原名。
-            // 所以名字按前缀认，列序与唯一性仍按完整签名比——改名、漏列、颠倒列序都得在这里红。
+            // 唯一键折进建表体才能随表幂等重放；名字按前缀认，列序与唯一性仍按完整签名比。
             List<String> matches =
                     actual.entrySet().stream()
                             .filter(
@@ -204,8 +189,7 @@ class DdlSyntaxTest {
     private static void insertMaxLengthId(Connection connection) throws Exception {
         String id = "s" + "x".repeat(SkillIds.MAX_ID_LENGTH - 1);
         assertTrue(SkillIds.isValid(id), id);
-        // MySQL 腿跑在持久库上，同一 schema 可以反复验；H2 那两条每次都是新库，删不删都一样。
-        // 不清的话第二次执行撞主键，测出来的会是「这行已经在」而不是「满长 ID 写得进」。
+        // 测试库同一 schema 可以反复验；不清的话第二次执行撞主键，测出来的会是「这行已经在」而不是「满长 ID 写得进」。
         try (PreparedStatement cleanup =
                 connection.prepareStatement("DELETE FROM skill_version WHERE skill_id = ?")) {
             cleanup.setString(1, id);

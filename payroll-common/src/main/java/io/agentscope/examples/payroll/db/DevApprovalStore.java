@@ -3,15 +3,12 @@ package io.agentscope.examples.payroll.db;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.agentscope.examples.payroll.db.mapper.DevApprovalMapper;
+import io.agentscope.examples.payroll.db.mapper.DevApprovalMapper.BatchRow;
 import io.agentscope.examples.payroll.devteam.DevApprovalBatch;
 import io.agentscope.examples.payroll.devteam.DevApprovalItem;
 import io.agentscope.examples.payroll.devteam.DevApprovalStatus;
 import io.agentscope.examples.payroll.domain.PayrollException;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,17 +31,10 @@ public final class DevApprovalStore {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final TypeReference<List<DevApprovalItem>> ITEM_LIST = new TypeReference<>() {};
 
-    private static final String SELECT =
-            """
-            SELECT batch_id, plan_id, summary, status, items_json, decided_by, note,
-                   created_at, decided_at
-            FROM dev_approval_batches
-            """;
+    private final DevApprovalMapper mapper;
 
-    private final PayrollDatabase database;
-
-    public DevApprovalStore(PayrollDatabase database) {
-        this.database = database;
+    public DevApprovalStore(DevApprovalMapper mapper) {
+        this.mapper = mapper;
     }
 
     public DevApprovalBatch create(String planId, String summary, List<DevApprovalItem> items) {
@@ -54,29 +44,18 @@ public final class DevApprovalStore {
         }
         String batchId = UUID.randomUUID().toString();
         LocalDateTime now = LocalDateTime.now();
-        String sql =
-                """
-                INSERT INTO dev_approval_batches
-                    (batch_id, plan_id, summary, status, items_json, decided_by, note,
-                     created_at, decided_at)
-                VALUES (?, ?, ?, ?, ?, '', '', ?, NULL)
-                """;
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, batchId);
-            statement.setString(2, plan);
-            statement.setString(3, trimTo(summary, MAX_SUMMARY));
-            statement.setString(4, DevApprovalStatus.PENDING.wireName());
-            statement.setString(5, toJson(items));
-            statement.setTimestamp(6, Timestamp.valueOf(now));
-            statement.executeUpdate();
-        } catch (SQLException e) {
-            throw new IllegalStateException("创建审批批次失败：" + e.getMessage(), e);
-        }
+        String summaryValue = trimTo(summary, MAX_SUMMARY);
+        mapper.create(
+                batchId,
+                plan,
+                summaryValue,
+                DevApprovalStatus.PENDING.wireName(),
+                toJson(items),
+                now);
         return new DevApprovalBatch(
                 batchId,
                 plan,
-                trimTo(summary, MAX_SUMMARY),
+                summaryValue,
                 DevApprovalStatus.PENDING,
                 List.copyOf(items),
                 "",
@@ -89,28 +68,17 @@ public final class DevApprovalStore {
         if (batchId == null || batchId.isBlank()) {
             return Optional.empty();
         }
-        try (Connection connection = database.connection();
-                PreparedStatement statement =
-                        connection.prepareStatement(SELECT + " WHERE batch_id = ?")) {
-            statement.setString(1, batchId.trim());
-            try (ResultSet rows = statement.executeQuery()) {
-                return rows.next() ? Optional.of(map(rows)) : Optional.empty();
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("读取审批批次失败：" + e.getMessage(), e);
-        }
+        return Optional.ofNullable(mapper.find(batchId.trim())).map(DevApprovalStore::map);
     }
 
     public List<DevApprovalBatch> list(String planId) {
         String plan = requirePlan(planId);
-        return query(SELECT + " WHERE plan_id = ? ORDER BY created_at DESC", plan);
+        return mapAll(mapper.listByPlan(plan));
     }
 
     public List<DevApprovalBatch> listPending(String planId) {
         String plan = requirePlan(planId);
-        return query(
-                SELECT + " WHERE plan_id = ? AND status = 'pending' ORDER BY created_at DESC",
-                plan);
+        return mapAll(mapper.listPendingByPlan(plan));
     }
 
     /** 条件更新：仅 PENDING 批次可决策；返回 false 表示已被其他请求决策。 */
@@ -129,54 +97,35 @@ public final class DevApprovalStore {
         if (items == null || items.isEmpty()) {
             throw new PayrollException("审批条目不能为空");
         }
-        String sql =
-                """
-                UPDATE dev_approval_batches
-                SET status = ?, items_json = ?, decided_by = ?, note = ?, decided_at = ?
-                WHERE batch_id = ? AND status = 'pending'
-                """;
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, status.wireName());
-            statement.setString(2, toJson(items));
-            statement.setString(3, trimTo(decidedBy, 64));
-            statement.setString(4, trimTo(note, MAX_NOTE));
-            statement.setTimestamp(5, Timestamp.valueOf(LocalDateTime.now()));
-            statement.setString(6, batchId.trim());
-            return statement.executeUpdate() > 0;
-        } catch (SQLException e) {
-            throw new IllegalStateException("更新审批批次失败：" + e.getMessage(), e);
-        }
+        return mapper.decide(
+                        batchId.trim(),
+                        status.wireName(),
+                        toJson(items),
+                        trimTo(decidedBy, 64),
+                        trimTo(note, MAX_NOTE),
+                        LocalDateTime.now())
+                > 0;
     }
 
-    private List<DevApprovalBatch> query(String sql, String planId) {
-        List<DevApprovalBatch> batches = new ArrayList<>();
-        try (Connection connection = database.connection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, planId);
-            try (ResultSet rows = statement.executeQuery()) {
-                while (rows.next()) {
-                    batches.add(map(rows));
-                }
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("读取审批批次失败：" + e.getMessage(), e);
+    private static List<DevApprovalBatch> mapAll(List<BatchRow> rows) {
+        List<DevApprovalBatch> batches = new ArrayList<>(rows.size());
+        for (BatchRow row : rows) {
+            batches.add(map(row));
         }
         return List.copyOf(batches);
     }
 
-    private static DevApprovalBatch map(ResultSet rows) throws SQLException {
+    private static DevApprovalBatch map(BatchRow row) {
         return new DevApprovalBatch(
-                rows.getString("batch_id"),
-                rows.getString("plan_id"),
-                rows.getString("summary"),
-                DevApprovalStatus.parse(rows.getString("status"))
-                        .orElse(DevApprovalStatus.PENDING),
-                fromJson(rows.getString("items_json")),
-                rows.getString("decided_by"),
-                rows.getString("note"),
-                rows.getObject("created_at", LocalDateTime.class),
-                rows.getObject("decided_at", LocalDateTime.class));
+                row.batchId(),
+                row.planId(),
+                row.summary(),
+                DevApprovalStatus.parse(row.status()).orElse(DevApprovalStatus.PENDING),
+                fromJson(row.itemsJson()),
+                row.decidedBy(),
+                row.note(),
+                row.createdAt(),
+                row.decidedAt());
     }
 
     private static String toJson(List<DevApprovalItem> items) {

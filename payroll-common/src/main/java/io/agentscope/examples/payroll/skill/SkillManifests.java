@@ -133,14 +133,4 @@ public final class SkillManifests {
         Object raw = metadata.get("version");
         return raw == null ? "" : String.valueOf(raw).trim();
     }
-
-    /** 目录版本号：所有 manifest 哈希合并，版本不变不重建提示词。 */
-    public static String catalogVersion(Collection<SkillManifest> manifests) {
-        List<String> pairs = new ArrayList<>(manifests.size());
-        for (SkillManifest manifest : manifests) {
-            pairs.add(manifest.id() + ':' + manifest.contentHash());
-        }
-        pairs.sort(String::compareTo);
-        return contentHash(String.join(";", pairs));
-    }
 }

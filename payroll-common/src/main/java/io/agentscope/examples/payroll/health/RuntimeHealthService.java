@@ -1,13 +1,9 @@
 package io.agentscope.examples.payroll.health;
 
 import io.agentscope.examples.payroll.config.DeploymentMode;
-import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.mapper.HealthProbeMapper;
 import io.agentscope.examples.payroll.memory.VectorMemoryService;
 import io.agentscope.examples.payroll.skill.SkillStore;
-import java.sql.Connection;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -30,7 +26,7 @@ public final class RuntimeHealthService {
     public static final String SKIPPED = "SKIPPED";
     public static final String UNKNOWN = "UNKNOWN";
 
-    private final PayrollDatabase database;
+    private final HealthProbeMapper probe;
     private final RedisHealthProbe redis;
     private final DeploymentMode mode;
     private final SkillStore skills;
@@ -38,13 +34,13 @@ public final class RuntimeHealthService {
     private final long skillsStaleMillis;
 
     public RuntimeHealthService(
-            PayrollDatabase database,
+            HealthProbeMapper probe,
             RedisHealthProbe redis,
             DeploymentMode mode,
             SkillStore skills,
             VectorMemoryService memory,
             long skillsStaleSeconds) {
-        this.database = database;
+        this.probe = probe;
         this.redis = redis;
         this.mode = mode == null ? DeploymentMode.SINGLE : mode;
         this.skills = skills;
@@ -81,13 +77,9 @@ public final class RuntimeHealthService {
     }
 
     private String checkDatabase() {
-        try (Connection connection = database.connection();
-                Statement statement = connection.createStatement()) {
-            statement.setQueryTimeout(1);
-            try (ResultSet result = statement.executeQuery("SELECT 1")) {
-                return result.next() ? UP : DOWN;
-            }
-        } catch (SQLException | RuntimeException e) {
+        try {
+            return probe.ping() == null ? DOWN : UP;
+        } catch (RuntimeException e) {
             log.warn("[健康] DB 探测失败：{}", e.getMessage());
             return DOWN;
         }

@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.ChatFeedbackMapper">
+
+    <resultMap id="feedbackRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.ChatFeedbackMapper$ChatFeedbackRow">
+        <constructor>
+            <arg column="feedback_id" javaType="_long"/>
+            <arg column="message_id" javaType="_long"/>
+            <arg column="session_id" javaType="_long"/>
+            <arg column="user_id" javaType="_long"/>
+            <arg column="rating" javaType="java.lang.String"/>
+            <arg column="tags_json" javaType="java.lang.String"/>
+            <arg column="comment_text" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="columns">
+        feedback_id, message_id, session_id, user_id, rating, tags_json, comment_text, created_at
+    </sql>
+
+    <!-- message_id + user_id 有唯一约束，同一用户对同一消息最多一行。 -->
+    <select id="find" resultMap="feedbackRowMap">
+        SELECT <include refid="columns"/> FROM chat_feedback
+        WHERE message_id = #{messageId} AND user_id = #{userId}
+    </select>
+
+    <select id="list" resultMap="feedbackRowMap">
+        SELECT <include refid="columns"/> FROM chat_feedback
+        WHERE message_id = #{messageId}
+        ORDER BY feedback_id
+    </select>
+
+    <select id="listSince" resultMap="feedbackRowMap">
+        SELECT <include refid="columns"/> FROM chat_feedback
+        WHERE created_at &gt;= #{since}
+        ORDER BY feedback_id DESC
+    </select>
+
+    <select id="findId" resultType="java.lang.Long">
+        SELECT feedback_id FROM chat_feedback
+        WHERE message_id = #{messageId} AND user_id = #{userId}
+    </select>
+
+    <insert id="insert">
+        INSERT INTO chat_feedback
+            (message_id, session_id, user_id, rating, tags_json, comment_text, created_at)
+        VALUES (#{messageId}, #{sessionId}, #{userId}, #{rating}, #{tagsJson}, #{comment},
+            #{createdAt})
+    </insert>
+
+    <update id="update">
+        UPDATE chat_feedback
+        SET rating = #{rating}, tags_json = #{tagsJson}, comment_text = #{comment}
+        WHERE feedback_id = #{feedbackId}
+    </update>
+
+    <delete id="deleteBySession">
+        DELETE FROM chat_feedback WHERE session_id = #{sessionId}
+    </delete>
+</mapper>

@@ -19,8 +19,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** P1-1 闭环：任务编辑产出的补丁产物直接进入 G2 批次，hash 校验与审批结论一致。 */
+@Tag("integration")
 class DevPatchApprovalFlowTest {
 
     @TempDir Path temp;
@@ -39,11 +42,12 @@ class DevPatchApprovalFlowTest {
         Files.writeString(source.resolve("frontend/src/App.vue"), "<template><div/></template>\n");
         initRepo(source);
 
-        database = PayrollDatabase.inMemory("dev-patch-g2-" + System.nanoTime());
-        tasks = new DevTaskStore(database);
-        artifacts = new DevArtifactStore(database);
-        AuditService audit = new AuditService(PayrollMappers.forDatabase(database).auditStore(), 30);
-        approvals = new DevApprovalService(tasks, artifacts, new DevApprovalStore(database), audit);
+        database = MySqlTestDatabase.openDatabase("dev-patch-g2-" + System.nanoTime());
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        tasks = mappers.devTaskStore();
+        artifacts = mappers.devArtifactStore();
+        AuditService audit = new AuditService(mappers.auditStore(), 30);
+        approvals = new DevApprovalService(tasks, artifacts, mappers.devApprovalStore(), audit);
         tasks.replacePlan(
                 "plan-g2",
                 List.of(

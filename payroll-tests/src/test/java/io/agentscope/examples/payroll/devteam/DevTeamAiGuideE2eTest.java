@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
 
 /**
  * 端到端验收（非默认回归）：在真实仓库上用编码模型跑「计划 → 编码 → 审查 → G2 → G3 → 质量报告」。
@@ -38,6 +39,7 @@ import org.junit.jupiter.api.Test;
  * 任务运行在隔离克隆里，交付只在目标仓库本地建分支与提交，不推送。
  */
 @Tag("e2e")
+@Tag("integration")
 class DevTeamAiGuideE2eTest {
 
     private static final String ENV_PROJECT = "PAYROLL_DEV_E2E_PROJECT";
@@ -76,12 +78,13 @@ class DevTeamAiGuideE2eTest {
         Files.writeString(profile, profileJson(), StandardCharsets.UTF_8);
         DevPathPolicy.loadProfile(profile);
 
-        PayrollDatabase database = PayrollDatabase.inMemory("dev-e2e-ai-guide-" + token);
-        DevTaskStore taskStore = new DevTaskStore(database);
-        DevArtifactStore artifactStore = new DevArtifactStore(database);
-        DevApprovalStore approvalStore = new DevApprovalStore(database);
-        DevDeliveryStore deliveryStore = new DevDeliveryStore(database);
-        AuditService audit = new AuditService(PayrollMappers.forDatabase(database).auditStore(), 30);
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("dev-e2e-ai-guide-" + token);
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        DevTaskStore taskStore = mappers.devTaskStore();
+        DevArtifactStore artifactStore = mappers.devArtifactStore();
+        DevApprovalStore approvalStore = mappers.devApprovalStore();
+        DevDeliveryStore deliveryStore = mappers.devDeliveryStore();
+        AuditService audit = new AuditService(mappers.auditStore(), 30);
 
         DevTeamSettings settings =
                 DevTeamSettings.of(

@@ -4,29 +4,30 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import io.agentscope.examples.payroll.db.H2ChatStore;
+import io.agentscope.examples.payroll.db.JdbcChatStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.PayrollException;
-import io.agentscope.examples.payroll.memory.VectorMemoryService;
-import io.agentscope.examples.payroll.team.ActiveTeamService;
-import io.agentscope.examples.payroll.team.ShadowTeamService;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class ChatSessionCacheTest {
 
     private static final long USER_ID = 7L;
 
-    private H2ChatStore store;
+    private JdbcChatStore store;
     private AtomicInteger closed;
 
     @BeforeEach
     void setUp() {
-        PayrollDatabase database = PayrollDatabase.inMemory("session-cache-" + System.nanoTime());
-        store = new H2ChatStore(database);
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("session-cache-" + System.nanoTime());
+        store = PayrollMappers.forDatabase(database).chatStore();
         closed = new AtomicInteger();
     }
 
@@ -52,13 +53,16 @@ class ChatSessionCacheTest {
         ChatSessionManager first = manager(sharedLeases, 10);
         ChatSessionManager second = manager(sharedLeases, 10);
 
-        first.begin(USER_ID, sessionId, "第一条");
+        ChatSessionManager.TurnContext firstTurn =
+                first.beginTurn(USER_ID, sessionId, "第一条");
         assertThrows(
-                PayrollException.class, () -> second.begin(USER_ID, sessionId, "第二条"));
+                PayrollException.class, () -> second.beginTurn(USER_ID, sessionId, "第二条"));
 
-        first.release(sessionId);
-        assertNotNull(second.begin(USER_ID, sessionId, "第二条"));
-        second.release(sessionId);
+        first.releaseTurn(firstTurn, "测试结束");
+        ChatSessionManager.TurnContext secondTurn =
+                second.beginTurn(USER_ID, sessionId, "第二条");
+        assertNotNull(secondTurn);
+        second.releaseTurn(secondTurn, "测试结束");
     }
 
     private ChatSessionManager manager(TurnLeaseService leases, int maxCachedChats) {
@@ -75,19 +79,12 @@ class ChatSessionCacheTest {
                                 closed.incrementAndGet();
                             }
                         };
-        return new ChatSessionManager(
-                store,
-                factory,
-                VectorMemoryService.disabled(),
-                StaticRunRecorder.disabled(),
-                ShadowTeamService.disabled(),
-                ActiveTeamService.disabled(),
-                maxCachedChats,
-                60,
-                null,
-                null,
-                leases,
-                new InMemoryTurnEventBus(),
-                "local");
+        return ChatSessionManager.builder(store, factory)
+                .maxCachedChats(maxCachedChats)
+                .cacheIdleMinutes(60)
+                .leases(leases)
+                .events(new InMemoryTurnEventBus())
+                .nodeId("local")
+                .build();
     }
 }

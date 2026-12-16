@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.KbConfigMapper">
+
+    <resultMap id="configVersionRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbConfigMapper$ConfigVersionRow">
+        <constructor>
+            <arg column="version_id" javaType="_long"/>
+            <arg column="series_id" javaType="_long"/>
+            <arg column="version_no" javaType="_int"/>
+            <arg column="index_strategy" javaType="java.lang.String"/>
+            <arg column="parse_config" javaType="java.lang.String"/>
+            <arg column="chunk_config" javaType="java.lang.String"/>
+            <arg column="retrieval_config" javaType="java.lang.String"/>
+            <arg column="change_note" javaType="java.lang.String"/>
+            <arg column="created_by" javaType="_long"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="configColumns">
+        version_id, series_id, version_no, index_strategy, parse_config, chunk_config,
+        retrieval_config, change_note, created_by, created_at
+    </sql>
+
+    <select id="findById" resultMap="configVersionRowMap">
+        SELECT <include refid="configColumns"/>
+        FROM kb_config_version WHERE version_id = #{versionId}
+    </select>
+
+    <select id="findByIdAndSeries" resultMap="configVersionRowMap">
+        SELECT <include refid="configColumns"/>
+        FROM kb_config_version WHERE version_id = #{versionId} AND series_id = #{seriesId}
+    </select>
+
+    <select id="findLatest" resultMap="configVersionRowMap">
+        SELECT <include refid="configColumns"/>
+        FROM kb_config_version WHERE series_id = #{seriesId} ORDER BY version_no DESC LIMIT 1
+    </select>
+
+    <select id="findBySeries" resultMap="configVersionRowMap">
+        SELECT <include refid="configColumns"/>
+        FROM kb_config_version WHERE series_id = #{seriesId} ORDER BY version_no DESC
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="versionId" keyColumn="version_id">
+        INSERT INTO kb_config_version
+            (series_id, version_no, index_strategy, parse_config, chunk_config,
+             retrieval_config, change_note, created_by, created_at)
+        VALUES (#{seriesId}, #{versionNo}, #{indexStrategy}, #{parseConfig}, #{chunkConfig},
+            #{retrievalConfig}, #{changeNote}, #{createdBy}, #{createdAt})
+    </insert>
+
+    <delete id="deleteBySeries">
+        DELETE FROM kb_config_version WHERE series_id = #{seriesId}
+    </delete>
+</mapper>

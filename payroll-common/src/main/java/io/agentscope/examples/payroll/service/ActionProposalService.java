@@ -3,8 +3,8 @@ package io.agentscope.examples.payroll.service;
 import com.fasterxml.jackson.core.type.TypeReference;
 import io.agentscope.examples.payroll.agent.ConfirmationTools;
 import io.agentscope.examples.payroll.agent.QuestionTools;
-import io.agentscope.examples.payroll.db.H2ActionProposalStore;
-import io.agentscope.examples.payroll.db.H2ChatStore;
+import io.agentscope.examples.payroll.db.JdbcActionProposalStore;
+import io.agentscope.examples.payroll.db.JdbcChatStore;
 import io.agentscope.examples.payroll.domain.ActionProposal;
 import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.domain.ChatRouting;
@@ -31,14 +31,14 @@ public final class ActionProposalService {
     private static final Logger log = LoggerFactory.getLogger(ActionProposalService.class);
     private static final String EXECUTOR_MODEL = "action-executor";
 
-    private final H2ChatStore chatStore;
-    private final H2ActionProposalStore proposals;
+    private final JdbcChatStore chatStore;
+    private final JdbcActionProposalStore proposals;
     private final ActionExecutor executor;
     private final AuditService audit;
 
     public ActionProposalService(
-            H2ChatStore chatStore,
-            H2ActionProposalStore proposals,
+            JdbcChatStore chatStore,
+            JdbcActionProposalStore proposals,
             ActionExecutor executor,
             AuditService audit) {
         this.chatStore = chatStore;

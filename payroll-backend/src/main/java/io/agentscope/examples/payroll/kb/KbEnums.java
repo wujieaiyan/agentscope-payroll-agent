@@ -64,6 +64,18 @@ public final class KbEnums {
         }
     }
 
+    public enum FaqStatus {
+        ACTIVE, DISABLED;
+
+        public static FaqStatus parse(String value, FaqStatus fallback) {
+            return enumValue(FaqStatus.class, value, fallback);
+        }
+    }
+
+    public enum FaqTermType {
+        QUESTION, ALIAS
+    }
+
     public enum KbRole {
         READER(1),
         EDITOR(2),

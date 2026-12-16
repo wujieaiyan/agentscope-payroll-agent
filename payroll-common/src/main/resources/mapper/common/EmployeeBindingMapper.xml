@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.EmployeeBindingMapper">
+
+    <resultMap id="bindingRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.EmployeeBindingMapper$BindingRow">
+        <constructor>
+            <arg column="user_id" javaType="_long"/>
+            <arg column="employee_id" javaType="java.lang.String"/>
+            <arg column="source" javaType="java.lang.String"/>
+            <arg column="revision" javaType="_long"/>
+            <arg column="bound_by" javaType="java.lang.Long"/>
+            <arg column="bound_at" javaType="java.time.LocalDateTime"/>
+            <arg column="updated_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="viewRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.EmployeeBindingMapper$ViewRow">
+        <constructor>
+            <arg column="user_id" javaType="_long"/>
+            <arg column="username" javaType="java.lang.String"/>
+            <arg column="display_name" javaType="java.lang.String"/>
+            <arg column="revision" javaType="java.lang.Long"/>
+            <arg column="employee_id" javaType="java.lang.String"/>
+            <arg column="employee_name" javaType="java.lang.String"/>
+            <arg column="department" javaType="java.lang.String"/>
+            <arg column="active" javaType="_boolean"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="bindingColumns">
+        user_id, employee_id, source, revision, bound_by, bound_at, updated_at
+    </sql>
+
+    <sql id="viewColumns">
+        u.user_id, u.username, u.display_name, u.active,
+        b.employee_id, b.revision, e.name AS employee_name, e.department
+    </sql>
+
+    <select id="find" resultMap="bindingRowMap">
+        SELECT <include refid="bindingColumns"/>
+        FROM account_employee_binding WHERE user_id = #{userId}
+    </select>
+
+    <select id="view" resultMap="viewRowMap">
+        SELECT <include refid="viewColumns"/>
+        FROM app_users u
+        LEFT JOIN account_employee_binding b ON b.user_id = u.user_id
+        LEFT JOIN employees e ON e.employee_id = b.employee_id
+        WHERE u.user_id = #{userId}
+    </select>
+
+    <select id="search" resultMap="viewRowMap">
+        SELECT <include refid="viewColumns"/>
+        FROM app_users u
+        LEFT JOIN account_employee_binding b ON b.user_id = u.user_id
+        LEFT JOIN employees e ON e.employee_id = b.employee_id
+        <if test="pattern != null">
+            WHERE LOWER(u.username) LIKE #{pattern}
+               OR LOWER(u.display_name) LIKE #{pattern}
+               OR LOWER(COALESCE(b.employee_id, '')) LIKE #{pattern}
+               OR LOWER(COALESCE(e.name, '')) LIKE #{pattern}
+        </if>
+        ORDER BY u.user_id LIMIT 200
+    </select>
+
+    <select id="userExists" resultType="_int">
+        SELECT 1 FROM app_users WHERE user_id = #{userId}
+    </select>
+
+    <select id="employeeActive" resultType="_int">
+        SELECT 1 FROM employees WHERE employee_id = #{employeeId} AND active = TRUE
+    </select>
+
+    <select id="ownerOf" resultType="java.lang.Long">
+        SELECT user_id FROM account_employee_binding WHERE employee_id = #{employeeId}
+    </select>
+
+    <insert id="insert">
+        INSERT INTO account_employee_binding
+            (user_id, employee_id, source, revision, bound_by, bound_at, updated_at)
+        VALUES (#{userId}, #{employeeId}, 'MANUAL', 1, #{actorUserId},
+            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    </insert>
+
+    <update id="update">
+        UPDATE account_employee_binding
+        SET employee_id = #{employeeId}, revision = #{nextRevision}, bound_by = #{actorUserId},
+            bound_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = #{userId} AND revision = #{revision}
+    </update>
+
+    <delete id="delete">
+        DELETE FROM account_employee_binding WHERE user_id = #{userId}
+    </delete>
+</mapper>

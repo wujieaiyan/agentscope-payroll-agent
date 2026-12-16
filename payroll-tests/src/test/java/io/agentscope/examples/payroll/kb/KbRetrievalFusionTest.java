@@ -510,7 +510,8 @@ class KbRetrievalFusionTest {
                         elasticsearch,
                         answers,
                         settings,
-                        rerankService);
+                        rerankService,
+                        null);
         return service.search(
                 SERIES_ID,
                 new RetrievalTestRequest(query, topK, null, false),

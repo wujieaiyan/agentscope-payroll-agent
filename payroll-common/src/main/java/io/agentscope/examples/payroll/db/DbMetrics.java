@@ -3,20 +3,18 @@ package io.agentscope.examples.payroll.db;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Metrics;
 import io.micrometer.core.instrument.Timer;
-import java.util.ArrayDeque;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.LongAdder;
 
 /**
- * 数据库层指标（P0-3 连接获取 + P0-9 Mapper 调用次数/语句耗时）。
+ * 数据库层指标（P0-9 Mapper 调用次数/语句耗时）；连接获取由 Hikari 的 Micrometer
+ * tracker 暴露为 {@code hikaricp.connections.acquire} 指标。
  *
  * <p>口径：
  *
  * <ul>
- *   <li>{@code payroll.db.connection.acquired}：{@link PayrollDatabase#connection()} 每次调用 +1；
  *   <li>{@code payroll.db.mapper.calls}：每条 Mapper 方法进入一次 +1，tag {@code statement=短名}；
  *   <li>{@code payroll.db.statement.duration}：同一入口的执行耗时，进程内保留最近 2048 次样本算 P95。
  * </ul>
@@ -26,35 +24,19 @@ import java.util.concurrent.atomic.LongAdder;
  */
 public final class DbMetrics {
 
-    public static final String CONNECTION_ACQUIRED = "payroll.db.connection.acquired";
     public static final String MAPPER_CALLS = "payroll.db.mapper.calls";
     public static final String STATEMENT_DURATION = "payroll.db.statement.duration";
 
     /** 每条语句保留的耗时样本数；覆盖一次基线测量的全部调用，超出后丢最旧样本。 */
     static final int STATEMENT_WINDOW = 2048;
 
-    private static final LongAdder CONNECTION_ACQUIRED_COUNT = new LongAdder();
     private static final LongAdder MAPPER_CALL_COUNT = new LongAdder();
     private static final Map<String, LongAdder> MAPPER_CALLS_BY_STATEMENT = new ConcurrentHashMap<>();
     private static final Map<String, Counter> MAPPER_COUNTERS = new ConcurrentHashMap<>();
     private static final Map<String, Timer> STATEMENT_TIMERS = new ConcurrentHashMap<>();
     private static final Map<String, StatementWindow> STATEMENT_WINDOWS = new ConcurrentHashMap<>();
 
-    private static final Counter CONNECTION_ACQUIRED_COUNTER =
-            Counter.builder(CONNECTION_ACQUIRED)
-                    .description("PayrollDatabase.connection() 调用次数")
-                    .register(Metrics.globalRegistry);
-
     private DbMetrics() {
-    }
-
-    public static void connectionAcquired() {
-        CONNECTION_ACQUIRED_COUNT.increment();
-        CONNECTION_ACQUIRED_COUNTER.increment();
-    }
-
-    public static long connectionAcquiredCount() {
-        return CONNECTION_ACQUIRED_COUNT.sum();
     }
 
     public static void mapperCalled(String statementId) {
@@ -98,30 +80,14 @@ public final class DbMetrics {
         return adder == null ? 0L : adder.sum();
     }
 
-    public static Map<String, Long> mapperCallsByStatement() {
-        Map<String, Long> snapshot = new java.util.TreeMap<>();
-        MAPPER_CALLS_BY_STATEMENT.forEach((key, value) -> snapshot.put(key, value.sum()));
-        return Map.copyOf(snapshot);
-    }
-
-    public static long statementCount(String statementId) {
-        StatementWindow window = STATEMENT_WINDOWS.get(statementId);
-        return window == null ? 0L : window.size();
-    }
-
     /** 最近 {@link #STATEMENT_WINDOW} 次样本的 P95（纳秒）；无样本返回 0。 */
     public static long statementP95Nanos(String statementId) {
         StatementWindow window = STATEMENT_WINDOWS.get(statementId);
         return window == null ? 0L : window.percentile(0.95);
     }
 
-    public static List<String> statementIds() {
-        return List.copyOf(new java.util.TreeSet<>(STATEMENT_WINDOWS.keySet()));
-    }
-
     /** 仅基线测量与诊断用：清零进程内计数与样本窗（Micrometer 侧保留单调递增）。 */
     public static void reset() {
-        CONNECTION_ACQUIRED_COUNT.reset();
         MAPPER_CALL_COUNT.reset();
         MAPPER_CALLS_BY_STATEMENT.clear();
         STATEMENT_WINDOWS.clear();

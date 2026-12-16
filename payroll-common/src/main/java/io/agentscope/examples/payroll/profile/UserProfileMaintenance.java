@@ -28,14 +28,6 @@ public final class UserProfileMaintenance implements AutoCloseable {
             UserProfileStore store,
             int retentionDays,
             int intervalMinutes,
-            boolean enabled) {
-        this(store, retentionDays, intervalMinutes, enabled, null);
-    }
-
-    public UserProfileMaintenance(
-            UserProfileStore store,
-            int retentionDays,
-            int intervalMinutes,
             boolean enabled,
             JobLeases leases) {
         this.store = store;

@@ -17,8 +17,11 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** G2 批量审批服务：补丁汇总、逐任务放行/打回、hash 漂移与重复决策。 */
+@Tag("integration")
 class DevApprovalServiceTest {
 
     private DevTaskStore tasks;
@@ -27,15 +30,16 @@ class DevApprovalServiceTest {
 
     @BeforeEach
     void setUp() {
-        PayrollDatabase database = PayrollDatabase.inMemory("dev-g2-" + System.nanoTime());
-        tasks = new DevTaskStore(database);
-        artifacts = new DevArtifactStore(database);
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("dev-g2-" + System.nanoTime());
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        tasks = mappers.devTaskStore();
+        artifacts = mappers.devArtifactStore();
         service =
                 new DevApprovalService(
                         tasks,
                         artifacts,
-                        new DevApprovalStore(database),
-                        new AuditService(PayrollMappers.forDatabase(database).auditStore(), 30));
+                        mappers.devApprovalStore(),
+                        new AuditService(mappers.auditStore(), 30));
         tasks.replacePlan(
                 "plan-g2",
                 List.of(

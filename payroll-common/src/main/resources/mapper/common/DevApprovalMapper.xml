@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.DevApprovalMapper">
+
+    <resultMap id="batchRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.DevApprovalMapper$BatchRow">
+        <constructor>
+            <arg column="batch_id" javaType="java.lang.String"/>
+            <arg column="plan_id" javaType="java.lang.String"/>
+            <arg column="summary" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="items_json" javaType="java.lang.String"/>
+            <arg column="decided_by" javaType="java.lang.String"/>
+            <arg column="note" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+            <arg column="decided_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="columns">
+        batch_id, plan_id, summary, status, items_json, decided_by, note, created_at, decided_at
+    </sql>
+
+    <insert id="create">
+        INSERT INTO dev_approval_batches
+            (batch_id, plan_id, summary, status, items_json, decided_by, note,
+             created_at, decided_at)
+        VALUES (#{batchId}, #{planId}, #{summary}, #{status}, #{itemsJson}, '', '', #{createdAt}, NULL)
+    </insert>
+
+    <select id="find" resultMap="batchRowMap">
+        SELECT <include refid="columns"/> FROM dev_approval_batches WHERE batch_id = #{batchId}
+    </select>
+
+    <select id="listByPlan" resultMap="batchRowMap">
+        SELECT <include refid="columns"/> FROM dev_approval_batches
+        WHERE plan_id = #{planId}
+        ORDER BY created_at DESC
+    </select>
+
+    <select id="listPendingByPlan" resultMap="batchRowMap">
+        SELECT <include refid="columns"/> FROM dev_approval_batches
+        WHERE plan_id = #{planId} AND status = 'pending'
+        ORDER BY created_at DESC
+    </select>
+
+    <!-- 仅 PENDING 可决策；返回 0 表示已被其他请求决策。 -->
+    <update id="decide">
+        UPDATE dev_approval_batches
+        SET status = #{status}, items_json = #{itemsJson}, decided_by = #{decidedBy},
+            note = #{note}, decided_at = #{decidedAt}
+        WHERE batch_id = #{batchId} AND status = 'pending'
+    </update>
+</mapper>

@@ -1,6 +1,6 @@
 package io.agentscope.examples.payroll.team;
 
-import io.agentscope.examples.payroll.db.H2AgentTeamStore;
+import io.agentscope.examples.payroll.db.JdbcAgentTeamStore;
 import io.agentscope.examples.payroll.domain.AgentRunRecord;
 import io.agentscope.examples.payroll.domain.AgentTeamRun;
 import io.agentscope.examples.payroll.support.JsonSupport;
@@ -16,9 +16,9 @@ public final class TeamAdminService {
     private static final int DEFAULT_LIMIT = 100;
 
     private final TeamSettings settings;
-    private final H2AgentTeamStore teamStore;
+    private final JdbcAgentTeamStore teamStore;
 
-    public TeamAdminService(TeamSettings settings, H2AgentTeamStore teamStore) {
+    public TeamAdminService(TeamSettings settings, JdbcAgentTeamStore teamStore) {
         this.settings = settings == null ? new TeamSettings(TeamMode.OFF, 0, 0, 0D) : settings;
         this.teamStore = teamStore;
     }

@@ -192,7 +192,8 @@ class KbRetrievalAdmissionTest {
                                         20,
                                         3,
                                         30),
-                                MAPPER));
+                                MAPPER),
+                        null);
         return service.search(
                 SERIES_ID,
                 new RetrievalTestRequest(query, 5, null, false, admissionThreshold, null),

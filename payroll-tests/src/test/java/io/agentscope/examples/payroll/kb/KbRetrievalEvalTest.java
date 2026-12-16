@@ -302,7 +302,8 @@ class KbRetrievalEvalTest {
                 elasticsearch,
                 answers,
                 settings(),
-                new KbRerankService(rerankSettings(), MAPPER));
+                new KbRerankService(rerankSettings(), MAPPER),
+                null);
     }
 
     private static KbConfigService configService() {

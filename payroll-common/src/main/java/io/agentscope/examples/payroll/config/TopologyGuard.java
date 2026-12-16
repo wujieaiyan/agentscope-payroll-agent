@@ -110,8 +110,8 @@ public class TopologyGuard implements ApplicationRunner {
         String url = environment.getProperty("payroll.db.url", "").trim();
         if (url.isEmpty()) {
             errors.add("数据源未配置（payroll.db.url / PAYROLL_DB_URL）");
-        } else if (url.toLowerCase(Locale.ROOT).startsWith("jdbc:h2:")) {
-            errors.add("生产环境禁止 H2 文件库（payroll.db.url / PAYROLL_DB_URL），请使用 MySQL");
+        } else if (!StartupGuard.isMysqlUrl(url)) {
+            errors.add("数据库 URL 必须为 MySQL 连接串（payroll.db.url / PAYROLL_DB_URL）");
         }
     }
 
@@ -145,17 +145,17 @@ public class TopologyGuard implements ApplicationRunner {
     }
 
     private void checkSecretKey(List<String> errors) {
-        String value = value("PAYROLL_SECRET_KEY", "");
+        String value = propertyOrEnv("payroll.model.secret-key", "PAYROLL_SECRET_KEY");
         if (value.isBlank()) {
-            errors.add("未配置 PAYROLL_SECRET_KEY（页面录入密钥的 AES-256-GCM 主密钥）");
+            errors.add("未配置 PAYROLL_SECRET_KEY / payroll.model.secret-key（页面录入密钥的 AES-256-GCM 主密钥）");
             return;
         }
         try {
             if (Base64.getDecoder().decode(value.trim()).length != 32) {
-                errors.add("PAYROLL_SECRET_KEY 必须是 Base64 编码的 32 字节密钥");
+                errors.add("PAYROLL_SECRET_KEY / payroll.model.secret-key 必须是 Base64 编码的 32 字节密钥");
             }
         } catch (IllegalArgumentException e) {
-            errors.add("PAYROLL_SECRET_KEY 必须是 Base64 编码的 32 字节密钥");
+            errors.add("PAYROLL_SECRET_KEY / payroll.model.secret-key 必须是 Base64 编码的 32 字节密钥");
         }
     }
 

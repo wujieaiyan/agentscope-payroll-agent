@@ -5,9 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.examples.payroll.agent.QuestionTools;
-import io.agentscope.examples.payroll.db.H2ActionProposalStore;
-import io.agentscope.examples.payroll.db.H2ChatStore;
+import io.agentscope.examples.payroll.db.JdbcActionProposalStore;
+import io.agentscope.examples.payroll.db.JdbcChatStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.ActionProposal;
 import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.domain.ChatMessage;
@@ -25,15 +26,18 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class ActionProposalServiceTest {
 
     private static final long USER = 7L;
     private static final long OTHER_USER = 8L;
     private static final long SESSION = 1001L;
 
-    private H2ChatStore chatStore;
-    private H2ActionProposalStore proposals;
+    private JdbcChatStore chatStore;
+    private JdbcActionProposalStore proposals;
     private DefaultActionExecutor executor;
     private ActionProposalService service;
     private AtomicInteger executions;
@@ -41,9 +45,10 @@ class ActionProposalServiceTest {
     @BeforeEach
     void setUp() {
         PayrollDatabase database =
-                PayrollDatabase.inMemory("action-proposal-" + System.nanoTime());
-        chatStore = new H2ChatStore(database);
-        proposals = new H2ActionProposalStore(database);
+                MySqlTestDatabase.openDatabase("action-proposal-" + System.nanoTime());
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        chatStore = mappers.chatStore();
+        proposals = mappers.actionProposalStore();
         executions = new AtomicInteger();
         executor =
                 new DefaultActionExecutor(

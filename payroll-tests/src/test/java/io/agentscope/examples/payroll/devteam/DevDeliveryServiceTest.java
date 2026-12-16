@@ -34,8 +34,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** G3 交付：冻结补丁、PR 描述、本地建分支/commit、漂移与驳回。 */
+@Tag("integration")
 class DevDeliveryServiceTest {
 
     private static final String PLAN = "plan-g3";
@@ -51,24 +54,25 @@ class DevDeliveryServiceTest {
     @BeforeEach
     void setUp() throws IOException {
         projectRoot = initRepo(temp.resolve("project"));
-        PayrollDatabase database = PayrollDatabase.inMemory("dev-g3-" + System.nanoTime());
-        DevTaskStore tasks = new DevTaskStore(database);
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("dev-g3-" + System.nanoTime());
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        DevTaskStore tasks = mappers.devTaskStore();
         tasks.replacePlan(
                 PLAN,
                 List.of(
                         task("n1", "后端实现", "impl-agent"),
                         task("n2", "前端实现", "fe-agent")));
-        artifacts = new DevArtifactStore(database);
-        AuditService audit = new AuditService(PayrollMappers.forDatabase(database).auditStore(), 30);
+        artifacts = mappers.devArtifactStore();
+        AuditService audit = new AuditService(mappers.auditStore(), 30);
         approvals =
                 new DevApprovalService(
-                        tasks, artifacts, new DevApprovalStore(database), audit);
+                        tasks, artifacts, mappers.devApprovalStore(), audit);
         service =
                 new DevDeliveryService(
                         tasks,
                         artifacts,
                         approvals,
-                        new DevDeliveryStore(database),
+                        mappers.devDeliveryStore(),
                         projectRoot,
                         temp.resolve("work"),
                         audit);

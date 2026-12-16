@@ -1,7 +1,7 @@
 package io.agentscope.examples.payroll.team;
 
-import io.agentscope.examples.payroll.db.H2AgentTeamStore;
-import io.agentscope.examples.payroll.db.H2ChatStore;
+import io.agentscope.examples.payroll.db.JdbcAgentTeamStore;
+import io.agentscope.examples.payroll.db.JdbcChatStore;
 import io.agentscope.examples.payroll.domain.AgentDefinition;
 import io.agentscope.examples.payroll.domain.AgentRunRecord;
 import io.agentscope.examples.payroll.domain.AgentTeamRun;
@@ -39,8 +39,8 @@ public final class ShadowTeamService implements ShadowEvaluator, AutoCloseable {
     private static final long EXECUTION_TIMEOUT_SECONDS = 300L;
 
     private final TeamSettings settings;
-    private final H2AgentTeamStore teamStore;
-    private final H2ChatStore chatStore;
+    private final JdbcAgentTeamStore teamStore;
+    private final JdbcChatStore chatStore;
     private final PayrollChatFactory chatFactory;
     private final TeamPlanPipeline pipeline;
     private final Random random;
@@ -50,8 +50,8 @@ public final class ShadowTeamService implements ShadowEvaluator, AutoCloseable {
 
     public ShadowTeamService(
             TeamSettings settings,
-            H2AgentTeamStore teamStore,
-            H2ChatStore chatStore,
+            JdbcAgentTeamStore teamStore,
+            JdbcChatStore chatStore,
             AgentStatsService statsService,
             Supplier<List<AgentDefinition>> catalogSupplier,
             PayrollChatFactory chatFactory) {
@@ -68,8 +68,8 @@ public final class ShadowTeamService implements ShadowEvaluator, AutoCloseable {
 
     public ShadowTeamService(
             TeamSettings settings,
-            H2AgentTeamStore teamStore,
-            H2ChatStore chatStore,
+            JdbcAgentTeamStore teamStore,
+            JdbcChatStore chatStore,
             AgentStatsService statsService,
             Supplier<List<AgentDefinition>> catalogSupplier,
             PayrollChatFactory chatFactory,

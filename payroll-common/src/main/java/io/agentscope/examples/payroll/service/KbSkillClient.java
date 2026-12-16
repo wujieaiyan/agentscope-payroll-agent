@@ -55,13 +55,20 @@ public final class KbSkillClient implements KbSkillGateway {
         this.requestTimeout = Duration.ofSeconds(15);
     }
 
-    /** 从环境变量装配；未配置内部令牌时知识库工具整体关闭，不影响薪酬工具。 */
+    /** 从配置值装配；未配置内部令牌时知识库工具整体关闭，不影响薪酬工具。 */
+    public static KbSkillGateway of(boolean enabled, String urlsCsv, String token) {
+        List<String> urls =
+                urlsCsv == null || urlsCsv.isBlank() ? List.of() : List.of(urlsCsv.split(","));
+        return new KbSkillClient(urls, token, enabled);
+    }
+
+    /** 从环境变量装配（未接入 Spring 配置时的回退）。 */
     public static KbSkillGateway fromEnvironment() {
         boolean enabled =
                 !"false".equalsIgnoreCase(env("PAYROLL_KB_SKILL_ENABLED", "true").trim());
         String urls = env("PAYROLL_WEB_NODE_URLS", "http://127.0.0.1:8080");
         String token = env("PAYROLL_AGENT_RUNTIME_TOKEN", "");
-        return new KbSkillClient(List.of(urls.split(",")), token, enabled);
+        return of(enabled, urls, token);
     }
 
     @Override

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import io.agentscope.examples.payroll.config.StartupGuard;
 import io.agentscope.examples.payroll.db.mapper.fixture.DepartmentProbeInsert;
 import io.agentscope.examples.payroll.db.mapper.fixture.DepartmentProbeMapper;
 import io.agentscope.examples.payroll.db.mapper.fixture.LeaseProbeMapper;
@@ -30,7 +31,7 @@ import org.springframework.dao.DuplicateKeyException;
  *
  * <p>默认跳过，避免 CI / 离线构建依赖数据库；运行方式：
  * {@code mvn -o -B -pl payroll-tests -am test -Dtest=MySQLGateTest -Dpayroll.gate.mysql=true}。
- * 连接参数取 {@code PAYROLL_DB_URL/USER/PASSWORD}，缺省与 {@code application-mysql.yml}
+ * 连接参数取 {@code PAYROLL_DB_URL/USER/PASSWORD}，缺省与 {@code application-common.yml}
  * 的本地开发默认值一致。探针行（审计、用量、租约、部门）在 finally 里按唯一令牌删除。
  */
 class MySQLGateTest {
@@ -60,7 +61,9 @@ class MySQLGateTest {
         String leaseJob = token + "-lease";
         String department = token + "-dept";
         try {
-            assertTrue(database.isMysql(), "闸门必须连 MySQL，实际：" + database.url());
+            assertTrue(
+                    StartupGuard.isMysqlUrl(database.url()),
+                    "闸门必须连 MySQL，实际：" + database.url());
 
             PayrollMappers mappers = PayrollMappers.withProbes(database, LEASE_XML, DEPARTMENT_XML);
             long auditId = auditWriteAndPage(mappers, token);
@@ -83,7 +86,7 @@ class MySQLGateTest {
     }
 
     private static long auditWriteAndPage(PayrollMappers mappers, String token) {
-        H2AuditStore store = mappers.auditStore();
+        JdbcAuditStore store = mappers.auditStore();
         long first = store.insert(audit(token, "first"));
         store.insert(audit(token, "second"));
         store.insert(audit(token, "third"));
@@ -100,7 +103,7 @@ class MySQLGateTest {
     }
 
     private static long usageWriteAndRead(PayrollMappers mappers, String token) {
-        H2LlmUsageStore store = mappers.llmUsageStore();
+        JdbcLlmUsageStore store = mappers.llmUsageStore();
         long id = store.insert(usage(token));
         assertTrue(id > 0, "MySQL 未回填 llm_usage 自增主键");
         List<LlmUsageRecord> rows =
@@ -164,7 +167,7 @@ class MySQLGateTest {
     }
 
     private static void deleteByColumn(PayrollDatabase database, String sql, String value) {
-        try (Connection connection = database.connection();
+        try (Connection connection = database.dataSource().getConnection();
                 PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, value);
             statement.executeUpdate();

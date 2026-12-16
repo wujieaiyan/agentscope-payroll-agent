@@ -174,7 +174,7 @@ public final class ExcelExporter {
             {"导出时间", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))},
             {"金额口径", "所有金额由确定性核算引擎计算，累计预扣个税按年度累计口径"},
             {"邮件口径", "SIMULATED_SUCCESS 表示为 dry-run 模拟发送，未连接真实 SMTP，未真实投递"},
-            {"数据来源", "H2 本地库：员工、考勤、考核、城市政策与浮动薪酬"}
+            {"数据来源", "MySQL 数据库：员工、考勤、考核、城市政策与浮动薪酬"}
         };
         for (int i = 0; i < lines.length; i++) {
             Row row = sheet.createRow(i);

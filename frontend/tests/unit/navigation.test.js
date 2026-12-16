@@ -64,6 +64,13 @@ describe('按权限生成菜单', () => {
     expect(paths(menuFromRoutes(routes, permissions, { prompt: false }))).not.toContain('/platform/prompts');
     expect(paths(menuFromRoutes(routes, permissions, { prompt: true }))).toContain('/platform/prompts');
   });
+
+  it('运行监控同时受 ops:read 与开关控制', () => {
+    const permissions = has(['ops:read']);
+    expect(paths(menuFromRoutes(routes, permissions, { ops: false }))).not.toContain('/platform/ops');
+    expect(paths(menuFromRoutes(routes, permissions, { ops: true }))).toContain('/platform/ops');
+    expect(paths(menuFromRoutes(routes, has([]), { ops: true }))).not.toContain('/platform/ops');
+  });
 });
 
 describe('审计工作台归属', () => {

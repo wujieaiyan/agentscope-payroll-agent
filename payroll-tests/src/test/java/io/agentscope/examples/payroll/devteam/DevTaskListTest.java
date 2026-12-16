@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.core.type.TypeReference;
 import io.agentscope.examples.payroll.db.DevArtifactStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.support.JsonSupport;
 import io.agentscope.examples.payroll.team.TeamIntent;
 import io.agentscope.examples.payroll.team.TeamPlan;
@@ -16,15 +17,21 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** P0-4：计划 → tasks.json → 产物库，依赖、产物与验收都能往返读取。 */
+@Tag("integration")
 class DevTaskListTest {
 
     private DevArtifactStore store;
 
     @BeforeEach
     void setUp() {
-        store = new DevArtifactStore(PayrollDatabase.inMemory("dev-task-list-" + System.nanoTime()));
+        store =
+                PayrollMappers.forDatabase(
+                                MySqlTestDatabase.openDatabase("dev-task-list-" + System.nanoTime()))
+                        .devArtifactStore();
     }
 
     @Test

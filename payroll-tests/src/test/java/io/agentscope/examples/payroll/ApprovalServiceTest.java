@@ -4,9 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.agentscope.examples.payroll.db.H2ApprovalStore;
-import io.agentscope.examples.payroll.db.H2PayrollRunStore;
+import io.agentscope.examples.payroll.db.JdbcApprovalStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
+import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AttendanceSummary;
 import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.domain.PayrollApprovalEvent;
@@ -30,7 +30,10 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class ApprovalServiceTest {
 
     private static final AuthUser SUBMITTER =
@@ -41,17 +44,18 @@ class ApprovalServiceTest {
     private PayrollDatabase database;
     private PayrollServices services;
     private PayrollRunService runService;
-    private H2ApprovalStore approvalStore;
+    private JdbcApprovalStore approvalStore;
     private ApprovalService approvalService;
 
     @BeforeEach
     void setUp() throws IOException {
-        database = PayrollDatabase.inMemory("approval-" + UUID.randomUUID());
+        database = MySqlTestDatabase.openDatabase("approval-" + UUID.randomUUID());
         Path outputDir = Files.createTempDirectory("payroll-approval-");
         services = PayrollServices.forDatabase(database, outputDir);
         runService = services.runService();
-        approvalStore = new H2ApprovalStore(database);
-        approvalService = new ApprovalService(approvalStore, new H2PayrollRunStore(database));
+        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        approvalStore = mappers.approvalStore();
+        approvalService = new ApprovalService(approvalStore, mappers.payrollRunStore());
     }
 
     @Test
@@ -169,7 +173,7 @@ class ApprovalServiceTest {
     @DisplayName("部门审批链优先于全局审批链")
     void prefersDepartmentFlow() {
         approvalStore.createFlow(
-                new H2ApprovalStore.FlowDraft(
+                new JdbcApprovalStore.FlowDraft(
                         "研发部审批链",
                         "DEPARTMENT",
                         "研发部",
@@ -233,7 +237,7 @@ class ApprovalServiceTest {
                 "SELECT result_json FROM payroll_details WHERE run_id = ? AND employee_id = ?";
         String update =
                 "UPDATE payroll_details SET result_json = ? WHERE run_id = ? AND employee_id = ?";
-        try (Connection connection = database.connection();
+        try (Connection connection = database.dataSource().getConnection();
                 PreparedStatement query = connection.prepareStatement(select);
                 PreparedStatement statement = connection.prepareStatement(update)) {
             query.setLong(1, runId);

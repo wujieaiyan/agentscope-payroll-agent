@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.KbDirectoryMapper">
+
+    <resultMap id="directoryRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbDirectoryMapper$DirectoryRow">
+        <constructor>
+            <arg column="directory_id" javaType="_long"/>
+            <arg column="series_id" javaType="_long"/>
+            <arg column="parent_id" javaType="java.lang.Long"/>
+            <arg column="name" javaType="java.lang.String"/>
+            <arg column="dir_path" javaType="java.lang.String"/>
+            <arg column="dir_depth" javaType="_int"/>
+            <arg column="is_root" javaType="_boolean"/>
+            <arg column="sort_order" javaType="_int"/>
+            <arg column="created_by" javaType="_long"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+            <arg column="updated_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="directoryColumns">
+        directory_id, series_id, parent_id, name, dir_path, dir_depth, is_root,
+        sort_order, created_by, created_at, updated_at
+    </sql>
+
+    <select id="findBySeries" resultMap="directoryRowMap">
+        SELECT <include refid="directoryColumns"/>
+        FROM kb_directory WHERE series_id = #{seriesId}
+        ORDER BY is_root DESC, dir_depth, sort_order, name
+    </select>
+
+    <select id="findById" resultMap="directoryRowMap">
+        SELECT <include refid="directoryColumns"/>
+        FROM kb_directory WHERE directory_id = #{directoryId} AND series_id = #{seriesId}
+    </select>
+
+    <select id="findRoot" resultMap="directoryRowMap">
+        SELECT <include refid="directoryColumns"/>
+        FROM kb_directory WHERE series_id = #{seriesId} AND is_root = TRUE LIMIT 1
+    </select>
+
+    <select id="findChildren" resultMap="directoryRowMap">
+        SELECT <include refid="directoryColumns"/>
+        FROM kb_directory
+        WHERE series_id = #{seriesId}
+        <choose>
+            <when test="parentId == null">
+                AND parent_id IS NULL
+            </when>
+            <otherwise>
+                AND parent_id = #{parentId}
+            </otherwise>
+        </choose>
+        ORDER BY sort_order, name
+    </select>
+
+    <select id="findByPathPrefix" resultMap="directoryRowMap">
+        SELECT <include refid="directoryColumns"/>
+        FROM kb_directory WHERE series_id = #{seriesId} AND dir_path LIKE #{pattern}
+    </select>
+
+    <select id="countSiblings" resultType="_int">
+        SELECT COUNT(*) FROM kb_directory WHERE series_id = #{seriesId} AND name = #{name}
+        <choose>
+            <when test="parentId == null">
+                AND parent_id IS NULL
+            </when>
+            <otherwise>
+                AND parent_id = #{parentId}
+            </otherwise>
+        </choose>
+        <if test="excludeId != null">
+            AND directory_id &lt;&gt; #{excludeId}
+        </if>
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="directoryId" keyColumn="directory_id">
+        INSERT INTO kb_directory
+            (series_id, parent_id, name, dir_path, dir_depth, is_root, sort_order,
+             created_by, created_at, updated_at)
+        VALUES (#{seriesId}, #{parentId,jdbcType=BIGINT}, #{name}, #{path}, #{depth},
+            #{root}, #{sortOrder}, #{createdBy}, #{createdAt}, #{updatedAt})
+    </insert>
+
+    <update id="rename">
+        UPDATE kb_directory SET name = #{name}, sort_order = #{sortOrder},
+            updated_at = #{updatedAt}
+        WHERE directory_id = #{directoryId}
+    </update>
+
+    <update id="move">
+        UPDATE kb_directory SET parent_id = #{parentId,jdbcType=BIGINT},
+            dir_path = #{path}, dir_depth = #{depth}, sort_order = #{sortOrder},
+            updated_at = #{updatedAt}
+        WHERE directory_id = #{directoryId}
+    </update>
+
+    <update id="updatePath">
+        UPDATE kb_directory SET dir_path = #{path}, dir_depth = #{depth},
+            updated_at = #{updatedAt}
+        WHERE directory_id = #{directoryId}
+    </update>
+
+    <delete id="delete">
+        DELETE FROM kb_directory WHERE directory_id = #{directoryId}
+    </delete>
+
+    <delete id="deleteBySeries">
+        DELETE FROM kb_directory WHERE series_id = #{seriesId}
+    </delete>
+</mapper>

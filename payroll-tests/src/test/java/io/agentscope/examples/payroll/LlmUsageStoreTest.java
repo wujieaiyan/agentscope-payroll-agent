@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.agentscope.examples.payroll.db.H2LlmUsageStore;
+import io.agentscope.examples.payroll.db.JdbcLlmUsageStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
 import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.service.LlmUsageService;
@@ -18,17 +18,20 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class LlmUsageStoreTest {
 
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 20, 12, 0);
 
-    private H2LlmUsageStore store;
+    private JdbcLlmUsageStore store;
     private LlmUsageService service;
 
     @BeforeEach
     void setUp() {
-        store = PayrollMappers.forDatabase(PayrollDatabase.inMemory("usage-" + System.nanoTime())).llmUsageStore();
+        store = PayrollMappers.forDatabase(MySqlTestDatabase.openDatabase("usage-" + System.nanoTime())).llmUsageStore();
         service = new LlmUsageService(store);
     }
 

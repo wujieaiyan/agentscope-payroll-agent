@@ -2,7 +2,7 @@ package io.agentscope.examples.payroll.kb;
 
 import io.agentscope.examples.payroll.agent.KbQueryTools;
 import io.agentscope.examples.payroll.agent.KbTools;
-import io.agentscope.examples.payroll.db.H2AdminRepository;
+import io.agentscope.examples.payroll.db.JdbcAdminRepository;
 import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.domain.Department;
 import io.agentscope.examples.payroll.domain.PayrollException;
@@ -88,7 +88,9 @@ public class KbSkillService {
     private final KbPermissionService permissionService;
     private final KbRetrievalService retrievalService;
     private final KbEmbeddingService embeddingService;
-    private final H2AdminRepository adminRepository;
+    private final KbFaqService faqService;
+    private final KbFaqSettings faqSettings;
+    private final JdbcAdminRepository adminRepository;
     private final java.util.concurrent.ExecutorService kbSearchExecutor;
 
     private final int autoMaxSeries;
@@ -105,7 +107,9 @@ public class KbSkillService {
             KbPermissionService permissionService,
             KbRetrievalService retrievalService,
             KbEmbeddingService embeddingService,
-            H2AdminRepository adminRepository,
+            KbFaqService faqService,
+            KbFaqSettings faqSettings,
+            JdbcAdminRepository adminRepository,
             @org.springframework.beans.factory.annotation.Qualifier("kbSearchExecutor")
                     java.util.concurrent.ExecutorService kbSearchExecutor,
             @Value("${payroll.kb.chat.auto-max-series:5}") int autoMaxSeries,
@@ -120,6 +124,8 @@ public class KbSkillService {
         this.permissionService = permissionService;
         this.retrievalService = retrievalService;
         this.embeddingService = embeddingService;
+        this.faqService = faqService;
+        this.faqSettings = faqSettings;
         this.adminRepository = adminRepository;
         this.kbSearchExecutor = kbSearchExecutor;
         this.autoMaxSeries = Math.max(1, Math.min(autoMaxSeries, MAX_SEARCH_SERIES));
@@ -279,6 +285,47 @@ public class KbSkillService {
             throw new PayrollForbiddenException("无权检索所选知识库");
         }
 
+        // FAQ 高置信直出：权限解析之后、查询嵌入之前；mode=off 不产生额外查询。
+        String faqMatchSource = null;
+        String faqResult = null;
+        if (!faqSettings.off()) {
+            String original = rawArg(args, "original_query");
+            String faqInput;
+            boolean tooLong = false;
+            if (original != null && !original.trim().isEmpty()) {
+                faqMatchSource = "ORIGINAL";
+                String trimmedOriginal = original.trim();
+                if (trimmedOriginal.length() > 500) {
+                    tooLong = true;
+                    faqInput = null;
+                } else {
+                    faqInput = trimmedOriginal;
+                }
+            } else {
+                faqMatchSource = "QUERY_FALLBACK";
+                faqInput = query;
+            }
+            if (tooLong) {
+                faqService.recordResult("too_long", faqMatchSource, System.nanoTime());
+                faqResult = "too_long";
+            } else {
+                try {
+                    KbFaqService.MatchOutcome outcome =
+                            faqService.matchWithMetrics(targets, faqInput, faqMatchSource);
+                    faqResult = outcome.result();
+                    if (faqSettings.on() && outcome.hit()) {
+                        return faqOutcome(query, outcome, faqMatchSource, targets, denied, started);
+                    }
+                } catch (RuntimeException e) {
+                    log.warn(
+                            "[知识库][FAQ] 匹配异常，回落检索：matchSource={}，error={}",
+                            faqMatchSource,
+                            e.getClass().getSimpleName());
+                    faqResult = "error";
+                }
+            }
+        }
+
         // 多库检索共用同一次查询嵌入，避免按库重复调用嵌入服务。
         KbEmbeddingService.Embedding queryEmbedding = embeddingService.embedQuery(query);
         List<SeriesOutcome> outcomes =
@@ -393,6 +440,10 @@ public class KbSkillService {
         }
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("query", query);
+        if (faqMatchSource != null) {
+            data.put("faq_matched", false);
+            data.put("match_source", faqMatchSource);
+        }
         data.put("results", results);
         data.put("denied_series", denied);
         data.put("truncated", truncated);
@@ -435,6 +486,62 @@ public class KbSkillService {
         if (degraded) {
             diagnostics.put("degraded_series", degradedSeries);
         }
+        if (faqMatchSource != null) {
+            diagnostics.put("match_source", faqMatchSource);
+            diagnostics.put("result", faqResult);
+        }
+        data.put("diagnostics", diagnostics);
+        return data;
+    }
+
+    private static Map<String, Object> faqOutcome(
+            String query,
+            KbFaqService.MatchOutcome outcome,
+            String matchSource,
+            List<KbModels.Series> targets,
+            List<Long> denied,
+            long started) {
+        KbModels.Faq faq = outcome.faq();
+        String seriesName =
+                targets.stream()
+                        .filter(series -> series.id() == faq.seriesId())
+                        .map(KbModels.Series::name)
+                        .findFirst()
+                        .orElse("");
+        Map<String, Object> hit = new LinkedHashMap<>();
+        hit.put("chunk_id", 0);
+        hit.put("document_id", 0);
+        hit.put("faq_id", faq.id());
+        hit.put("source_type", "FAQ");
+        hit.put("question", faq.question());
+        hit.put("document_name", "常见问题");
+        hit.put("title_path", faq.question());
+        hit.put("content", faq.answer());
+        hit.put("score", outcome.score());
+        hit.put("relevance", outcome.score());
+        hit.put(
+                "routes",
+                List.of("fuzzy".equals(outcome.result()) ? "FAQ_FUZZY" : "FAQ_EXACT"));
+        hit.put("point_id", "K1");
+        Map<String, Object> library = new LinkedHashMap<>();
+        library.put("series_id", faq.seriesId());
+        library.put("series_name", seriesName);
+        library.put("hits", List.of(hit));
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("query", query);
+        data.put("faq_matched", true);
+        data.put("match_source", matchSource);
+        data.put("results", List.of(library));
+        data.put("denied_series", new ArrayList<>(denied));
+        data.put("truncated", false);
+        data.put("degraded", false);
+        Map<String, Object> diagnostics = new LinkedHashMap<>();
+        diagnostics.put("engine", "FAQ");
+        diagnostics.put("match_type", outcome.matchType());
+        diagnostics.put("match_source", matchSource);
+        diagnostics.put("faq_id", faq.id());
+        diagnostics.put("score", outcome.score());
+        diagnostics.put("took_ms", System.currentTimeMillis() - started);
         data.put("diagnostics", diagnostics);
         return data;
     }
@@ -762,6 +869,11 @@ public class KbSkillService {
         }
         String text = String.valueOf(value).trim();
         return text.isEmpty() ? null : text;
+    }
+
+    private static String rawArg(Map<String, Object> args, String name) {
+        Object value = args.get(name);
+        return value == null ? null : String.valueOf(value);
     }
 
     private static long longArg(Map<String, Object> args, String name) {

@@ -18,6 +18,9 @@ export async function api(path, options = {}) {
     init.headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(options.body);
   }
+  if (options.signal) {
+    init.signal = options.signal;
+  }
   const response = await fetch(path, init);
   if (response.status === 401) {
     if (!path.startsWith('/api/auth/')) {

@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.ChatTurnMapper">
+
+    <resultMap id="turnMap"
+               type="io.agentscope.examples.payroll.db.mapper.ChatTurnMapper$TurnRow">
+        <constructor>
+            <arg column="turn_id" javaType="java.lang.String"/>
+            <arg column="session_id" javaType="_long"/>
+            <arg column="user_id" javaType="_long"/>
+            <arg column="user_message_id" javaType="_long"/>
+            <arg column="assistant_message_id" javaType="_long"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="owner_node" javaType="java.lang.String"/>
+            <arg column="fencing_token" javaType="_long"/>
+            <arg column="last_seq" javaType="_long"/>
+            <arg column="error_message" javaType="java.lang.String"/>
+            <arg column="started_at" javaType="java.time.LocalDateTime"/>
+            <arg column="updated_at" javaType="java.time.LocalDateTime"/>
+            <arg column="heartbeat_at" javaType="java.time.LocalDateTime"/>
+            <arg column="deadline_at" javaType="java.time.LocalDateTime"/>
+            <arg column="finished_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="turnColumns">
+        turn_id, session_id, user_id, user_message_id, assistant_message_id,
+        status, owner_node, fencing_token, last_seq, error_message,
+        started_at, updated_at, heartbeat_at, deadline_at, finished_at
+    </sql>
+
+    <insert id="insertTurn">
+        INSERT INTO chat_turns (turn_id, session_id, user_id, user_message_id,
+            assistant_message_id, status, owner_node, fencing_token, last_seq,
+            error_message, started_at, updated_at, heartbeat_at, deadline_at,
+            finished_at, client_request_id)
+        VALUES (#{turnId}, #{sessionId}, #{userId}, #{userMessageId},
+            #{assistantMessageId}, #{status}, #{ownerNode}, #{fencingToken}, #{lastSeq},
+            #{errorMessage}, #{startedAt}, #{updatedAt}, #{heartbeatAt}, #{deadlineAt},
+            #{finishedAt}, #{clientRequestId,jdbcType=VARCHAR})
+    </insert>
+
+    <select id="findByRequestId" resultMap="turnMap">
+        SELECT <include refid="turnColumns"/>
+        FROM chat_turns
+        WHERE session_id = #{sessionId} AND client_request_id = #{clientRequestId}
+    </select>
+
+    <select id="find" resultMap="turnMap">
+        SELECT <include refid="turnColumns"/>
+        FROM chat_turns
+        WHERE turn_id = #{turnId}
+    </select>
+
+    <select id="findRunning" resultMap="turnMap">
+        SELECT <include refid="turnColumns"/>
+        FROM chat_turns
+        WHERE session_id = #{sessionId} AND status = 'RUNNING'
+        ORDER BY started_at DESC
+        LIMIT 1
+    </select>
+
+    <select id="recent" resultMap="turnMap">
+        SELECT <include refid="turnColumns"/>
+        FROM chat_turns
+        WHERE session_id = #{sessionId}
+        ORDER BY started_at DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="maxFencing" resultType="_long">
+        SELECT COALESCE(MAX(fencing_token), 0) FROM chat_turns WHERE session_id = #{sessionId}
+    </select>
+
+    <update id="incrementFencing">
+        UPDATE chat_fencing
+        SET fencing_token =
+            CASE WHEN fencing_token &lt; #{floor} THEN #{floor} + 1 ELSE fencing_token + 1 END
+        WHERE session_id = #{sessionId}
+    </update>
+
+    <insert id="insertFencing">
+        INSERT INTO chat_fencing (session_id, fencing_token) VALUES (#{sessionId}, #{token})
+    </insert>
+
+    <select id="readFencing" resultType="java.lang.Long">
+        SELECT fencing_token FROM chat_fencing WHERE session_id = #{sessionId}
+    </select>
+
+    <update id="updateLastSeq">
+        UPDATE chat_turns SET last_seq = #{seq}, updated_at = #{now}
+        WHERE turn_id = #{turnId} AND status = 'RUNNING' AND fencing_token = #{fencingToken}
+    </update>
+
+    <update id="finish">
+        UPDATE chat_turns
+        SET status = #{status}, assistant_message_id = #{assistantMessageId},
+            error_message = #{errorMessage}, updated_at = #{now}, finished_at = #{now}
+        WHERE turn_id = #{turnId} AND status = 'RUNNING' AND fencing_token = #{fencingToken}
+    </update>
+
+    <update id="heartbeat">
+        UPDATE chat_turns SET heartbeat_at = #{now}, updated_at = #{now}
+        WHERE turn_id = #{turnId} AND status = 'RUNNING' AND fencing_token = #{fencingToken}
+    </update>
+
+    <select id="findStaleRunning" resultMap="turnMap">
+        SELECT <include refid="turnColumns"/>
+        FROM chat_turns
+        WHERE status = 'RUNNING'
+          AND COALESCE(heartbeat_at, updated_at) &lt; #{cutoff}
+        ORDER BY started_at ASC
+        LIMIT #{limit}
+    </select>
+
+    <update id="expireOrphanedRunning">
+        UPDATE chat_turns
+        SET status = 'EXPIRED', error_message = #{reason}, updated_at = #{now}, finished_at = #{now}
+        WHERE status = 'RUNNING'
+          AND (user_message_id = 0
+               OR NOT EXISTS (SELECT 1 FROM chat_messages m
+                              WHERE m.message_id = chat_turns.user_message_id))
+    </update>
+
+    <update id="expireStale">
+        UPDATE chat_turns
+        SET status = 'EXPIRED', error_message = #{reason}, updated_at = #{now}, finished_at = #{now}
+        WHERE status = 'RUNNING' AND COALESCE(heartbeat_at, updated_at) &lt; #{cutoff}
+    </update>
+
+    <update id="expireOverdueRunning">
+        UPDATE chat_turns
+        SET status = 'EXPIRED', error_message = #{reason}, updated_at = #{now}, finished_at = #{now}
+        WHERE status = 'RUNNING' AND deadline_at IS NOT NULL AND deadline_at &lt; #{now}
+    </update>
+
+    <delete id="cleanup">
+        DELETE FROM chat_turns WHERE started_at &lt; #{cutoff}
+    </delete>
+
+    <delete id="deleteBySession">
+        DELETE FROM chat_turns WHERE session_id = #{sessionId}
+    </delete>
+</mapper>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.SkillCreationOriginMapper">
+
+    <resultMap id="originRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.SkillCreationOriginMapper$OriginRow">
+        <constructor>
+            <arg column="skill_id" javaType="java.lang.String"/>
+            <arg column="created_from" javaType="java.lang.String"/>
+            <arg column="created_by" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findAll" resultMap="originRowMap">
+        SELECT skill_id, created_from, created_by, created_at FROM skill_creation_origin
+        ORDER BY skill_id
+    </select>
+
+    <!-- 重复记录覆盖模板与操作者，并把创建时间刷成最近一次；created_at 只在 upsert 时写。 -->
+    <insert id="upsert">
+        INSERT INTO skill_creation_origin (skill_id, created_from, created_by)
+        VALUES (#{skillId}, #{templateId}, #{operator,jdbcType=VARCHAR})
+        ON DUPLICATE KEY UPDATE created_from = VALUES(created_from),
+                                created_by = VALUES(created_by),
+                                created_at = CURRENT_TIMESTAMP
+    </insert>
+
+    <delete id="delete">
+        DELETE FROM skill_creation_origin WHERE skill_id = #{skillId}
+    </delete>
+</mapper>
