@@ -28,6 +28,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.core.env.Environment;
+import org.springframework.session.web.http.SessionRepositoryFilter;
 
 /**
  * Web 后端装配：本节点只负责鉴权、会话与管理台接口，模型执行全部交给 agent 运行期。
@@ -100,7 +101,9 @@ public class PayrollBackendConfiguration {
         FilterRegistrationBean<AuditFilter> registration =
                 new FilterRegistrationBean<>(new AuditFilter(auditService, authService));
         registration.addUrlPatterns("/api/*");
-        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
+        // 必须晚于 Spring Session 的 SessionRepositoryFilter，否则 Redis 会话下从原始请求解析不到用户，
+        // 审计 actor 与写操作者（operator）都会变成空值。
+        registration.setOrder(SessionRepositoryFilter.DEFAULT_ORDER + 10);
         return registration;
     }
 
