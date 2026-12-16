@@ -31,11 +31,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /**
  * 技能落库写路径（T-04）：版本只跟正文走、三个 {@code resource_*} 与清单同事务、revision 乐观并发、
  * 回滚只清本轮新写的字节。跨源指纹等价是切换存储不出故障的前提，也在这里钉住。
  */
+@Tag("integration")
 class JdbcSkillStoreTest {
 
     private static final Map<String, Object> META =
@@ -51,7 +54,7 @@ class JdbcSkillStoreTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("jdbc-skill-" + System.nanoTime());
+        database = MySqlTestDatabase.openDatabase("jdbc-skill-" + System.nanoTime());
         blobs = new LocalDiskSkillBlobStore(blobRoot.toString(), 1024 * 1024);
         // 显式给配置：测试结论不能随 PAYROLL_SKILL_FILES_ENABLED 这类环境变量漂移。
         store = new JdbcSkillStore(database, blobs, SkillFileSettings.defaults());
@@ -644,7 +647,7 @@ class JdbcSkillStoreTest {
             assertEquals(2, store.catalog().size());
             assertEquals(2D, catalogRows(registry));
 
-            try (Statement statement = database.connection().createStatement()) {
+            try (Statement statement = database.dataSource().getConnection().createStatement()) {
                 statement.executeUpdate("DROP TABLE skill_definition");
             }
 
@@ -772,7 +775,7 @@ class JdbcSkillStoreTest {
 
     /** 直查库，不走被测代码：派生列写歪了必须在这里露出来。 */
     private long scalar(String sql) throws Exception {
-        try (Connection connection = database.connection();
+        try (Connection connection = database.dataSource().getConnection();
                 Statement statement = connection.createStatement();
                 ResultSet rs = statement.executeQuery(sql)) {
             return rs.next() ? rs.getLong(1) : -1L;
@@ -780,7 +783,7 @@ class JdbcSkillStoreTest {
     }
 
     private String bodyText(long versionId) throws Exception {
-        try (Connection connection = database.connection();
+        try (Connection connection = database.dataSource().getConnection();
                 Statement statement = connection.createStatement();
                 ResultSet rs =
                         statement.executeQuery(
@@ -829,7 +832,7 @@ class JdbcSkillStoreTest {
     }
 
     private String columnText(String sql) throws Exception {
-        try (Connection connection = database.connection();
+        try (Connection connection = database.dataSource().getConnection();
                 Statement statement = connection.createStatement();
                 ResultSet rs = statement.executeQuery(sql)) {
             return rs.next() ? rs.getString(1) : null;

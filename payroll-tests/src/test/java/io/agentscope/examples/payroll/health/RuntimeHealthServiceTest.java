@@ -21,7 +21,10 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class RuntimeHealthServiceTest {
 
     @Test
@@ -29,7 +32,7 @@ class RuntimeHealthServiceTest {
     void reportsComponentsWithoutAddresses() {
         RuntimeHealthService service =
                 new RuntimeHealthService(
-                        probe(PayrollDatabase.inMemory("health-up-" + System.nanoTime())),
+                        probe(MySqlTestDatabase.openDatabase("health-up-" + System.nanoTime())),
                         new RedisHealthProbe(null, DeploymentMode.SINGLE, null),
                         DeploymentMode.SINGLE,
                         disabledSkills(),
@@ -104,7 +107,7 @@ class RuntimeHealthServiceTest {
         setLastSuccessfulListAt(skills, System.currentTimeMillis() - 600_000L);
         RuntimeHealthService service =
                 new RuntimeHealthService(
-                        probe(PayrollDatabase.inMemory("health-skills-" + System.nanoTime())),
+                        probe(MySqlTestDatabase.openDatabase("health-skills-" + System.nanoTime())),
                         new RedisHealthProbe(null, DeploymentMode.SINGLE, null),
                         DeploymentMode.SINGLE,
                         skills,
@@ -123,13 +126,13 @@ class RuntimeHealthServiceTest {
     void dbSourceDrivesTheSameComponentKey() {
         JdbcSkillStore skills =
                 new JdbcSkillStore(
-                        PayrollDatabase.inMemory("health-db-skills-" + System.nanoTime()),
+                        MySqlTestDatabase.openDatabase("health-db-skills-" + System.nanoTime()),
                         new LocalDiskSkillBlobStore(
                                 "./target/health-skill-blobs", 1024 * 1024),
                         SkillFileSettings.defaults());
         RuntimeHealthService service =
                 new RuntimeHealthService(
-                        probe(PayrollDatabase.inMemory("health-db-skills2-" + System.nanoTime())),
+                        probe(MySqlTestDatabase.openDatabase("health-db-skills2-" + System.nanoTime())),
                         new RedisHealthProbe(null, DeploymentMode.SINGLE, null),
                         DeploymentMode.SINGLE,
                         skills,
@@ -146,7 +149,7 @@ class RuntimeHealthServiceTest {
 
     private RuntimeHealthService service(RedisHealthProbe probe, DeploymentMode mode) {
         return new RuntimeHealthService(
-                probe(PayrollDatabase.inMemory("health-redis-" + System.nanoTime())),
+                probe(MySqlTestDatabase.openDatabase("health-redis-" + System.nanoTime())),
                 probe,
                 mode,
                 disabledSkills(),

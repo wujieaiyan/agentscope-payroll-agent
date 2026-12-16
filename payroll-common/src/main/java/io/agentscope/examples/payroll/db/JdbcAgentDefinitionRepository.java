@@ -31,7 +31,7 @@ import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * {@link AgentDefinitionRepository} 的 MyBatis 实现，H2 与 MySQL 共用同一套 SQL。
+ * {@link AgentDefinitionRepository} 的 MyBatis 实现，只面向 MySQL。
  *
  * <p>写路径在事务内 {@code SELECT ... FOR UPDATE} 锁住全部行后重算目录指纹，
  * 与前端回传的 revision 不一致即 409；行级 revision 每次更新递增。

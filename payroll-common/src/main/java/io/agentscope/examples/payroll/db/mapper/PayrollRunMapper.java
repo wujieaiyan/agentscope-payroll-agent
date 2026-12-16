@@ -52,6 +52,8 @@ public interface PayrollRunMapper {
 
     record FailureRow(String employeeId, String message) {}
 
+    record SendClaimRow(String status, String sendToken, LocalDateTime sendStartedAt) {}
+
     /** 插入参数载体：record 不可变，自增主键 {@code runId} 回填到这里。 */
     final class RunInsert {
 
@@ -170,6 +172,19 @@ public interface PayrollRunMapper {
             @Param("runId") long runId, @Param("excelPath") String excelPath);
 
     int markStatus(@Param("runId") long runId, @Param("status") String status);
+
+    int claimSend(
+            @Param("runId") long runId,
+            @Param("token") String token,
+            @Param("startedAt") LocalDateTime startedAt);
+
+    int resumeSend(
+            @Param("runId") long runId,
+            @Param("token") String token,
+            @Param("startedAt") LocalDateTime startedAt,
+            @Param("cutoff") LocalDateTime cutoff);
+
+    SendClaimRow sendClaim(@Param("runId") long runId);
 
     int updateEmailStatus(
             @Param("runId") long runId,

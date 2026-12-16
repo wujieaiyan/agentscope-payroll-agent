@@ -13,15 +13,18 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** 审批批次存储：条目 JSON 往返、按计划查询与只决策一次的条件更新。 */
+@Tag("integration")
 class DevApprovalStoreTest {
 
     private DevApprovalStore store;
 
     @BeforeEach
     void setUp() {
-        PayrollDatabase database = PayrollDatabase.inMemory("dev-approval-" + System.nanoTime());
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("dev-approval-" + System.nanoTime());
         store = PayrollMappers.forDatabase(database).devApprovalStore();
     }
 

@@ -1,6 +1,6 @@
 # 备份与恢复演练手册
 
-对应 `docs/architecture-hardening-prd.md` 批次 3 O4。备份由 `scripts/backup.sh` 产出，本手册覆盖校验、MySQL / H2 / Nacos 三类恢复、冒烟查询与定期演练。
+对应 `docs/architecture-hardening-prd.md` 批次 3 O4。备份由 `scripts/backup.sh` 产出，本手册覆盖校验、MySQL 与 Nacos 恢复、冒烟查询与定期演练。
 
 ## 1. 备份产物
 
@@ -8,7 +8,7 @@
 
 ```
 $BACKUP_DIR/payroll-backup-YYYYMMDD-HHMMSS/
-├── payroll-YYYYMMDD-HHMMSS.sql.gz   # MySQL 逻辑备份（H2 模式下为 payroll.mv.db 副本）
+├── payroll-YYYYMMDD-HHMMSS.sql.gz   # MySQL 逻辑备份
 ├── nacos-<group>.zip                # Nacos 该分组全部配置（v1 导出接口）
 ├── nacos-<group>.manifest.txt       # zip 内条目清单（需要 unzip）
 └── SHA256SUMS                       # 上述文件的校验和
@@ -36,8 +36,6 @@ cron 示例（每天 02:30，凭据放在 600 权限的 EnvironmentFile 中，�
 ```cron
 30 2 * * * . /etc/payroll/backup.env && BACKUP_DIR=/data/backups /opt/payroll/scripts/backup.sh >>/var/log/payroll-backup.log 2>&1
 ```
-
-H2 部署改为 `H2_FILE=/opt/payroll/data/payroll.mv.db`，并保证备份时 Web 已停机或处于低写入窗口（H2 单写者，热拷贝可能不一致，演练时以停机拷贝为准）。
 
 ## 3. 恢复前检查
 
@@ -82,16 +80,7 @@ gunzip -c payroll-YYYYMMDD-HHMMSS.sql.gz | \
 
 启动应用后由 Flyway 校验版本：备份来自旧版本时，启动会按序补齐缺失迁移；`flyway_schema_history` 校验和不一致时应用会拒绝启动，此时应换回与代码版本匹配的备份，而不是手工改历史表。
 
-## 5. H2 恢复
-
-1. 停 Web（H2 文件单写者，运行中覆盖会导致损坏）。
-2. 把现有库移动到旁边留档：`mv data/payroll.mv.db data/payroll.mv.db.bak-$(date +%s)`。
-3. 复制备份：`cp <备份目录>/payroll.mv.db data/`。
-4. 启动 Web，按 §7 冒烟。
-
-H2 备份只包含数据库；Nacos 配置与上传文件（`data/uploads` 等）需按 §6 与文件备份单独恢复。
-
-## 6. Nacos 恢复
+## 5. Nacos 恢复
 
 zip 内路径为 `<group>/<dataId>`，例如 `payroll-agent/payroll-agents.json`。
 
@@ -125,7 +114,7 @@ done
 
 应用侧对列表有 TTL 缓存，恢复后重启 Web 与 runtime，或等待缓存过期再验收。
 
-## 7. 冒烟查询
+## 6. 冒烟查询
 
 ```sql
 SELECT COUNT(*) FROM app_users;
@@ -150,8 +139,8 @@ curl -fsS -X POST http://127.0.0.1:8080/api/auth/login \
 
 再打开管理台：员工/用户列表有数据、会话列表可打开、知识库文档数量与恢复前一致、管理台保存一次配置返回 200（验证 Nacos 恢复后写路径正常）。
 
-## 8. 演练节奏
+## 7. 演练节奏
 
-- 每季度在临时库完整恢复一次（§3–§4 + §7），记录耗时与失败项。
+- 每季度在临时库完整恢复一次（§3–§4 + §6），记录耗时与失败项。
 - 每次升级数据库结构（新增 Flyway 迁移）后补做一次恢复演练，确认旧备份可在新代码上启动。
 - 演练结束后清理 `payroll_restore` 库与 `/tmp/nacos-restore`，生产备份目录不受影响。

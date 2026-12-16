@@ -1,0 +1,49 @@
+# payroll-tests 专用 MySQL 8：一次性、无持久卷、只监听 127.0.0.1。
+#
+# 与 docker/docker-compose.yml（生产形态演练，13306 + 随机 root 密码）分开：
+# 这份只服务于本地/CI 测试，容器删除后数据全部消失，因此不挂卷、不进备份。
+#
+# 账号：
+#   - root 密码默认 root_test，只供容器初始化与维护，不用于测试连接；
+#   - 测试账号 ${PAYROLL_TEST_MYSQL_USER:-payroll_test} 只拿到 payroll_test 与
+#     payroll_t_% 两类 schema 的权限（见 test-db-init.sh），与生产账号无关。
+#
+# 启停：scripts/test-db-up.sh / scripts/test-db-down.sh
+# 环境变量约定：PAYROLL_TEST_MYSQL_JDBC / _USER / _PASSWORD（与 DdlSyntaxTest 同源）。
+
+name: payroll-test
+
+services:
+  mysql-test:
+    image: mysql:8.0
+    container_name: payroll-test-mysql
+    ports:
+      - "127.0.0.1:${PAYROLL_TEST_MYSQL_PORT:-13307}:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${PAYROLL_TEST_MYSQL_ROOT_PASSWORD:-root_test}
+      MYSQL_DATABASE: payroll_test
+      PAYROLL_TEST_MYSQL_USER: ${PAYROLL_TEST_MYSQL_USER:-payroll_test}
+      PAYROLL_TEST_MYSQL_PASSWORD: ${PAYROLL_TEST_MYSQL_PASSWORD:-payroll_test}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      # 与 application-common.yml 的 serverTimezone 对齐，CURRENT_TIMESTAMP 口径一致。
+      - --default-time-zone=+08:00
+      # 74 个测试类各自持有一个小池；默认 151 会在全量套件里排队。
+      - --max-connections=500
+      - --innodb-buffer-pool-size=256M
+      - --innodb-flush-log-at-trx-commit=2
+      - --performance-schema=OFF
+    volumes:
+      - ./test-db-init.sh:/docker-entrypoint-initdb.d/10-test-user.sh:ro
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      # 用测试账号走 TCP，等于顺带验证了「迁移跑完、账号可用」。
+      test:
+        - CMD-SHELL
+        - "MYSQL_PWD=\"$$PAYROLL_TEST_MYSQL_PASSWORD\" mysql -h 127.0.0.1 -u \"$$PAYROLL_TEST_MYSQL_USER\" -e 'SELECT 1' >/dev/null 2>&1"
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 30s

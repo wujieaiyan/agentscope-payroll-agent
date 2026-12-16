@@ -40,30 +40,31 @@ class TransactionWhitelistTest {
     };
 
     @Test
-    @DisplayName("登记表 53 行且方法键唯一")
-    void registryHas53UniqueMethods() {
-        assertEquals(53, TransactionRegistry.ENTRIES.size());
+    @DisplayName("登记表 57 行且方法键唯一")
+    void registryHas57UniqueMethods() {
+        assertEquals(57, TransactionRegistry.ENTRIES.size());
         assertEquals(
                 TransactionRegistry.ENTRIES.size(), TransactionRegistry.allKeys().size(),
                 "登记表存在重复的 store#method");
         assertEquals(
                 Set.of(
-                        "io.agentscope.examples.payroll.db.H2ChatFeedbackStore#upsert",
+                        "io.agentscope.examples.payroll.db.JdbcChatFeedbackStore#upsert",
                         "io.agentscope.examples.payroll.db.DevTaskStore#replacePlan",
                         "io.agentscope.examples.payroll.db.DevArtifactStore#save",
-                        "io.agentscope.examples.payroll.db.H2AdminRepository#updateDepartment",
-                        "io.agentscope.examples.payroll.db.H2UserProfileStore#upsert",
-                        "io.agentscope.examples.payroll.db.H2UserProfileStore#purge",
-                        "io.agentscope.examples.payroll.db.H2UserProfileStore#complete",
+                        "io.agentscope.examples.payroll.db.JdbcAdminRepository#updateDepartment",
+                        "io.agentscope.examples.payroll.db.JdbcUserProfileStore#upsert",
+                        "io.agentscope.examples.payroll.db.JdbcUserProfileStore#purge",
+                        "io.agentscope.examples.payroll.db.JdbcUserProfileStore#complete",
                         "io.agentscope.examples.payroll.db.EmployeeBindingStore#upsert",
                         "io.agentscope.examples.payroll.db.EmployeeBindingStore#revoke",
                         "io.agentscope.examples.payroll.db.ChatAttachmentStore#bind",
-                        "io.agentscope.examples.payroll.db.H2AgentTeamStore#markPrimary",
-                        "io.agentscope.examples.payroll.db.H2PayrollRunStore#createDraft",
-                        "io.agentscope.examples.payroll.db.H2PayrollRunStore#recordEmailResults",
-                        "io.agentscope.examples.payroll.db.H2ApprovalStore#createFlow",
-                        "io.agentscope.examples.payroll.db.H2ApprovalStore#updateFlow",
-                        "io.agentscope.examples.payroll.db.H2ApprovalStore#deleteFlow",
+                        "io.agentscope.examples.payroll.db.JdbcAgentTeamStore#markPrimary",
+                        "io.agentscope.examples.payroll.db.JdbcPayrollRunStore#createDraft",
+                        "io.agentscope.examples.payroll.db.JdbcPayrollRunStore#recordEmailResults",
+                        "io.agentscope.examples.payroll.db.JdbcPayrollRunStore#finalizeResults",
+                        "io.agentscope.examples.payroll.db.JdbcApprovalStore#createFlow",
+                        "io.agentscope.examples.payroll.db.JdbcApprovalStore#updateFlow",
+                        "io.agentscope.examples.payroll.db.JdbcApprovalStore#deleteFlow",
                         "io.agentscope.examples.payroll.db.JdbcAgentDefinitionRepository#save",
                         "io.agentscope.examples.payroll.db.JdbcAgentDefinitionRepository#delete",
                         "io.agentscope.examples.payroll.db.JdbcAgentDefinitionRepository#rollback",
@@ -71,10 +72,10 @@ class TransactionWhitelistTest {
                         "io.agentscope.examples.payroll.prompt.JdbcPromptOverrideStore#save",
                         "io.agentscope.examples.payroll.prompt.JdbcPromptOverrideStore#rollback",
                         "io.agentscope.examples.payroll.prompt.JdbcPromptOverrideStore#clear",
-                        "io.agentscope.examples.payroll.db.H2ChatTurnStore#createWithUserMessage",
-                        "io.agentscope.examples.payroll.db.H2ChatTurnStore#nextFencing",
-                        "io.agentscope.examples.payroll.db.H2ChatStore#appendAssistant",
-                        "io.agentscope.examples.payroll.db.H2ChatStore#appendTraces",
+                        "io.agentscope.examples.payroll.db.JdbcChatTurnStore#createWithUserMessage",
+                        "io.agentscope.examples.payroll.db.JdbcChatTurnStore#nextFencing",
+                        "io.agentscope.examples.payroll.db.JdbcChatStore#appendAssistant",
+                        "io.agentscope.examples.payroll.db.JdbcChatStore#appendTraces",
                         "io.agentscope.examples.payroll.db.ChatDataService#delete",
                         "io.agentscope.examples.payroll.db.ChatDataService#clear",
                         "io.agentscope.examples.payroll.skill.SkillWriteDao#write",
@@ -100,9 +101,12 @@ class TransactionWhitelistTest {
                         "io.agentscope.examples.payroll.kb.KbIndexStateTx#deleteDocumentState",
                         "io.agentscope.examples.payroll.kb.KbIndexStateTx#disableDocument",
                         "io.agentscope.examples.payroll.kb.KbIndexStateTx#enableDocument",
-                        "io.agentscope.examples.payroll.kb.KbIndexStateTx#deleteSeriesState"),
+                        "io.agentscope.examples.payroll.kb.KbIndexStateTx#deleteSeriesState",
+                        "io.agentscope.examples.payroll.kb.KbFaqWriteService#create",
+                        "io.agentscope.examples.payroll.kb.KbFaqWriteService#update",
+                        "io.agentscope.examples.payroll.kb.KbFaqWriteService#delete"),
                 TransactionRegistry.migratedKeys(),
-                "M3a + M3b + M3c + M5 + ES-B2 批次：管理、画像、绑定、智能体定义、提示词、批次/审批/团队/附件、对话轮次、对话核心、技能写路径与知识库索引状态事务已迁移");
+                "M3a + M3b + M3c + M5 + ES-B2 + A2 批次：管理、画像、绑定、智能体定义、提示词、批次/审批/团队/附件、对话轮次、对话核心、技能写路径、知识库索引状态与 FAQ 写入事务已迁移");
     }
 
     @Test
@@ -114,7 +118,7 @@ class TransactionWhitelistTest {
     @Test
     @DisplayName("负例：多一个注解即失败")
     void extraAnnotationIsRejected() {
-        Set<String> annotated = Set.of("io.agentscope.examples.payroll.db.H2ChatStore#appendAssistant");
+        Set<String> annotated = Set.of("io.agentscope.examples.payroll.db.JdbcChatStore#appendAssistant");
         assertThrows(
                 AssertionError.class,
                 () -> assertSameAsRegistry(annotated, TransactionRegistry.migratedKeys()));
@@ -123,7 +127,7 @@ class TransactionWhitelistTest {
     @Test
     @DisplayName("负例：登记为已迁移却没有注解也失败")
     void missingAnnotationIsRejected() {
-        Set<String> expected = Set.of("io.agentscope.examples.payroll.db.H2ChatStore#appendAssistant");
+        Set<String> expected = Set.of("io.agentscope.examples.payroll.db.JdbcChatStore#appendAssistant");
         assertThrows(AssertionError.class, () -> assertSameAsRegistry(Set.of(), expected));
     }
 

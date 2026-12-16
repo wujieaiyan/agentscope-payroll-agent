@@ -30,6 +30,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.AfterAll;
 
 /**
  * M1 硬约束：容器里只能有一个 Hikari 池，所有连接都从它获取。
@@ -41,14 +43,14 @@ import org.springframework.test.context.DynamicPropertySource;
 @Tag("integration")
 class HikariSinglePoolTest {
 
-    private static final String DB_URL =
-            "jdbc:h2:mem:hikari-single-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1";
+    private static final String DB_SCHEMA = MySqlTestDatabase.createSchema("hikari-single");
+    private static final String DB_URL = MySqlTestDatabase.schemaUrl(DB_SCHEMA);
 
     @DynamicPropertySource
     static void payrollProperties(DynamicPropertyRegistry registry) {
         registry.add("payroll.db.url", () -> DB_URL);
-        registry.add("payroll.db.user", () -> "sa");
-        registry.add("payroll.db.password", () -> "");
+        registry.add("payroll.db.user", () -> MySqlTestDatabase.conf().user());
+        registry.add("payroll.db.password", () -> MySqlTestDatabase.conf().password());
         registry.add("payroll.output-dir", () -> Path.of("target", "hikari-single").toString());
         registry.add("payroll.auth.enabled", () -> "false");
     }
@@ -75,10 +77,10 @@ class HikariSinglePoolTest {
     }
 
     @Test
-    @DisplayName("PayrollDatabase.connection() 返回的连接确实是 Hikari 代理连接")
+    @DisplayName("PayrollDatabase.dataSource() 返回的连接确实是 Hikari 代理连接")
     void connectionComesFromPool() throws SQLException {
-        try (Connection connection = database.connection()) {
-            // H2 的 unwrap 只认接口，这里用类型判定确认连接确实出自 Hikari 池。
+        try (Connection connection = database.dataSource().getConnection()) {
+            // 用类型判定确认连接确实由 Hikari 池代理包装。
             assertInstanceOf(
                     HikariProxyConnection.class,
                     connection,
@@ -87,7 +89,7 @@ class HikariSinglePoolTest {
     }
 
     @Test
-    @DisplayName("主源码不再用 DriverManager 建连（db 包外的过渡代码同样禁止）")
+    @DisplayName("主源码不再用 DriverManager 建连")
     void driverManagerNotUsed() throws IOException {
         List<String> violations = new ArrayList<>();
         Path root = repositoryRoot();
@@ -106,10 +108,6 @@ class HikariSinglePoolTest {
             try (Stream<Path> files = Files.walk(sources)) {
                 for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
                     String normalized = file.toString().replace('\\', '/');
-                    if (normalized.contains("/payroll/db/")) {
-                        // 过渡期：H2ToMysqlMigration 仍直连两端，M7 随 H2 退役删除。
-                        continue;
-                    }
                     List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
                     for (int i = 0; i < lines.size(); i++) {
                         if (lines.get(i).contains("DriverManager.getConnection")) {
@@ -119,7 +117,7 @@ class HikariSinglePoolTest {
                 }
             }
         }
-        assertTrue(violations.isEmpty(), "db 包外出现 DriverManager 建连：" + violations);
+        assertTrue(violations.isEmpty(), "主源码出现 DriverManager 建连：" + violations);
     }
 
     private static Path repositoryRoot() {
@@ -133,5 +131,10 @@ class HikariSinglePoolTest {
         }
         fail("找不到仓库根目录（需要同时包含 payroll-common 与 payroll-tests）");
         return null;
+    }
+
+    @AfterAll
+    static void dropTestSchema() {
+        MySqlTestDatabase.dropSchema(DB_SCHEMA);
     }
 }

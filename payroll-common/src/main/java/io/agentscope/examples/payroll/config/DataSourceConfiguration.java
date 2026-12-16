@@ -2,17 +2,16 @@ package io.agentscope.examples.payroll.config;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
-import io.agentscope.examples.payroll.db.PayrollDatabase;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
  * 全仓唯一的数据库连接池（规格 M1）：Spring 持有 {@link HikariDataSource}，MyBatis、
- * 事务管理器与 {@link PayrollDatabase} 共用同一份连接来源。
+ * 事务管理器与 {@link io.agentscope.examples.payroll.db.PayrollDatabase} 共用同一份连接来源。
  *
- * <p>H2 过渡期也走这个池；H2 必须先附加 {@code MODE=MySQL}，否则共享迁移脚本里的 MySQL
- * 语法无法执行。MySQL 驱动专属属性只在 MySQL URL 下追加，H2 驱动会把未知连接属性当作错误。
+ * <p>运行时只支持 MySQL：URL 非 {@code jdbc:mysql:} 直接启动失败，错误信息只报配置键。
+ * MySQL 驱动专属属性全部来自 MySQL 连接串语义。
  *
  * <p>池指标不在代码里手工注册：Boot 的 {@code DataSourcePoolMetricsAutoConfiguration}
  * 会给容器里的每个 {@code HikariDataSource} 装 Micrometer 追踪器，标签取 Hikari 的
@@ -27,7 +26,7 @@ public class DataSourceConfiguration {
 
     @Bean(name = POOL_NAME, destroyMethod = "close")
     public HikariDataSource payrollDataSource(PayrollDbProperties properties) {
-        String url = PayrollDatabase.mysqlCompatibleUrl(properties.getUrl());
+        String url = StartupGuard.requireMysqlUrl(properties.getUrl());
         HikariConfig config = new HikariConfig();
         config.setJdbcUrl(url);
         config.setUsername(properties.getUser());
@@ -40,12 +39,10 @@ public class DataSourceConfiguration {
         config.setIdleTimeout(600_000);
         config.setMaxLifetime(1_800_000);
         config.setAutoCommit(true);
-        if (url.startsWith("jdbc:mysql:")) {
-            config.addDataSourceProperty("cachePrepStmts", "true");
-            config.addDataSourceProperty("prepStmtCacheSize", "250");
-            config.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
-            config.addDataSourceProperty("useServerPrepStmts", "true");
-        }
+        config.addDataSourceProperty("cachePrepStmts", "true");
+        config.addDataSourceProperty("prepStmtCacheSize", "250");
+        config.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
+        config.addDataSourceProperty("useServerPrepStmts", "true");
         return new HikariDataSource(config);
     }
 }

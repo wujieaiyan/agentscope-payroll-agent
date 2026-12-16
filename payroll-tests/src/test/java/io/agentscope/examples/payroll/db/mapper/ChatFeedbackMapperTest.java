@@ -17,8 +17,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** ChatFeedbackMapper 的边界：空结果、唯一约束异常类型、可空列与时间列精度。 */
+@Tag("integration")
 class ChatFeedbackMapperTest {
 
     private PayrollDatabase database;
@@ -26,7 +29,7 @@ class ChatFeedbackMapperTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("chat-feedback-mapper-" + System.nanoTime());
+        database = MySqlTestDatabase.openDatabase("chat-feedback-mapper-" + System.nanoTime());
         mapper = PayrollMappers.forDatabase(database).mapper(ChatFeedbackMapper.class);
     }
 
@@ -47,9 +50,9 @@ class ChatFeedbackMapperTest {
     }
 
     @Test
-    @DisplayName("tags_json / comment 可空，created_at 按微秒精度往返")
+    @DisplayName("tags_json / comment 可空，created_at 按秒精度往返（MySQL TIMESTAMP 默认精度）")
     void insertRoundTripsNullableColumnsAndTimestamp() {
-        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         mapper.insert(10L, 20L, 30L, "UP", null, null, now);
 
         ChatFeedbackRow row = mapper.find(10L, 30L);
@@ -65,7 +68,7 @@ class ChatFeedbackMapperTest {
     @Test
     @DisplayName("同一用户对同一消息重复插入抛 DuplicateKeyException，不看 SQLState")
     void duplicateUserMessageIsRejected() {
-        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         mapper.insert(11L, 21L, 31L, "UP", null, null, now);
 
         assertThrows(
@@ -76,7 +79,7 @@ class ChatFeedbackMapperTest {
     @Test
     @DisplayName("update 只按 feedback_id 改写内容，未知 id 影响 0 行")
     void updateRewritesContentById() {
-        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         mapper.insert(12L, 22L, 32L, "UP", null, null, now);
         long id = mapper.findId(12L, 32L);
 
@@ -91,8 +94,8 @@ class ChatFeedbackMapperTest {
     @Test
     @DisplayName("list 按 feedback_id 升序，listSince 过滤早于水位且倒序返回")
     void listOrderingAndSinceFilter() {
-        LocalDateTime older = LocalDateTime.now().minusHours(1).truncatedTo(ChronoUnit.MICROS);
-        LocalDateTime newer = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime older = LocalDateTime.now().minusHours(1).truncatedTo(ChronoUnit.SECONDS);
+        LocalDateTime newer = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         mapper.insert(13L, 23L, 33L, "UP", null, null, older);
         mapper.insert(13L, 23L, 34L, "DOWN", null, null, newer);
 
@@ -109,7 +112,7 @@ class ChatFeedbackMapperTest {
     @Test
     @DisplayName("deleteBySession 只删本会话反馈")
     void deleteBySessionIsScoped() {
-        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         mapper.insert(14L, 24L, 35L, "UP", null, null, now);
         mapper.insert(15L, 25L, 36L, "UP", null, null, now);
 

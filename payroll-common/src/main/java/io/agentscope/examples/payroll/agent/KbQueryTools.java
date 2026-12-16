@@ -64,7 +64,9 @@ public final class KbQueryTools {
             description =
                     "检索知识库，返回命中的文档分块、来源与命中路径；不传 series_ids 时检索当前账号"
                             + "可读的全部已启用库，传入时只检索这些库（会话已收窄时必须是子集）。"
-                            + "回答制度、流程、条款、规定类问题前先调用。",
+                            + "回答制度、流程、条款、规定类问题前先调用。"
+                            + "若命中项 source_type=FAQ，按 content 作为知识库标准答案回答并保留引用，"
+                            + "不补充未给出的前提、金额或日期。",
             readOnly = true)
     public String search(
             @ToolParam(name = "query", description = "检索问题，1 到 200 字") String query,
@@ -115,9 +117,14 @@ public final class KbQueryTools {
         arguments.put("series_ids", requested);
         int topKValue = topK(topK);
         arguments.put("top_k", topKValue);
+        String originalQuery = originalQuery(context);
+        if (originalQuery != null) {
+            arguments.put("original_query", originalQuery);
+        }
         // 额度由对话层每轮注入；未注入（如本地工具调试）时保持无缓存、无上限的旧行为。
         KbSearchBudget budget = context == null ? null : context.get(KbSearchBudget.class);
-        String cacheKey = budget == null ? null : cacheKey(value, requested, topKValue);
+        String cacheKey =
+                budget == null ? null : cacheKey(value, requested, topKValue, originalQuery);
         KbSearchBudget.Slot slot = cacheKey == null ? null : budget.begin(cacheKey);
         if (slot != null && !slot.allowed()) {
             log.info("[知识库检索] 本轮额度已用尽：limit={}，query=[{}]", budget.limit(), value);
@@ -261,10 +268,25 @@ public final class KbQueryTools {
     }
 
     /** 查询词折叠空白并小写，库集合按校验后的有序去重列表，避免同义调用绕过复用。 */
-    private static String cacheKey(String query, List<Long> seriesIds, int topK) {
+    private static String cacheKey(
+            String query, List<Long> seriesIds, int topK, String originalQuery) {
         String normalized =
                 query.replaceAll("\\s+", " ").trim().toLowerCase(java.util.Locale.ROOT);
-        return normalized + "|" + seriesIds + "|" + topK;
+        String base = normalized + "|" + seriesIds + "|" + topK;
+        return originalQuery == null ? base : base + "|o:" + originalQuery;
+    }
+
+    /** 原始问题仅作 FAQ 匹配输入；501 为过长哨兵，超出按哨兵截断。 */
+    private static String originalQuery(RuntimeContext context) {
+        if (context == null) {
+            return null;
+        }
+        KbSearchOrigin origin = context.get(KbSearchOrigin.class);
+        if (origin == null || origin.text().trim().isEmpty()) {
+            return null;
+        }
+        String trimmed = origin.text().trim();
+        return trimmed.length() <= 501 ? trimmed : trimmed.substring(0, 501);
     }
 
     private void record(Outcome outcome, RuntimeContext context, long startedAt) {

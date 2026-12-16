@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.agentscope.examples.payroll.db.H2ChatStore;
+import io.agentscope.examples.payroll.db.JdbcChatStore;
 import java.io.IOException;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
@@ -28,6 +28,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.AfterAll;
 
 @SpringBootTest(
         classes = PayrollWebApplication.class,
@@ -36,16 +38,16 @@ import org.springframework.test.context.DynamicPropertySource;
 class ChatSearchWebTest {
 
     private static final Path OUTPUT_DIR = tempDir();
-    private static final String DB_URL =
-            "jdbc:h2:mem:chat-search-web-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1";
+    private static final String DB_SCHEMA = MySqlTestDatabase.createSchema("chat-search-web");
+    private static final String DB_URL = MySqlTestDatabase.schemaUrl(DB_SCHEMA);
     private static final String ADMIN_PASSWORD = "ChatSearch@Test123";
     private static final Pattern SESSION_ID = Pattern.compile("\"id\":(\\d+)");
 
     @DynamicPropertySource
     static void payrollProperties(DynamicPropertyRegistry registry) {
         registry.add("payroll.db.url", () -> DB_URL);
-        registry.add("payroll.db.user", () -> "sa");
-        registry.add("payroll.db.password", () -> "");
+        registry.add("payroll.db.user", () -> MySqlTestDatabase.conf().user());
+        registry.add("payroll.db.password", () -> MySqlTestDatabase.conf().password());
         registry.add("payroll.output-dir", () -> OUTPUT_DIR.toString());
         registry.add("payroll.auth.enabled", () -> "true");
         registry.add("payroll.auth.force-password-change", () -> "false");
@@ -55,7 +57,7 @@ class ChatSearchWebTest {
     @LocalServerPort
     private int port;
 
-    @Autowired private H2ChatStore chatStore;
+    @Autowired private JdbcChatStore chatStore;
 
     @Test
     @DisplayName("会话检索：匿名 401、空关键词 400、字段 snake_case")
@@ -68,7 +70,7 @@ class ChatSearchWebTest {
         assertTrue(blank.body().contains("请输入搜索关键词"), blank.body());
 
         long sessionId = createSession(viewer, "十月工资核算说明");
-        chatStore.append(sessionId, H2ChatStore.ROLE_USER, "十月工资核算怎么操作", List.of(), "test");
+        chatStore.append(sessionId, JdbcChatStore.ROLE_USER, "十月工资核算怎么操作", List.of(), "test");
 
         String body = get(viewer, "/api/chat/sessions/search?q=" + encode("十月工资核算"));
         assertTrue(body.contains("\"status\":\"OK\""), body);
@@ -93,9 +95,9 @@ class ChatSearchWebTest {
         HttpClient alice = viewerClient("viewer_alice", "viewer-alice-pass");
         HttpClient bob = viewerClient("viewer_bob", "viewer-bob-pass");
         long aliceSession = createSession(alice, "alice 的奖金方案");
-        chatStore.append(aliceSession, H2ChatStore.ROLE_USER, "奖金方案细节", List.of(), "test");
+        chatStore.append(aliceSession, JdbcChatStore.ROLE_USER, "奖金方案细节", List.of(), "test");
         long bobSession = createSession(bob, "bob 的奖金方案");
-        chatStore.append(bobSession, H2ChatStore.ROLE_USER, "奖金方案细节", List.of(), "test");
+        chatStore.append(bobSession, JdbcChatStore.ROLE_USER, "奖金方案细节", List.of(), "test");
 
         String aliceBody = get(alice, "/api/chat/sessions/search?q=" + encode("奖金方案"));
         assertTrue(aliceBody.contains("\"id\":" + aliceSession + ","), aliceBody);
@@ -112,9 +114,9 @@ class ChatSearchWebTest {
         HttpClient viewer = viewerClient("viewer_limit", "viewer-limit-pass");
         createSession(viewer, "规则一");
         chatStore.append(
-                createSession(viewer, "规则二"), H2ChatStore.ROLE_USER, "规则正文二", List.of(), "test");
+                createSession(viewer, "规则二"), JdbcChatStore.ROLE_USER, "规则正文二", List.of(), "test");
         chatStore.append(
-                createSession(viewer, "规则三"), H2ChatStore.ROLE_USER, "规则正文三", List.of(), "test");
+                createSession(viewer, "规则三"), JdbcChatStore.ROLE_USER, "规则正文三", List.of(), "test");
 
         String zero = get(viewer, "/api/chat/sessions/search?q=" + encode("规则") + "&limit=0");
         assertEquals(1, countResults(zero), zero);
@@ -218,5 +220,10 @@ class ChatSearchWebTest {
         } catch (IOException e) {
             throw new IllegalStateException("无法创建测试输出目录", e);
         }
+    }
+
+    @AfterAll
+    static void dropTestSchema() {
+        MySqlTestDatabase.dropSchema(DB_SCHEMA);
     }
 }

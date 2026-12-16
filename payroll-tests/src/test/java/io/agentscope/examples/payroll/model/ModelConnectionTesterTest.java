@@ -19,7 +19,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class ModelConnectionTesterTest {
 
     private PayrollDatabase database;
@@ -28,7 +31,7 @@ class ModelConnectionTesterTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("tester-" + UUID.randomUUID());
+        database = MySqlTestDatabase.openDatabase("tester-" + UUID.randomUUID());
         credentials =
                 new ModelCredentialService(
                         PayrollMappers.forDatabase(database).modelCredentialStore(),

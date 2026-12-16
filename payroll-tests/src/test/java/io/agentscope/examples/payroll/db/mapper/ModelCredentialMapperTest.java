@@ -14,8 +14,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** ModelCredentialMapper 的边界：空结果、可空时间列、upsert 保留创建信息、列表与删除。 */
+@Tag("integration")
 class ModelCredentialMapperTest {
 
     private static final LocalDateTime CREATED = LocalDateTime.of(2026, 1, 2, 3, 4, 5);
@@ -25,7 +28,7 @@ class ModelCredentialMapperTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("model-cred-mapper-" + System.nanoTime());
+        database = MySqlTestDatabase.openDatabase("model-cred-mapper-" + System.nanoTime());
         mapper = PayrollMappers.forDatabase(database).mapper(ModelCredentialMapper.class);
     }
 

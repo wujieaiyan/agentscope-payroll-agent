@@ -1,7 +1,7 @@
 package io.agentscope.examples.payroll.service;
 
-import io.agentscope.examples.payroll.db.H2PayrollRepository;
-import io.agentscope.examples.payroll.db.H2PayrollRunStore;
+import io.agentscope.examples.payroll.db.JdbcPayrollRepository;
+import io.agentscope.examples.payroll.db.JdbcPayrollRunStore;
 import io.agentscope.examples.payroll.domain.EmailStatus;
 import io.agentscope.examples.payroll.domain.Employee;
 import io.agentscope.examples.payroll.domain.PayrollAdjustment;
@@ -17,6 +17,7 @@ import io.agentscope.examples.payroll.domain.PayrollRunFailure;
 import io.agentscope.examples.payroll.domain.PayrollRunItem;
 import io.agentscope.examples.payroll.domain.PayrollRunStatus;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
@@ -35,17 +36,20 @@ import java.util.stream.Collectors;
  */
 public final class PayrollRunService {
 
+    static final Duration SEND_CLAIM_TIMEOUT = Duration.ofMinutes(5);
+    static final int MAX_SEND_TOKEN_LENGTH = 96;
+
     private final PayrollEngine engine;
-    private final H2PayrollRepository repository;
-    private final H2PayrollRunStore runStore;
+    private final JdbcPayrollRepository repository;
+    private final JdbcPayrollRunStore runStore;
     private final ExcelExporter excelExporter;
     private final EmailGateway emailGateway;
     private final Path outputDir;
 
     public PayrollRunService(
             PayrollEngine engine,
-            H2PayrollRepository repository,
-            H2PayrollRunStore runStore,
+            JdbcPayrollRepository repository,
+            JdbcPayrollRunStore runStore,
             ExcelExporter excelExporter,
             EmailGateway emailGateway,
             Path outputDir) {
@@ -175,26 +179,26 @@ public final class PayrollRunService {
             throw new PayrollConflictException(
                     "核算结果与审批快照不一致（审批后政策/考勤/考核发生变化），请重新提交审批");
         }
-        for (PayrollRunItem item : recalculatedItems) {
-            runStore.updateResult(runId, item.payroll());
-        }
-        PayrollRunDetail detail = detail(runId);
-        Path excel =
-                excelExporter.write(
-                        detail.run(), detail.items(), detail.failures(), outputDir);
-        if (!runStore.markFinalized(runId, excel.toString())) {
-            throw new PayrollConflictException("批次状态已变化，请刷新后重试");
-        }
+        Path excel = excelExporter.write(run, recalculatedItems, failures, outputDir);
+        runStore.finalizeResults(
+                runId,
+                recalculatedItems.stream().map(PayrollRunItem::payroll).toList(),
+                excel.toString());
         return detail(runId);
     }
 
     public PayrollEmailReport sendAll(long runId, boolean confirm) {
+        return sendAll(runId, confirm, null);
+    }
+
+    public PayrollEmailReport sendAll(long runId, boolean confirm, String idempotencyKey) {
         if (!confirm) {
             throw new PayrollException("发送全员邮件前必须确认工资数据无误（confirm=true）");
         }
+        String token = sendToken(runId, idempotencyKey);
         PayrollRun run = requireRun(runId);
         if ("SENT".equals(run.status())) {
-            throw new PayrollException("该批次已执行过发送，禁止重复发送");
+            throw new PayrollConflictException("该批次已发送，禁止重复发送");
         }
         if (!"FINALIZED".equals(run.status())) {
             throw new PayrollException("批次尚未出账，不能发送工资条邮件");
@@ -203,8 +207,20 @@ public final class PayrollRunService {
         if (items.isEmpty()) {
             throw new PayrollException("批次没有可发送的工资明细");
         }
-        List<PayrollEmailResult> results = emailGateway.send(run.period(), items);
-        runStore.recordEmailResults(runId, results);
+        claimOrResumeSend(runId, token);
+
+        List<PayrollRunItem> pending =
+                items.stream()
+                        .filter(item -> !EmailStatus.isSuccess(item.emailStatus()))
+                        .toList();
+        List<PayrollEmailResult> results = new ArrayList<>();
+        if (!pending.isEmpty()) {
+            List<PayrollEmailResult> sent = emailGateway.send(run.period(), pending);
+            for (PayrollEmailResult result : sent) {
+                runStore.recordEmailResults(runId, List.of(result));
+                results.add(result);
+            }
+        }
         runStore.markStatus(runId, "SENT");
 
         PayrollRunDetail detail = detail(runId);
@@ -227,6 +243,50 @@ public final class PayrollRunService {
                 success,
                 results.size() - success,
                 results);
+    }
+
+    private static String sendToken(long runId, String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            return "run:" + runId + ":send";
+        }
+        if (idempotencyKey.length() > MAX_SEND_TOKEN_LENGTH) {
+            throw new PayrollException(
+                    "Idempotency-Key 过长，最多 " + MAX_SEND_TOKEN_LENGTH + " 个字符");
+        }
+        return idempotencyKey;
+    }
+
+    /** 单条 CAS 认领；认领失败时区分已发送、同令牌进行中/可续发与另一令牌占用。 */
+    private void claimOrResumeSend(long runId, String token) {
+        if (runStore.claimSend(runId, token)) {
+            return;
+        }
+        JdbcPayrollRunStore.SendClaim claim =
+                runStore
+                        .sendClaim(runId)
+                        .orElseThrow(() -> new PayrollException("工资批次不存在：" + runId));
+        if ("SENT".equals(claim.status())) {
+            throw new PayrollConflictException("该批次已发送，禁止重复发送");
+        }
+        if (!"FINALIZED".equals(claim.status())) {
+            throw new PayrollException("批次尚未出账，不能发送工资条邮件");
+        }
+        if (!token.equals(claim.sendToken())) {
+            throw new PayrollConflictException("另一请求正在发送，请稍后重试");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime cutoff = now.minus(SEND_CLAIM_TIMEOUT);
+        if (claim.sendStartedAt() != null && claim.sendStartedAt().isAfter(cutoff)) {
+            throw new PayrollConflictException("发送进行中，请稍后重试");
+        }
+        if (runStore.resumeSend(runId, token, cutoff)) {
+            return;
+        }
+        JdbcPayrollRunStore.SendClaim latest = runStore.sendClaim(runId).orElse(claim);
+        if ("SENT".equals(latest.status())) {
+            throw new PayrollConflictException("该批次已发送，禁止重复发送");
+        }
+        throw new PayrollConflictException("发送进行中，请稍后重试");
     }
 
     public PayrollRunDetail detail(long runId) {

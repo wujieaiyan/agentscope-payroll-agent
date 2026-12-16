@@ -1,6 +1,6 @@
 package io.agentscope.examples.payroll.kb;
 
-import io.agentscope.examples.payroll.db.H2AdminRepository;
+import io.agentscope.examples.payroll.db.JdbcAdminRepository;
 import io.agentscope.examples.payroll.domain.AppUser;
 import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.domain.Department;
@@ -40,7 +40,7 @@ public class KbSeriesService {
     private final KbIndexStateTx indexStateTx;
     private final KbEsSyncService syncService;
     private final KbPermissionService permissionService;
-    private final H2AdminRepository adminRepository;
+    private final JdbcAdminRepository adminRepository;
     private final AuditService auditService;
 
     public KbSeriesService(
@@ -57,7 +57,7 @@ public class KbSeriesService {
             KbIndexStateTx indexStateTx,
             KbEsSyncService syncService,
             KbPermissionService permissionService,
-            H2AdminRepository adminRepository,
+            JdbcAdminRepository adminRepository,
             AuditService auditService) {
         this.seriesStore = seriesStore;
         this.memberStore = memberStore;

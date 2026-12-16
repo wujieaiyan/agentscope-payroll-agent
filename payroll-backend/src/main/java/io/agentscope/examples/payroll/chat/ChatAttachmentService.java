@@ -216,7 +216,7 @@ public class ChatAttachmentService {
                 null);
     }
 
-    /** 会话重置或删除后清理目录；数据库记录已由 H2ChatStore 在同一事务内删除。 */
+    /** 会话重置或删除后清理目录；数据库记录已由 JdbcChatStore 在同一事务内删除。 */
     public void deleteSessionFiles(long sessionId) {
         Path directory = root.resolve(Long.toString(sessionId)).normalize();
         if (directory.startsWith(root)) {

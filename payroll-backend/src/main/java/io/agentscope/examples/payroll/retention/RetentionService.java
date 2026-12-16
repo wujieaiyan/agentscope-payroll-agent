@@ -192,7 +192,7 @@ public final class RetentionService {
             }
             // 先删已终态提案，再把过期 PENDING 置 EXPIRED：本轮刚过期的留下一次删除，
             // 避免过期动作在同一轮内既改状态又删行，无从审计。
-            int expired = store.expirePendingProposals(chatCutoff);
+            int expired = store.expirePendingProposals(chatCutoff, now);
             if (expired > 0) {
                 log.info("[保留任务] 过期 PENDING 提案置 EXPIRED {} 条，下一轮删除", expired);
             }

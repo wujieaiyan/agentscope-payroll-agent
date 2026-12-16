@@ -16,16 +16,7 @@ spring:
   # 向量库客户端由 PayrollConfiguration 手动创建，禁用 Boot 的 ES 自动装配。
   # Redis 相关自动装配默认关闭，仅在 redis profile 中放开，避免本地/测试强依赖 Redis。
   autoconfigure:
-    exclude:
-      - org.springframework.boot.autoconfigure.elasticsearch.ElasticsearchClientAutoConfiguration
-      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
-      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
-      - org.springframework.boot.autoconfigure.session.SessionAutoConfiguration
-      # 不排除 DataSource/事务管理器自动装配：显式 Bean 经 @ConditionalOnMissingBean 让 Boot 退让，
-      # 连接池指标由 DataSourcePoolMetricsAutoConfiguration 自动绑定（pool 标签取 Bean 名）。
-      # Flyway 仍由 PayrollDatabase 调用（M7 再交给 Boot），脚本初始化始终关闭。
-      - org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration
-      - org.springframework.boot.autoconfigure.sql.init.SqlInitializationAutoConfiguration
+    exclude: "${payroll.autoconfigure.exclude-default}"
   jackson:
     property-naming-strategy: SNAKE_CASE
     default-property-inclusion: non_null
@@ -56,6 +47,13 @@ mybatis:
     log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
 
 payroll:
+  autoconfigure:
+    # 自动装配排除清单的公共片段：common / redis / parser 共用，避免多处维护同一列表。
+    # 不排除 DataSource/事务管理器自动装配：显式 Bean 经 @ConditionalOnMissingBean 让 Boot 退让，
+    # 连接池指标由 DataSourcePoolMetricsAutoConfiguration 自动绑定（pool 标签取 Bean 名）。
+    # Flyway 由 PayrollDatabase 手动调用以保证先迁移后种子，脚本初始化始终关闭。
+    exclude-shared: "org.springframework.boot.autoconfigure.elasticsearch.ElasticsearchClientAutoConfiguration,org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration,org.springframework.boot.autoconfigure.sql.init.SqlInitializationAutoConfiguration"
+    exclude-default: "${payroll.autoconfigure.exclude-shared},org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration,org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration,org.springframework.boot.autoconfigure.session.SessionAutoConfiguration"
   # legacy=手写三阶段状态机；graph=langgraph4j 图编排（POC，仅切换路由层）
   orchestrator: "${PAYROLL_ORCHESTRATOR:legacy}"
   # all=单进程（默认）；web=只做鉴权/转发/SSE；runtime=只执行内部轮次。
@@ -107,6 +105,9 @@ payroll:
     # /health 中 skills 组件的新鲜度窗口：超过该时长未成功列出技能即报 DOWN（整体降级）。
     # 组件来源随 payroll.skills.source 变（Nacos 或 skill 表），键名不变。
     skills-stale-seconds: "${PAYROLL_HEALTH_SKILLS_STALE_SECONDS:300}"
+  model:
+    # 页面录入密钥的 AES-256-GCM 主密钥（Base64 的 32 字节）；可由本地 config/application.yml 覆盖。
+    secret-key: "${PAYROLL_SECRET_KEY:}"
   internal:
     # runtime 内部接口 HMAC 密钥；null/空时内部提交不可用。
     token: "${PAYROLL_AGENT_RUNTIME_TOKEN:}"
@@ -115,10 +116,10 @@ payroll:
     # 启动时向 runtime /internal/health 取时间做偏移自检，超过该秒数只告警不阻断。
     clock-skew-warning-seconds: "${PAYROLL_INTERNAL_CLOCK_SKEW_WARNING_SECONDS:60}"
   db:
-    url: "${PAYROLL_DB_URL:jdbc:h2:file:./data/payroll;DB_CLOSE_ON_EXIT=FALSE;MODE=MySQL}"
-    user: "${PAYROLL_DB_USER:sa}"
-    password: "${PAYROLL_DB_PASSWORD:}"
-    # 唯一 Hikari 连接池的最大连接数；H2 与 MySQL 共用。
+    url: "${PAYROLL_DB_URL:jdbc:mysql://127.0.0.1:3306/payroll?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true}"
+    user: "${PAYROLL_DB_USER:payroll}"
+    password: "${PAYROLL_DB_PASSWORD:payroll}"
+    # 唯一 Hikari 连接池的最大连接数。
     pool-size: "${PAYROLL_DB_POOL_SIZE:16}"
   output-dir: "${PAYROLL_OUTPUT_DIR:output}"
   auth:
@@ -140,7 +141,7 @@ payroll:
   skills:
     # 技能单源开关：nacos=技能正文与文件包都在 Nacos 配置里（默认）；db=落 skill 表 + 本地
     # blob 目录。运行期不热切（切换要重启，见规格 §11.1），回退就是改回 nacos 再重启。
-    source: "${PAYROLL_SKILLS_SOURCE:nacos}"
+    source: "${PAYROLL_SKILLS_SOURCE:db}"
     # 仅 source=db 且 skill 表为空时生效：启动时从 Nacos 整体导入一次，重复启动不再导入。
     # 只在 Web/all 侧开启，避免两个进程并发把同一批技能写两遍。
     import-from-nacos: "${PAYROLL_SKILLS_IMPORT_FROM_NACOS:false}"
@@ -424,6 +425,13 @@ payroll:
       reconcile-max-series: "${PAYROLL_KB_ES_SYNC_RECONCILE_MAX_SERIES:200}"
       failed-retry-minutes: "${PAYROLL_KB_ES_SYNC_FAILED_RETRY_MINUTES:60}"
       synced-retention-days: "${PAYROLL_KB_ES_SYNC_SYNCED_RETENTION_DAYS:7}"
+    # FAQ 高置信直出（docs/kb-faq-es-compensation-spec.md §4.6）：默认关闭。
+    faq:
+      mode: "${PAYROLL_KB_FAQ_MODE:off}"
+      fuzzy-threshold: "${PAYROLL_KB_FAQ_FUZZY_THRESHOLD:0.86}"
+      ambiguity-margin: "${PAYROLL_KB_FAQ_AMBIGUITY_MARGIN:0.04}"
+      fuzzy-min-length: "${PAYROLL_KB_FAQ_FUZZY_MIN_LENGTH:6}"
+      max-terms-per-series: "${PAYROLL_KB_FAQ_MAX_TERMS:2000}"
     embedding-base-url: "${OLLAMA_BASE_URL:http://localhost:11434}"
     embedding-model: "${PAYROLL_KB_EMBEDDING_MODEL:nomic-embed-text}"
     embedding-dim: "${PAYROLL_KB_EMBEDDING_DIM:768}"

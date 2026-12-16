@@ -16,8 +16,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** DevArtifactMapper 的边界：空结果、自增主键回填、可空 diff_hash、版本顺序与唯一约束。 */
+@Tag("integration")
 class DevArtifactMapperTest {
 
     private static final LocalDateTime BASE = LocalDateTime.of(2026, 12, 13, 9, 30);
@@ -30,7 +33,7 @@ class DevArtifactMapperTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("dev-artifact-mapper-" + System.nanoTime());
+        database = MySqlTestDatabase.openDatabase("dev-artifact-mapper-" + System.nanoTime());
         mapper = PayrollMappers.forDatabase(database).mapper(DevArtifactMapper.class);
     }
 

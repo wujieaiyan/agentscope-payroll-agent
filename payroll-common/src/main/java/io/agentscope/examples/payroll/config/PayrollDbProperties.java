@@ -13,8 +13,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class PayrollDbProperties {
 
     private String url = PayrollDatabase.DEFAULT_URL;
-    private String user = "sa";
-    private String password = "";
+    private String user = "payroll";
+    private String password = "payroll";
     private int poolSize = 16;
 
     public String getUrl() {

@@ -26,8 +26,11 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** 保留任务：删除顺序、批删、孤儿兜底、幂等与失败跳过。 */
+@Tag("integration")
 class RetentionServiceTest {
 
     private static final LocalDateTime OLD = LocalDateTime.now().minusDays(400);
@@ -39,9 +42,9 @@ class RetentionServiceTest {
     @Test
     @DisplayName("一次运行按 1→6 删除关联表，消息删净后同一轮删除会话")
     void deletesDependencyChainThenSessionInOneRun() throws Exception {
-        PayrollDatabase database = PayrollDatabase.inMemory("c4-order-" + System.nanoTime());
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("c4-order-" + System.nanoTime());
         Path file = attachmentRoot.resolve("1/00000000-0000-0000-0000-000000000001/a.txt");
-        try (Connection c = database.connection()) {
+        try (Connection c = database.dataSource().getConnection()) {
             insertSession(c, 1, OLD);
             insertMessage(c, 10, 1, OLD);
             insertTrace(c, 100, 10, 1, OLD);
@@ -84,8 +87,8 @@ class RetentionServiceTest {
     @Test
     @DisplayName("孤儿兜底清除父行已消失的子行，且不受保留期约束的近期孤儿保留")
     void orphanSweepRemovesDanglingChildren() throws Exception {
-        PayrollDatabase database = PayrollDatabase.inMemory("c4-orphan-" + System.nanoTime());
-        try (Connection c = database.connection()) {
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("c4-orphan-" + System.nanoTime());
+        try (Connection c = database.dataSource().getConnection()) {
             insertTrace(c, 300, 999_999, 1, OLD);
             insertFeedback(c, 3000, 999_998, 1, OLD);
             insertProposal(c, "P-orphan", 1, 999_997, "CONFIRMED", OLD);
@@ -126,8 +129,8 @@ class RetentionServiceTest {
     @Test
     @DisplayName("400 个过期空会话按 200/批删除，仍有消息的会话保留")
     void deletesEmptySessionsInBatchesButKeepsSessionsWithMessages() throws Exception {
-        PayrollDatabase database = PayrollDatabase.inMemory("c4-sessions-" + System.nanoTime());
-        try (Connection c = database.connection()) {
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("c4-sessions-" + System.nanoTime());
+        try (Connection c = database.dataSource().getConnection()) {
             for (int i = 1; i <= 400; i++) {
                 insertSession(c, i, OLD);
             }
@@ -153,10 +156,10 @@ class RetentionServiceTest {
     @Test
     @DisplayName("附件文件已不存在按成功处理，未绑定消息的过期附件也按主删清理")
     void attachmentMissingFileIsTreatedAsSuccess() throws Exception {
-        PayrollDatabase database = PayrollDatabase.inMemory("c4-attach-" + System.nanoTime());
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("c4-attach-" + System.nanoTime());
         String keptKey = "7/00000000-0000-0000-0000-000000000003/c.txt";
         Path keptFile = attachmentRoot.resolve(keptKey);
-        try (Connection c = database.connection()) {
+        try (Connection c = database.dataSource().getConnection()) {
             insertAttachment(c, 601, 7, null, "7/missing/file.txt", 3L, OLD);
             insertAttachment(c, 602, 7, null, keptKey, 4L, OLD);
         }
@@ -176,8 +179,8 @@ class RetentionServiceTest {
     @Test
     @DisplayName("过期 PENDING 提案首轮置 EXPIRED、次轮删除")
     void pendingProposalExpiresThenDeletesNextRound() throws Exception {
-        PayrollDatabase database = PayrollDatabase.inMemory("c4-pending-" + System.nanoTime());
-        try (Connection c = database.connection()) {
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("c4-pending-" + System.nanoTime());
+        try (Connection c = database.dataSource().getConnection()) {
             insertProposal(c, "P-pending", 1, 0, "PENDING", OLD);
         }
         RetentionService service =
@@ -196,8 +199,8 @@ class RetentionServiceTest {
     @Test
     @DisplayName("单表 DELETE 连续失败两轮后跳过，不再重选同一批，其他表照常完成")
     void failureInjectionSkipsTableAfterTwoRounds() throws Exception {
-        PayrollDatabase database = PayrollDatabase.inMemory("c4-fail-" + System.nanoTime());
-        try (Connection c = database.connection()) {
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("c4-fail-" + System.nanoTime());
+        try (Connection c = database.dataSource().getConnection()) {
             insertSession(c, 1, OLD);
             for (int i = 1; i <= 3; i++) {
                 insertMessage(c, 100 + i, 1, OLD);
@@ -232,8 +235,8 @@ class RetentionServiceTest {
     @Test
     @DisplayName("dry-run 各表命中行数与 COUNT(*) 一致且不删除数据")
     void dryRunCountsMatchTableCounts() throws Exception {
-        PayrollDatabase database = PayrollDatabase.inMemory("c4-dry-" + System.nanoTime());
-        try (Connection c = database.connection()) {
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("c4-dry-" + System.nanoTime());
+        try (Connection c = database.dataSource().getConnection()) {
             insertSession(c, 1, OLD);
             insertSession(c, 2, RECENT);
             insertMessage(c, 10, 1, OLD);
@@ -404,7 +407,7 @@ class RetentionServiceTest {
 
     private static int count(PayrollDatabase database, String table, String where)
             throws SQLException {
-        try (Connection c = database.connection();
+        try (Connection c = database.dataSource().getConnection();
                 Statement statement = c.createStatement();
                 ResultSet rows =
                         statement.executeQuery(
@@ -415,7 +418,7 @@ class RetentionServiceTest {
     }
 
     private static String status(PayrollDatabase database, String proposalId) throws SQLException {
-        try (Connection c = database.connection();
+        try (Connection c = database.dataSource().getConnection();
                 PreparedStatement statement =
                         c.prepareStatement(
                                 "SELECT status FROM chat_action_proposals WHERE proposal_id = ?")) {

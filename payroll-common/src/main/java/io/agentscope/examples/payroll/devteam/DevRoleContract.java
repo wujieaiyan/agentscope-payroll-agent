@@ -89,7 +89,7 @@ public record DevRoleContract(
                                             "interfaces.md 的数据契约",
                                             "现有 db/migration 与表结构"),
                                     List.of(
-                                            "迁移脚本补丁（Flyway + H2 内联 DDL）",
+                                            "迁移脚本补丁（Flyway SQL）",
                                             "影响评估（锁表/耗时/回滚）",
                                             "dry-run 结果"),
                                     List.of(

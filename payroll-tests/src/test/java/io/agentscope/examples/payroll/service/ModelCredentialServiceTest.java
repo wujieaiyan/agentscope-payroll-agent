@@ -26,7 +26,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class ModelCredentialServiceTest {
 
     private static final byte[] KEY =
@@ -39,7 +42,7 @@ class ModelCredentialServiceTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("cred-" + UUID.randomUUID());
+        database = MySqlTestDatabase.openDatabase("cred-" + UUID.randomUUID());
         store = PayrollMappers.forDatabase(database).modelCredentialStore();
         cipher = ModelCredentialCipher.of(KEY);
         service = new ModelCredentialService(store, cipher);
@@ -230,7 +233,7 @@ class ModelCredentialServiceTest {
     }
 
     private void setUpdatedAt(String connectionId, LocalDateTime updatedAt) {
-        try (Connection connection = database.connection();
+        try (Connection connection = database.dataSource().getConnection();
                 PreparedStatement statement =
                         connection.prepareStatement(
                                 "UPDATE model_credential SET updated_at = ? WHERE connection_id = ?")) {

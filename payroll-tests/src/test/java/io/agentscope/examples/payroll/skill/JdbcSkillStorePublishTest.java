@@ -24,6 +24,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /**
  * 技能发布双人复核（G4）的库层契约：暂存只追加版本不动指针，审批才是前移指针 + bump revision 的那一步。
@@ -31,6 +33,7 @@ import org.junit.jupiter.api.io.TempDir;
  * <p>这些断言必须直连库来确认——{@code detail()} 读的是指针指向的版本，只靠 DTO 看不出「待审版本
  * 已进库但线上未生效」，也看不出参数化编辑有没有悄悄追加重复版本行。
  */
+@Tag("integration")
 class JdbcSkillStorePublishTest {
 
     private static final String RULES = "先取员工档案与考勤，再按参保城市政策测算，最后输出可复核的明细与依据。";
@@ -50,7 +53,7 @@ class JdbcSkillStorePublishTest {
         // Gauge 只注册进 composite 时没有可读的子 registry；挂一个 Simple 子实例才拿得到值。
         registry = new SimpleMeterRegistry();
         Metrics.globalRegistry.add(registry);
-        database = PayrollDatabase.inMemory("jdbc-skill-publish-" + System.nanoTime());
+        database = MySqlTestDatabase.openDatabase("jdbc-skill-publish-" + System.nanoTime());
         LocalDiskSkillBlobStore blobs = new LocalDiskSkillBlobStore(blobRoot.toString(), 1024 * 1024);
         store = new JdbcSkillStore(database, blobs, SkillFileSettings.defaults());
     }
@@ -269,7 +272,7 @@ class JdbcSkillStorePublishTest {
     }
 
     private long scalar(String sql) {
-        try (Connection connection = database.connection();
+        try (Connection connection = database.dataSource().getConnection();
                 Statement statement = connection.createStatement();
                 ResultSet rs = statement.executeQuery(sql)) {
             return rs.next() ? rs.getLong(1) : -1L;

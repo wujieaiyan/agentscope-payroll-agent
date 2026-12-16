@@ -38,17 +38,12 @@ import org.slf4j.LoggerFactory;
 final class DevGuardedFilesystem implements AbstractFilesystem {
 
     private static final Logger log = LoggerFactory.getLogger(DevGuardedFilesystem.class);
-    private static final int MAX_FILE_SIZE_MB = 10;
 
     private final String role;
     private final Path projectRoot;
     private final Path realRoot;
     private final AbstractFilesystem delegate;
     private final DevGuardMonitor guard;
-
-    DevGuardedFilesystem(String role, Path projectRoot, AbstractFilesystem delegate) {
-        this(role, projectRoot, delegate, null);
-    }
 
     DevGuardedFilesystem(
             String role, Path projectRoot, AbstractFilesystem delegate, DevGuardMonitor guard) {
@@ -249,10 +244,6 @@ final class DevGuardedFilesystem implements AbstractFilesystem {
     @Override
     public boolean exists(RuntimeContext runtimeContext, String path) {
         return denyAllQuiet(path).isEmpty() && delegate.exists(runtimeContext, path);
-    }
-
-    int maxFileSizeMb() {
-        return MAX_FILE_SIZE_MB;
     }
 
     private boolean readable(String path) {

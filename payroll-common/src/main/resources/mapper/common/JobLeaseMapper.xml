@@ -3,7 +3,7 @@
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="io.agentscope.examples.payroll.db.mapper.JobLeaseMapper">
 
-    <!-- TIMESTAMPADD 是 MySQL 方言，H2 MODE=MySQL 同样支持；时间一律由数据库时钟现算。 -->
+    <!-- 时间一律由数据库时钟现算，避免多节点 JVM 时钟偏移。 -->
     <resultMap id="leaseRowMap" type="io.agentscope.examples.payroll.db.JobLeaseStore$LeaseRow">
         <constructor>
             <arg column="job_name" javaType="java.lang.String"/>

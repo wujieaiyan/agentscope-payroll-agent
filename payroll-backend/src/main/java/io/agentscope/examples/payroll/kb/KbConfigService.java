@@ -2,7 +2,7 @@ package io.agentscope.examples.payroll.kb;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.agentscope.examples.payroll.db.H2AdminRepository;
+import io.agentscope.examples.payroll.db.JdbcAdminRepository;
 import io.agentscope.examples.payroll.domain.AppUser;
 import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.domain.PayrollException;
@@ -36,14 +36,14 @@ public class KbConfigService {
     private final KbSeriesStore seriesStore;
     private final KbConfigStore configStore;
     private final KbPermissionService permissionService;
-    private final H2AdminRepository adminRepository;
+    private final JdbcAdminRepository adminRepository;
     private final ObjectMapper objectMapper;
 
     public KbConfigService(
             KbSeriesStore seriesStore,
             KbConfigStore configStore,
             KbPermissionService permissionService,
-            H2AdminRepository adminRepository,
+            JdbcAdminRepository adminRepository,
             ObjectMapper objectMapper) {
         this.seriesStore = seriesStore;
         this.configStore = configStore;

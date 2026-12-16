@@ -41,8 +41,7 @@ public class DevArtifactStore {
     }
 
     /**
-     * 保存一份新版本；版本号现算与插入必须同事务，READ_COMMITTED 与迁移前
-     * H2 默认隔离级别一致。
+     * 保存一份新版本；版本号现算与插入必须同事务，READ_COMMITTED 保证事务内可见性一致。
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public DevArtifact save(

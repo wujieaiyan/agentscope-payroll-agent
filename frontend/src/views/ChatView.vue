@@ -8,6 +8,7 @@ import { createTabSync } from '../stores/tabSync';
 import { auth } from '../stores/auth';
 import { toast } from '../stores/toast';
 import { pickInitialSession } from '../utils/chatSessions';
+import { citationHeadline, citationKey, citationMeta, isFaqCitation } from '../utils/citations';
 
 const route = useRoute();
 
@@ -436,22 +437,6 @@ function citationGroups(citations) {
   return groups;
 }
 
-function citationMeta(cite) {
-  const parts = [];
-  if (cite.page_no) parts.push(`第 ${cite.page_no} 页`);
-  if (cite.title_path) parts.push(cite.title_path);
-  if (cite.chunk_seq) parts.push(`分块 #${cite.chunk_seq}`);
-  return parts.join(' · ') || '位置未标注';
-}
-
-function citationHeadline(cite) {
-  const parts = [cite.series_name || '未知知识库', cite.document_name || '未知文档'];
-  if (cite.page_no) parts.push(`第 ${cite.page_no} 页`);
-  if (cite.title_path) parts.push(cite.title_path);
-  if (cite.chunk_seq) parts.push(`分块 #${cite.chunk_seq}`);
-  return parts.join(' › ');
-}
-
 function citationText(cite) {
   const headline = citationHeadline(cite);
   const snapshot = cite.content_snapshot || cite.snippet || '';
@@ -501,6 +486,15 @@ async function openCitation(cite, messageId) {
   if (!cite) return;
   const base = { cite, messageId, loading: true, state: '', statusText: '' };
   citationModal.value = base;
+  if (isFaqCitation(cite)) {
+    citationModal.value = {
+      ...base,
+      loading: false,
+      state: 'ok',
+      statusText: '来源为 FAQ 标准答案，以下为回答时的完整答案快照。',
+    };
+    return;
+  }
   if (!cite.series_id || !cite.document_id) {
     citationModal.value = {
       ...base,
@@ -2494,20 +2488,31 @@ onBeforeUnmount(() => {
                     </div>
                     <div
                       v-for="cite in detail.data || []"
-                      :key="`${cite.series_id}-${cite.chunk_id}`"
+                      :key="citationKey(cite)"
                       class="trace-item"
                     >
                       <div class="trace-head">
                         <span class="badge">{{ cite.index }}</span>
                         <strong>{{ cite.series_name || '未知知识库' }}</strong>
-                        <span class="muted">{{ cite.document_name || '未知文档' }}</span>
+                        <span v-if="isFaqCitation(cite)" class="badge green">FAQ 标准答案</span>
+                        <span class="muted">
+                          {{
+                            isFaqCitation(cite)
+                              ? cite.title_path || '常见问题'
+                              : cite.document_name || '未知文档'
+                          }}
+                        </span>
                       </div>
                       <div class="panel-row">
-                        <span class="k">位置</span>
+                        <span class="k">{{ isFaqCitation(cite) ? '问题' : '位置' }}</span>
                         <span class="v">
                           {{ cite.title_path || '—' }}
-                          <template v-if="cite.page_no"> · 第 {{ cite.page_no }} 页</template>
-                          <template v-if="cite.chunk_seq"> · 分块 #{{ cite.chunk_seq }}</template>
+                          <template v-if="!isFaqCitation(cite) && cite.page_no">
+                            · 第 {{ cite.page_no }} 页
+                          </template>
+                          <template v-if="!isFaqCitation(cite) && cite.chunk_seq">
+                            · 分块 #{{ cite.chunk_seq }}
+                          </template>
                         </span>
                       </div>
                       <div v-if="cite.query" class="panel-row">
@@ -3050,14 +3055,21 @@ onBeforeUnmount(() => {
               </div>
               <button
                 v-for="cite in group.items"
-                :key="`${cite.series_id}-${cite.chunk_id}`"
+                :key="citationKey(cite)"
                 type="button"
                 class="citation-card"
                 @click="openCitationFromList(cite)"
               >
                 <span class="citation-index">{{ cite.index }}</span>
                 <span class="citation-main">
-                  <span class="citation-title">{{ cite.document_name || '未知文档' }}</span>
+                  <span class="citation-title">
+                    <span v-if="isFaqCitation(cite)" class="citation-faq-badge">FAQ 标准答案</span>
+                    {{
+                      isFaqCitation(cite)
+                        ? cite.title_path || '常见问题'
+                        : cite.document_name || '未知文档'
+                    }}
+                  </span>
                   <span class="citation-meta">{{ citationMeta(cite) }}</span>
                   <span class="citation-snippet">{{ cite.snippet }}</span>
                 </span>
@@ -3095,23 +3107,31 @@ onBeforeUnmount(() => {
               </span>
             </div>
             <div class="panel-row">
-              <span class="k">文档</span>
+              <span class="k">{{ isFaqCitation(citationModal.cite) ? '来源' : '文档' }}</span>
               <span class="v">
-                {{ citationModal.cite.document_name || '未知文档' }}
-                <span class="muted mono"> #{{ citationModal.cite.document_id ?? '—' }}</span>
+                <template v-if="isFaqCitation(citationModal.cite)">
+                  <span class="citation-faq-badge">FAQ 标准答案</span>
+                  <span class="muted mono"> #{{ citationModal.cite.faq_id }}</span>
+                </template>
+                <template v-else>
+                  {{ citationModal.cite.document_name || '未知文档' }}
+                  <span class="muted mono"> #{{ citationModal.cite.document_id ?? '—' }}</span>
+                </template>
               </span>
             </div>
             <div class="panel-row">
-              <span class="k">位置</span>
+              <span class="k">{{ isFaqCitation(citationModal.cite) ? '问题' : '位置' }}</span>
               <span class="v">
                 {{ citationModal.cite.title_path || '—' }}
-                <template v-if="citationModal.cite.page_no">
+                <template v-if="!isFaqCitation(citationModal.cite) && citationModal.cite.page_no">
                   · 第 {{ citationModal.cite.page_no }} 页
                 </template>
-                <template v-if="citationModal.cite.chunk_seq">
+                <template v-if="!isFaqCitation(citationModal.cite) && citationModal.cite.chunk_seq">
                   · 分块 #{{ citationModal.cite.chunk_seq }}
                 </template>
-                <span class="muted mono">（chunk {{ citationModal.cite.chunk_id }}）</span>
+                <span v-if="!isFaqCitation(citationModal.cite)" class="muted mono">
+                  （chunk {{ citationModal.cite.chunk_id }}）
+                </span>
               </span>
             </div>
             <div v-if="citationModal.cite.query" class="panel-row">
@@ -3129,7 +3149,7 @@ onBeforeUnmount(() => {
               <span class="k">检索时间</span>
               <span class="v">{{ fullTime(citationModal.cite.retrieved_at) }}</span>
             </div>
-            <div class="panel-row">
+            <div v-if="!isFaqCitation(citationModal.cite)" class="panel-row">
               <span class="k">文档版本</span>
               <span class="v mono">
                 <template v-if="citationModal.cite.version_label">
@@ -3148,7 +3168,9 @@ onBeforeUnmount(() => {
               未找到与问题直接相关的字面依据，请谨慎参考。
             </div>
             <div class="snapshot-block">
-              <div class="muted" style="margin-bottom: 4px">回答时的内容快照</div>
+              <div class="muted" style="margin-bottom: 4px">
+                {{ isFaqCitation(citationModal.cite) ? '回答时的答案快照' : '回答时的内容快照' }}
+              </div>
               <div class="snapshot-text">
                 {{ citationModal.cite.content_snapshot || citationModal.cite.snippet || '（无片段）' }}
               </div>

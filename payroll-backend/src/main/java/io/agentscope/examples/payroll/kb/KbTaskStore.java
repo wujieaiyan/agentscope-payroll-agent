@@ -83,11 +83,6 @@ public class KbTaskStore {
         }
     }
 
-    public Optional<IngestTask> findLatestByDocument(long documentId) {
-        List<IngestTask> tasks = findByDocument(documentId, 1);
-        return tasks.isEmpty() ? Optional.empty() : Optional.of(tasks.get(0));
-    }
-
     /** 启动恢复用：列出全部未完成任务，同一文档按任务号升序。 */
     public List<IngestTask> findActiveTasks(int limit) {
         int bounded = Math.max(1, Math.min(limit, 2000));

@@ -2,7 +2,7 @@ package io.agentscope.examples.payroll.kb;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.agentscope.examples.payroll.db.H2AdminRepository;
+import io.agentscope.examples.payroll.db.JdbcAdminRepository;
 import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.domain.PayrollConflictException;
 import io.agentscope.examples.payroll.domain.PayrollException;
@@ -47,7 +47,7 @@ public class KbTaskService {
     private final KbIngestService ingestService;
     private final KbIndexStateTx indexStateTx;
     private final KbEsSyncService syncService;
-    private final H2AdminRepository adminRepository;
+    private final JdbcAdminRepository adminRepository;
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
     private final ExecutorService executor;
@@ -61,7 +61,7 @@ public class KbTaskService {
             KbIngestService ingestService,
             KbIndexStateTx indexStateTx,
             KbEsSyncService syncService,
-            H2AdminRepository adminRepository,
+            JdbcAdminRepository adminRepository,
             AuditService auditService,
             ObjectMapper objectMapper,
             @Qualifier("kbIngestExecutor") ExecutorService executor,

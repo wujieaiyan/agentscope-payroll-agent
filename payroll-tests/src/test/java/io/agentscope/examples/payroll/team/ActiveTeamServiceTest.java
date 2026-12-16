@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.agentscope.examples.payroll.db.H2AgentTeamStore;
+import io.agentscope.examples.payroll.db.JdbcAgentTeamStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
 import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AgentDefinition;
@@ -16,16 +16,19 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class ActiveTeamServiceTest {
 
-    private H2AgentTeamStore teamStore;
+    private JdbcAgentTeamStore teamStore;
     private long sessionId;
     private ActiveTeamService service;
 
     @BeforeEach
     void setUp() {
-        PayrollDatabase database = PayrollDatabase.inMemory("active-" + System.nanoTime());
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("active-" + System.nanoTime());
         PayrollMappers mappers = PayrollMappers.forDatabase(database);
         teamStore = mappers.agentTeamStore();
         sessionId = mappers.chatStore().create(7L, "正式团队").id();

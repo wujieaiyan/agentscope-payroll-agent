@@ -1,16 +1,16 @@
 package io.agentscope.examples.payroll.service;
 
-import io.agentscope.examples.payroll.db.H2PayrollRepository;
+import io.agentscope.examples.payroll.db.JdbcPayrollRepository;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
 import io.agentscope.examples.payroll.db.support.DbMappers;
 import io.agentscope.examples.payroll.domain.PayrollPolicy;
 import java.nio.file.Path;
 
-/** 组装 H2 数据库、仓库、核算引擎与批次服务，供 CLI 与管理台共用。 */
+/** 组装数据库、仓库、核算引擎与批次服务，供 CLI 与管理台共用。 */
 public final class PayrollServices {
 
     private final PayrollDatabase database;
-    private final H2PayrollRepository repository;
+    private final JdbcPayrollRepository repository;
     private final PayrollEngine engine;
     private final PayrollRunService runService;
     private final PayrollChat chat;
@@ -18,7 +18,7 @@ public final class PayrollServices {
 
     private PayrollServices(
             PayrollDatabase database,
-            H2PayrollRepository repository,
+            JdbcPayrollRepository repository,
             PayrollEngine engine,
             PayrollRunService runService,
             PayrollChat chat,
@@ -44,7 +44,7 @@ public final class PayrollServices {
     public static PayrollServices forDatabase(
             PayrollDatabase database, Path outputDir, PayrollChat chat) {
         DbMappers mappers = DbMappers.forDatabase(database);
-        H2PayrollRepository repository = mappers.payrollRepository();
+        JdbcPayrollRepository repository = mappers.payrollRepository();
         PayrollPolicy defaultPolicy = repository.policyFor("默认");
         if (defaultPolicy == null) {
             throw new IllegalStateException("默认城市政策缺失，无法启动");
@@ -70,7 +70,7 @@ public final class PayrollServices {
     /** 由已装配的组件构建聚合对象，供 Spring 容器复用同一套实例。 */
     public static PayrollServices of(
             PayrollDatabase database,
-            H2PayrollRepository repository,
+            JdbcPayrollRepository repository,
             PayrollEngine engine,
             PayrollRunService runService,
             PayrollChat chat,
@@ -83,7 +83,7 @@ public final class PayrollServices {
         return database;
     }
 
-    public H2PayrollRepository repository() {
+    public JdbcPayrollRepository repository() {
         return repository;
     }
 

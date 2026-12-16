@@ -1,6 +1,6 @@
 package io.agentscope.examples.payroll.service;
 
-import io.agentscope.examples.payroll.db.H2AgentTeamStore;
+import io.agentscope.examples.payroll.db.JdbcAgentTeamStore;
 import io.agentscope.examples.payroll.domain.AgentRunRecord;
 import io.agentscope.examples.payroll.domain.AgentTeamRun;
 import io.agentscope.examples.payroll.domain.ChatToolTrace;
@@ -30,10 +30,10 @@ public final class StaticRunRecorder {
     private static final int FALLBACK_REASON_LIMIT = 256;
     private static final int ERROR_MESSAGE_LIMIT = 512;
 
-    private final H2AgentTeamStore store;
+    private final JdbcAgentTeamStore store;
     private final TeamSettings settings;
 
-    public StaticRunRecorder(H2AgentTeamStore store, TeamSettings settings) {
+    public StaticRunRecorder(JdbcAgentTeamStore store, TeamSettings settings) {
         this.store = store;
         this.settings = settings;
     }

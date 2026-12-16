@@ -39,6 +39,8 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.AfterAll;
 
 /**
  * P0-4 / M1 启动冒烟：容器里只有一个 Spring 管理的 Hikari 池，事务管理器与 MyBatis 共用它。
@@ -51,14 +53,14 @@ import org.springframework.transaction.PlatformTransactionManager;
 class MybatisStartupSmokeTest {
 
     private static final Path OUTPUT_DIR = tempDir();
-    private static final String DB_URL =
-            "jdbc:h2:mem:mybatis-smoke-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1";
+    private static final String DB_SCHEMA = MySqlTestDatabase.createSchema("mybatis-smoke");
+    private static final String DB_URL = MySqlTestDatabase.schemaUrl(DB_SCHEMA);
 
     @DynamicPropertySource
     static void payrollProperties(DynamicPropertyRegistry registry) {
         registry.add("payroll.db.url", () -> DB_URL);
-        registry.add("payroll.db.user", () -> "sa");
-        registry.add("payroll.db.password", () -> "");
+        registry.add("payroll.db.user", () -> MySqlTestDatabase.conf().user());
+        registry.add("payroll.db.password", () -> MySqlTestDatabase.conf().password());
         registry.add("payroll.output-dir", () -> OUTPUT_DIR.toString());
         registry.add("payroll.auth.enabled", () -> "false");
     }
@@ -116,12 +118,12 @@ class MybatisStartupSmokeTest {
         String sql =
                 """
                 SELECT COUNT(*) AS total,
-                       COUNT(DISTINCT "version") AS versions,
-                       SUM(CASE WHEN "success" = FALSE THEN 1 ELSE 0 END) AS failed
-                FROM "flyway_schema_history"
-                WHERE "version" IS NOT NULL
+                       COUNT(DISTINCT `version`) AS versions,
+                       SUM(CASE WHEN `success` = 0 THEN 1 ELSE 0 END) AS failed
+                FROM `flyway_schema_history`
+                WHERE `version` IS NOT NULL
                 """;
-        try (Connection connection = database.connection();
+        try (Connection connection = database.dataSource().getConnection();
                 Statement statement = connection.createStatement();
                 ResultSet rs = statement.executeQuery(sql)) {
             assertTrue(rs.next());
@@ -153,5 +155,10 @@ class MybatisStartupSmokeTest {
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    @AfterAll
+    static void dropTestSchema() {
+        MySqlTestDatabase.dropSchema(DB_SCHEMA);
     }
 }

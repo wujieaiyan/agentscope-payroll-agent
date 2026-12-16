@@ -1,6 +1,6 @@
 package io.agentscope.examples.payroll.backend;
 
-import io.agentscope.examples.payroll.db.H2PayrollRepository;
+import io.agentscope.examples.payroll.db.JdbcPayrollRepository;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
 import io.agentscope.examples.payroll.domain.PayrollException;
 import io.agentscope.examples.payroll.service.AgentRuntimeClient;
@@ -75,7 +75,7 @@ public class PayrollBackendConfiguration {
     @Bean
     public PayrollServices payrollServices(
             PayrollDatabase database,
-            H2PayrollRepository repository,
+            JdbcPayrollRepository repository,
             PayrollEngine engine,
             PayrollRunService runService,
             ObjectProvider<PayrollChat> chat,

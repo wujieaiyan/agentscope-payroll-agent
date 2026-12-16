@@ -93,10 +93,6 @@ public enum TeamTemplate {
         return this == FALLBACK;
     }
 
-    public boolean requiresValidation() {
-        return slots.contains(TeamRole.VALIDATOR);
-    }
-
     public static TeamTemplate select(TeamIntent intent) {
         if (intent == null || !intent.eligible()) {
             return FALLBACK;

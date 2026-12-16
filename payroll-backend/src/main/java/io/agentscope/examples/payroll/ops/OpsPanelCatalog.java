@@ -58,7 +58,7 @@ public class OpsPanelCatalog {
                     "payroll_es_duration_seconds_bucket",
                     "payroll_db_mapper_calls_total",
                     "payroll_db_statement_duration_seconds",
-                    "payroll_db_connection_acquired_total",
+                    "hikaricp_connections_acquire_seconds_count",
                     "payroll_kb_parse_queue",
                     "payroll_kb_parse_failures_total",
                     "payroll_kb_ocr_failures_total",
@@ -651,12 +651,12 @@ public class OpsPanelCatalog {
                         "连接获取速率",
                         "series",
                         "rate",
-                        "DB 连接获取次数",
+                        "Hikari 连接获取次数",
                         true,
                         List.of(
                                 PanelQuery.range(
                                         "获取",
-                                        "sum(rate(payroll_db_connection_acquired_total{$instanceFilter}[5m]))"))),
+                                        "sum(rate(hikaricp_connections_acquire_seconds_count{$instanceFilter}[5m]))"))),
                 new Panel(
                         "store.parse",
                         "storage",

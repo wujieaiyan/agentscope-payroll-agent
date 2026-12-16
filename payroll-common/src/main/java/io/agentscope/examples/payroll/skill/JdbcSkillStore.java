@@ -160,7 +160,7 @@ public final class JdbcSkillStore implements SkillStore, SkillRuntimeReader {
 
     @Override
     public String location() {
-        return (database.isMysql() ? "mysql:" : "h2:") + "skill_definition";
+        return "mysql:skill_definition";
     }
 
     /** 字节介质位置，供健康检查与排错展示。 */

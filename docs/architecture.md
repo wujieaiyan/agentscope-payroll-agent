@@ -27,7 +27,7 @@ payroll-sandbox（:8200，可选）—— 技能脚本隔离执行
 
 - 控制面与数据面共享 `payroll-common`；两者都只依赖 common，不互相依赖。
 - sandbox 不依赖 common，通过 HTTP 协议交互。
-- 外部依赖：MySQL（生产）/ H2（本地与测试）、Redis、Elasticsearch（可选）、Nacos（定义中心）、模型服务。
+- 外部依赖：MySQL 8（生产、本地与测试）、Redis、Elasticsearch（可选）、Nacos（定义中心）、模型服务。
 
 ## 2. Maven 模块
 
@@ -101,7 +101,7 @@ L3 会话自称（「我叫…」）——不可信，P0 不参与回答；P1 �
 
 | 项 | 生产唯一形态 | 测试 / 本地 |
 | --- | --- | --- |
-| 关系库 | MySQL + Flyway（`db/migration/common`） | H2（`MODE=MySQL`）+ 同一套 Flyway 迁移 |
+| 关系库 | MySQL 8 + Flyway（`db/migration/common`） | 同一套 MySQL 8 + Flyway（每测试独立 schema） |
 | 缓存 / 会话 | Redis | 进程内实现 |
 | 检索 | Elasticsearch + 远程嵌入 | BM25 / Hash 兜底 |
 | 定义中心 | Nacos（flows / skills / models / settings）；agent 定义可选落 `agent_definition` 表（`payroll.definitions.source=db`） | 代码内置默认 |
@@ -109,16 +109,15 @@ L3 会话自称（「我叫…」）——不可信，P0 不参与回答；P1 �
 
 - Spring profile：`application-common.yml` 为基础；`mysql`、`redis`、`prod` 叠加；
   生产档由 `TopologyGuard` 启动期强校验，缺失依赖直接失败（见 [`deployment-matrix.md`](deployment-matrix.md)）。
-- 数据访问：单一 `HikariDataSource`（`payroll-db`）供 MyBatis、事务管理器与 `PayrollDatabase` 共用；仓储 SQL 统一放在 `classpath*:mapper/**/*.xml`，采用 **统一 MySQL 方言 + H2（`MODE=MySQL`）兼容执行 + 双引擎测试**；事务分层与白名单由 `TransactionWhitelistTest` 守卫（PRD §5.0.1）。
-- 所有新表只写一份 Flyway 迁移（`db/migration/common`），H2（`MODE=MySQL`）与 MySQL 共用；
-  旧库启动时由 `PayrollDatabase` 幂等回放迁移后基线到 V21，再增量执行新版本。
+- 数据访问：单一 `HikariDataSource`（`payroll-db`）供 MyBatis 与事务管理器共用；仓储 SQL 统一放在 `classpath*:mapper/**/*.xml`，只面向 MySQL 8；事务分层与白名单由 `TransactionWhitelistTest` 守卫（PRD §5.0.1），SQL 守卫由 `scripts/check-db-guards.sh` 把关。
+- 所有新表只写一份 MySQL 8 Flyway 迁移（`db/migration/common`）；运行时只支持 MySQL 8，H2 已退役，不再保留旧库回放或 H2→MySQL 迁移工具。
 
 ## 6. 质量门
 
-- CI（`.github/workflows/ci.yml`）：PR 跑单元测试 + 前端 test/build + secret 扫描；
-  `main` 与夜间跑全量；测试按 `integration / e2e / eval` 分组。
+- CI（`.github/workflows/ci.yml`）：PR 启动 MySQL 8 与 Redis 7 service，跑全量测试（含 DB 集成测试，排除 `e2e,eval`）+ 前端 test/build + secret 扫描；
+  `main` 与夜间跑全量（含 `e2e,eval`）；测试按 `integration / e2e / eval` 分组，所有触库测试连接真实 MySQL 8 并各用独立 schema。
 - 架构规则：`payroll-tests` 的 `ArchitectureRulesTest`，违规以冻结清单管理。
-- 变更纪律：新接口带权限码与审计；新表双 DDL；异常按类型分支；文档回写。
+- 变更纪律：新接口带权限码与审计；新表单份 Flyway 迁移；异常按类型分支；文档回写。
 
 ## 7. 双主线边界
 

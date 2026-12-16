@@ -6,7 +6,7 @@
 
 - [ ] 全量测试绿（或已注明跳过项与原因）；
 - [ ] 新增/修改行为有对应单测，异常分支按类型判断；
-- [ ] 新表同时有 Flyway 与 H2 DDL；新管理接口有权限码与审计；
+- [ ] 新表只有一份 MySQL 8 Flyway 迁移（`db/migration/common`）；新管理接口有权限码与审计；
 - [ ] 平台包未新增对薪酬业务类型的依赖（ArchUnit R6），新增代码已声明所属工作台（平台 / 薪酬 / 治理）；
 - [ ] 未引用冻结场景包 `devteam`（ArchUnit R7）；
 - [ ] `mvn -pl payroll-tests -Dtest=ArchitectureRulesTest test` 通过；

@@ -659,6 +659,7 @@ class KbEsSyncStateMachineTest {
                 documentStore,
                 chunkStore,
                 mappers.kbTagStore(),
+                mappers.kbFaqStore(),
                 mappers.kbTaskStore(),
                 mappers.kbMemberStore(),
                 mappers.kbConfigStore(),

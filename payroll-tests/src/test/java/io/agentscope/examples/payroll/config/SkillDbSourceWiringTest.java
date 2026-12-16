@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 import io.agentscope.core.skill.repository.AgentSkillRepository;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
 import io.agentscope.examples.payroll.skill.CompositeSkillRepository;
 import io.agentscope.examples.payroll.skill.DbSkillRepository;
 import io.agentscope.examples.payroll.skill.SkillRepositories;
@@ -16,6 +17,7 @@ import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mybatis.spring.boot.autoconfigure.MybatisAutoConfiguration;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -28,9 +30,11 @@ import org.springframework.core.env.MapPropertySource;
  * 仓库，两个候选都得在。这条只能由真容器锁死：P0-1…P0-7 的用例全在手工 new 对象，db 源第一次被真的拉进
  * Spring 进程时容器起不来，{@code AgentAdminController} 的 {@code ObjectProvider.getIfAvailable} 当场歧义。
  */
+@Tag("integration")
 class SkillDbSourceWiringTest {
 
     private AnnotationConfigApplicationContext context;
+    private String schema;
 
     @BeforeEach
     void clearSharedRepository() {
@@ -42,6 +46,11 @@ class SkillDbSourceWiringTest {
     void closeContext() {
         if (context != null) {
             context.close();
+            context = null;
+        }
+        if (schema != null) {
+            MySqlTestDatabase.dropSchema(schema);
+            schema = null;
         }
         SkillRepositories.resetShared();
     }
@@ -95,15 +104,16 @@ class SkillDbSourceWiringTest {
      * 那需要真连 Nacos、ES、Redis 与模型；懒加载后只有断言这条链（skillRepository → jdbcSkillStore →
      * payrollDatabase/skillBlobStore）真的被创建。改标志位必须放在 bean 工厂后置处理器里：{@code @Bean}
      * 定义是 refresh 过程中才注册的，refresh 前遍历 {@code getBeanDefinitionNames()} 一个也看不到。
-     * 库用 H2 内存实例，技能表由 Flyway 现建。
+     * 库用 MySQL 测试 schema，技能表由 Flyway 现建。
      */
     private void refresh(String skillsSource) throws IOException {
+        MySqlTestDatabase.Conf conf = MySqlTestDatabase.conf();
+        schema = MySqlTestDatabase.createSchema("skill-wiring");
         Map<String, Object> properties = new HashMap<>();
         properties.put("payroll.skills.source", skillsSource);
-        properties.put(
-                "payroll.db.url", "jdbc:h2:mem:skill-wiring-" + System.nanoTime() + ";DB_CLOSE_DELAY=-1");
-        properties.put("payroll.db.user", "sa");
-        properties.put("payroll.db.password", "");
+        properties.put("payroll.db.url", MySqlTestDatabase.schemaUrl(schema));
+        properties.put("payroll.db.user", conf.user());
+        properties.put("payroll.db.password", conf.password());
         properties.put(
                 "payroll.skill.blob.root", Files.createTempDirectory("skill-wiring-blob").toString());
         properties.put("payroll.skill.invalidation.poll-ms", "0");

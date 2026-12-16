@@ -7,7 +7,7 @@ import org.apache.ibatis.annotations.Param;
 /**
  * 用户工作偏好条目与认领式抽取凭证的读写。
  *
- * <p>词表校验、分类归一化与指纹算法留在 {@code H2UserProfileStore}；这里只做列级读写。
+ * <p>词表校验、分类归一化与指纹算法留在 {@code JdbcUserProfileStore}；这里只做列级读写。
  */
 public interface UserProfileMapper {
 

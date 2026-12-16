@@ -188,6 +188,34 @@ public final class KbModels {
     }
 
     @JsonNaming(PropertyNamingStrategies.LowerCamelCaseStrategy.class)
+    public record Faq(
+            long id,
+            long seriesId,
+            String question,
+            String answer,
+            String status,
+            LocalDate effectiveFrom,
+            LocalDate effectiveTo,
+            long revision,
+            long createdBy,
+            long updatedBy,
+            Instant createdAt,
+            Instant updatedAt) {
+    }
+
+    @JsonNaming(PropertyNamingStrategies.LowerCamelCaseStrategy.class)
+    public record FaqTerm(
+            long id,
+            long faqId,
+            long seriesId,
+            String termType,
+            String termText,
+            String normalizedTerm,
+            String termHash,
+            Instant createdAt) {
+    }
+
+    @JsonNaming(PropertyNamingStrategies.LowerCamelCaseStrategy.class)
     public record IngestTask(
             long id,
             long seriesId,

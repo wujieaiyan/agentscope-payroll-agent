@@ -7,9 +7,43 @@ on:
   schedule:
     - cron: '0 18 * * *'
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root
+          MYSQL_DATABASE: payroll
+          MYSQL_USER: payroll
+          MYSQL_PASSWORD: payroll
+        ports: [3306:3306]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -upayroll -ppayroll"
+          --health-interval=10s --health-timeout=5s --health-retries=20
+      redis:
+        image: redis:7
+        ports: [6379:6379]
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s --health-timeout=5s --health-retries=20
+    env:
+      SPRING_PROFILES_ACTIVE: mysql,redis
+      PAYROLL_DB_URL: jdbc:mysql://127.0.0.1:3306/payroll?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+      PAYROLL_DB_USER: payroll
+      PAYROLL_DB_PASSWORD: payroll
+      PAYROLL_REDIS_HOST: 127.0.0.1
+      PAYROLL_REDIS_PORT: "6379"
+      # 测试库需要 CREATE/DROP DATABASE 建隔离 schema；CI 用服务容器的 root。
+      PAYROLL_TEST_MYSQL_JDBC: jdbc:mysql://127.0.0.1:3306/payroll?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true
+      PAYROLL_TEST_MYSQL_USER: root
+      PAYROLL_TEST_MYSQL_PASSWORD: ci-root
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -19,7 +53,7 @@ jobs:
           cache: maven
       - name: PR 快速档
         if: github.event_name == 'pull_request'
-        run: mvn -B -ntp -DexcludedGroups=integration,e2e,eval test
+        run: mvn -B -ntp -DexcludedGroups=e2e,eval test
       - name: 全量档
         if: github.event_name != 'pull_request'
         run: mvn -B -ntp test

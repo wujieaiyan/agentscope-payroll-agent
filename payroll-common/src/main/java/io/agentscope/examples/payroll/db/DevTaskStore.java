@@ -44,8 +44,7 @@ public class DevTaskStore {
     }
 
     /**
-     * 整体替换一个计划的任务清单；先删后插必须同事务，READ_COMMITTED 与迁移前
-     * H2 默认隔离级别一致。
+     * 整体替换一个计划的任务清单；先删后插必须同事务，READ_COMMITTED 保证事务内可见性一致。
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public List<DevTask> replacePlan(String planId, List<DevTask> tasks) {

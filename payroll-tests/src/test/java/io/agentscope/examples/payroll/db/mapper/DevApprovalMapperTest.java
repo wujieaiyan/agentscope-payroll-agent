@@ -14,8 +14,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** DevApprovalMapper 的边界：空结果、pending 过滤、decided_at 可空与一次性决策。 */
+@Tag("integration")
 class DevApprovalMapperTest {
 
     private static final LocalDateTime BASE = LocalDateTime.of(2026, 12, 13, 9, 30);
@@ -25,7 +28,7 @@ class DevApprovalMapperTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("dev-approval-mapper-" + System.nanoTime());
+        database = MySqlTestDatabase.openDatabase("dev-approval-mapper-" + System.nanoTime());
         mapper = PayrollMappers.forDatabase(database).mapper(DevApprovalMapper.class);
     }
 

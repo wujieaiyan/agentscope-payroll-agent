@@ -35,7 +35,10 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class KbTaskRecoveryTest {
 
     private static final long SERIES_ID = 1L;
@@ -54,7 +57,7 @@ class KbTaskRecoveryTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("kb-recovery-" + UUID.randomUUID());
+        database = MySqlTestDatabase.openDatabase("kb-recovery-" + UUID.randomUUID());
         mappers = PayrollMappers.forDatabase(database);
         taskStore = mappers.kbTaskStore();
         documentStore = mappers.kbDocumentStore();
@@ -267,6 +270,7 @@ class KbTaskRecoveryTest {
                 documentStore,
                 mappers.kbChunkStore(),
                 mappers.kbTagStore(),
+                mappers.kbFaqStore(),
                 taskStore,
                 mappers.kbMemberStore(),
                 mappers.kbConfigStore(),

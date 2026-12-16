@@ -25,15 +25,15 @@ case "${1:-}" in
         ;;
 esac
 
-sql_files=$(grep -rlE '"(SELECT|INSERT|UPDATE|DELETE|MERGE)' --include=*.java */src/main/java | wc -l | tr -d ' ')
-sql_statements=$(grep -rhE '"(SELECT|INSERT|UPDATE|DELETE|MERGE)' --include=*.java */src/main/java | wc -l | tr -d ' ')
-h2_files=$(grep -rl "jdbc:h2:" --include=*.java --include=*.yml */src/main | wc -l | tr -d ' ')
-h2_occurrences=$(grep -rh "jdbc:h2:" --include=*.java --include=*.yml */src/main | wc -l | tr -d ' ')
-connection_files=$(grep -rl "database\.connection()" --include=*.java */src/main/java | wc -l | tr -d ' ')
-connection_calls=$(grep -rho "database\.connection()" --include=*.java */src/main/java | wc -l | tr -d ' ')
+sql_files=$(grep -rlE '"(SELECT|INSERT|UPDATE|DELETE|MERGE)[[:space:]*]' --include=*.java */src/main/java | wc -l | tr -d ' ' || true)
+sql_statements=$(grep -rhE '"(SELECT|INSERT|UPDATE|DELETE|MERGE)[[:space:]*]' --include=*.java */src/main/java | wc -l | tr -d ' ' || true)
+h2_files=$(grep -rl "jdbc:h2:" --include=*.java --include=*.yml */src | wc -l | tr -d ' ' || true)
+h2_occurrences=$(grep -rh "jdbc:h2:" --include=*.java --include=*.yml */src | wc -l | tr -d ' ' || true)
+connection_files=$(grep -rl "database\.connection()" --include=*.java */src/main/java | wc -l | tr -d ' ' || true)
+connection_calls=$(grep -rho "database\.connection()" --include=*.java */src/main/java | wc -l | tr -d ' ' || true)
 
 echo "A. 主源码内联 SQL      : ${sql_files} 文件 / ${sql_statements} 条"
-echo "C. 主源码 H2 URL       : ${h2_files} 文件 / ${h2_occurrences} 处"
+echo "C. 源码 H2 URL（含测试） : ${h2_files} 文件 / ${h2_occurrences} 处"
 echo "D. database.connection : ${connection_files} 文件 / ${connection_calls} 次"
 
 if [ "$MODE" = "print" ]; then
@@ -46,10 +46,10 @@ if [ "$MODE" = "update" ]; then
         echo "# 每次迁移批次合入后，用 bash scripts/check-db-guards.sh --update 下调到实测值；"
         echo "# M5 结束时 A/D 必须为 0，M7 结束时 C 必须为 0。"
         echo "#"
-        echo "# A. 主源码 Java 内联 SQL（\"SELECT / \"INSERT / \"UPDATE / \"DELETE / \"MERGE）"
+        echo "# A. 主源码 Java 内联 SQL（\"SELECT / \"INSERT / \"UPDATE / \"DELETE / \"MERGE，后接空白或 *）"
         echo "sql_files=${sql_files}"
         echo "sql_statements=${sql_statements}"
-        echo "# C. 主源码 H2 URL（java/yml）"
+        echo "# C. 源码（main 与 test）H2 URL（java/yml）"
         echo "h2_files=${h2_files}"
         echo "h2_occurrences=${h2_occurrences}"
         echo "# D. 主源码 database.connection() 调用"
@@ -96,18 +96,17 @@ compare "C H2 URL 处数" "$h2_occurrences" "$ALLOWLIST" "h2_occurrences"
 compare "D 连接调用文件数" "$connection_files" "$ALLOWLIST" "connection_files"
 compare "D 连接调用次数" "$connection_calls" "$ALLOWLIST" "connection_calls"
 
-# B. DriverManager 只能在 db 包（H2ToMysqlMigration 收尾时随 M7 删除）。
-driver_manager=$(grep -rn "java\.sql\.DriverManager\|DriverManager\.getConnection" --include=*.java */src/main/java \
-    | grep -v "/payroll/db/" || true)
+# B. DriverManager 为硬零规则：所有连接必须经由 Hikari 池。
+driver_manager=$(grep -rn "java\.sql\.DriverManager\|DriverManager\.getConnection" --include=*.java */src/main/java || true)
 if [ -n "$driver_manager" ]; then
-    echo "✗ B DriverManager 出现在 db 包之外：" >&2
+    echo "✗ B DriverManager 出现在主源码：" >&2
     echo "$driver_manager" >&2
     failed=1
 else
-    echo "✓ B DriverManager 仅限 db 包"
+    echo "✓ B 主源码无 DriverManager"
 fi
 
-# B. 连接池只允许 DataSourceConfiguration 与 db 包内的过渡工厂创建。
+# B. 连接池只允许 DataSourceConfiguration 创建。
 hikari_new=$(grep -rnE "new Hikari(DataSource|Config)" --include=*.java */src/main/java \
     | grep -v "/payroll/db/" \
     | grep -v "/payroll/config/DataSourceConfiguration.java" || true)
@@ -116,7 +115,7 @@ if [ -n "$hikari_new" ]; then
     echo "$hikari_new" >&2
     failed=1
 else
-    echo "✓ B Hikari 池只由 DataSourceConfiguration 或 db 过渡工厂创建"
+    echo "✓ B Hikari 池只由 DataSourceConfiguration 创建"
 fi
 
 if [ "$failed" -ne 0 ]; then

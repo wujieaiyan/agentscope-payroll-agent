@@ -7,15 +7,13 @@ import java.util.List;
 
 /**
  * 保留任务的批删查询。全部走「先取主键、再按主键删除」两步法：
- * MySQL 8 不支持 {@code DELETE ... WHERE pk IN (SELECT ... LIMIT ?)}，两步法跨 H2/MySQL 通用。
+ * MySQL 8 不支持 {@code DELETE ... WHERE pk IN (SELECT ... LIMIT ?)}。
  *
  * <p>表名与主键列只来自本类常量，调用方不能拼接 SQL；实际 SQL 由 {@link RetentionMapper}
  * 的固定分支选择，{@code table} 参数只用于命中分支，不进入语句文本。
  */
 public class RetentionStore {
 
-    public static final String PROPOSAL_TERMINAL_STATUSES =
-            "('CONFIRMED','REJECTED','EXPIRED','FAILED')";
     public static final List<String> TASK_TERMINAL_STATUSES =
             List.of("SUCCEEDED", "FAILED", "CANCELLED");
 
@@ -56,8 +54,8 @@ public class RetentionStore {
     }
 
     /** 过期 PENDING 先批量置 EXPIRED，下一轮再按终态删除，避免待办永久堆积。 */
-    public int expirePendingProposals(LocalDateTime cutoff) {
-        return mapper.expirePendingProposals(cutoff);
+    public int expirePendingProposals(LocalDateTime cutoff, LocalDateTime now) {
+        return mapper.expirePendingProposals(cutoff, now);
     }
 
     public List<String> selectOrphanProposalIds(LocalDateTime cutoff, int limit) {

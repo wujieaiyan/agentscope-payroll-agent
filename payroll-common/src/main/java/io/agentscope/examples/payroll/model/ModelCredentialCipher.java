@@ -31,7 +31,11 @@ public final class ModelCredentialCipher {
     }
 
     public static ModelCredentialCipher fromEnvironment() {
-        String value = System.getenv(ENV_SECRET_KEY);
+        return fromValue(System.getenv(ENV_SECRET_KEY));
+    }
+
+    /** 从配置值装配（{@code payroll.model.secret-key}，缺省回退环境变量后传入）。 */
+    public static ModelCredentialCipher fromValue(String value) {
         if (value == null || value.isBlank()) {
             return new ModelCredentialCipher(null, "未配置 " + ENV_SECRET_KEY);
         }

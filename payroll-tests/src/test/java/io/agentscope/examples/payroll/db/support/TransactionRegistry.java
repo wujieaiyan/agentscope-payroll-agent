@@ -5,12 +5,12 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * docs/mybatis-migration-prd.md §5.0.1 的 53 行事务登记表（51 L2 + 2 L1）。
+ * docs/mybatis-migration-prd.md §5.0.1 的 57 行事务登记表（55 L2 + 2 L1）。
  *
  * <p>这是唯一权威副本：文档里的表与本文件必须逐条对应。{@code migrated=false} 表示该
  * store 尚未迁到 MyBatis，此时给它加 {@code @Transactional} 是错的——Spring 事务绑定的是
- * 适配器连接，而 store 仍走 {@code PayrollDatabase.connection()} 自己的连接。
- * 注解必须与该 store 的 Mapper 改造同一提交，并把对应行的 migrated 改成 true。
+ * Spring 池里的连接，而 store 仍走自建连接。注解必须与该 store 的 Mapper 改造同一提交，
+ * 并把对应行的 migrated 改成 true。
  */
 public final class TransactionRegistry {
 
@@ -36,26 +36,27 @@ public final class TransactionRegistry {
 
     public static final List<Entry> ENTRIES =
             List.of(
-                    entry("P1", DB + "H2ChatFeedbackStore", "upsert", Level.L2, "先查存在性 → INSERT / UPDATE", true),
+                    entry("P1", DB + "JdbcChatFeedbackStore", "upsert", Level.L2, "先查存在性 → INSERT / UPDATE", true),
                     entry("P1", DB + "DevTaskStore", "replacePlan", Level.L2, "DELETE 全量 → 批量插入；失败即计划被清空", true),
                     entry("P1", DB + "DevArtifactStore", "save", Level.L2, "nextVersion SELECT → INSERT", true),
-                    entry("P2", DB + "H2ChatTurnStore", "createWithUserMessage", Level.L2, "用户消息 → 轮次 → 会话时间", true),
-                    entry("P2", DB + "H2ChatTurnStore", "nextFencing", Level.L2, "SELECT 最大值 → UPDATE/INSERT 计数器 → 回读", true),
-                    entry("P2", DB + "H2ChatStore", "appendAssistant", Level.L2, "消息 → 提案 / 追溯 / 引用", true),
-                    entry("P2", DB + "H2ChatStore", "appendTraces", Level.L2, "循环 INSERT 追溯", true),
+                    entry("P2", DB + "JdbcChatTurnStore", "createWithUserMessage", Level.L2, "用户消息 → 轮次 → 会话时间", true),
+                    entry("P2", DB + "JdbcChatTurnStore", "nextFencing", Level.L2, "SELECT 最大值 → UPDATE/INSERT 计数器 → 回读", true),
+                    entry("P2", DB + "JdbcChatStore", "appendAssistant", Level.L2, "消息 → 提案 / 追溯 / 引用", true),
+                    entry("P2", DB + "JdbcChatStore", "appendTraces", Level.L2, "循环 INSERT 追溯", true),
                     entry("P2", DB + "ChatDataService", "delete", Level.L1, "跨会话子表 → 会话；同一事务全成全败", true),
                     entry("P2", DB + "ChatDataService", "clear", Level.L1, "跨会话子表 → 重置上下文；原无事务，语义改为全成全败", true),
                     entry("P2", DB + "ChatAttachmentStore", "bind", Level.L2, "循环条件 UPDATE", true),
-                    entry("P2", DB + "H2AgentTeamStore", "markPrimary", Level.L2, "SELECT 运行 → 清主标记 → 置主标记", true),
-                    entry("P2", DB + "H2PayrollRunStore", "createDraft", Level.L2, "批次 → 明细 → 失败行", true),
-                    entry("P2", DB + "H2PayrollRunStore", "recordEmailResults", Level.L2, "明细批量 UPDATE → email_deliveries 批量 INSERT", true),
-                    entry("P2", DB + "H2ApprovalStore", "createFlow", Level.L2, "INSERT 链 → 原子替换节点", true),
-                    entry("P2", DB + "H2ApprovalStore", "updateFlow", Level.L2, "UPDATE 链 → 原子替换节点", true),
-                    entry("P2", DB + "H2ApprovalStore", "deleteFlow", Level.L2, "DELETE 节点 → DELETE 链", true),
-                    entry("P2", DB + "H2AdminRepository", "updateDepartment", Level.L2, "UPDATE 员工部门名 → UPDATE departments", true),
-                    entry("P2", DB + "H2UserProfileStore", "upsert", Level.L2, "upsert 条目 → 回读", true),
-                    entry("P2", DB + "H2UserProfileStore", "purge", Level.L2, "DELETE 条目 → DELETE 抽取记录", true),
-                    entry("P2", DB + "H2UserProfileStore", "complete", Level.L2, "循环 upsert → 置抽取记录 DONE", true),
+                    entry("P2", DB + "JdbcAgentTeamStore", "markPrimary", Level.L2, "SELECT 运行 → 清主标记 → 置主标记", true),
+                    entry("P2", DB + "JdbcPayrollRunStore", "createDraft", Level.L2, "批次 → 明细 → 失败行", true),
+                    entry("P2", DB + "JdbcPayrollRunStore", "recordEmailResults", Level.L2, "明细批量 UPDATE → email_deliveries 批量 INSERT", true),
+                    entry("M9", DB + "JdbcPayrollRunStore", "finalizeResults", Level.L2, "循环更新明细 → 条件置 FINALIZED（CAS 失败整体回滚）", true),
+                    entry("P2", DB + "JdbcApprovalStore", "createFlow", Level.L2, "INSERT 链 → 原子替换节点", true),
+                    entry("P2", DB + "JdbcApprovalStore", "updateFlow", Level.L2, "UPDATE 链 → 原子替换节点", true),
+                    entry("P2", DB + "JdbcApprovalStore", "deleteFlow", Level.L2, "DELETE 节点 → DELETE 链", true),
+                    entry("P2", DB + "JdbcAdminRepository", "updateDepartment", Level.L2, "UPDATE 员工部门名 → UPDATE departments", true),
+                    entry("P2", DB + "JdbcUserProfileStore", "upsert", Level.L2, "upsert 条目 → 回读", true),
+                    entry("P2", DB + "JdbcUserProfileStore", "purge", Level.L2, "DELETE 条目 → DELETE 抽取记录", true),
+                    entry("P2", DB + "JdbcUserProfileStore", "complete", Level.L2, "循环 upsert → 置抽取记录 DONE", true),
                     entry("P2", DB + "EmployeeBindingStore", "upsert", Level.L2, "按 revision UPDATE → INSERT 兜底 → 回读", true),
                     entry("P2", DB + "EmployeeBindingStore", "revoke", Level.L2, "按 revision 置 REVOKED → 回读", true),
                     entry("P2", DB + "JdbcAgentDefinitionRepository", "save", Level.L2, "lockRevisions → INSERT / UPDATE", true),
@@ -88,7 +89,10 @@ public final class TransactionRegistry {
                     entry("ES-B2", KB + "KbIndexStateTx", "deleteDocumentState", Level.L2, "取消任务 → 软删文档 → 删分块与标签 → 登记 DELETE", true),
                     entry("ES-B2", KB + "KbIndexStateTx", "disableDocument", Level.L2, "分块 INACTIVE → 文档 DISABLED → 登记 DELETE", true),
                     entry("ES-B2", KB + "KbIndexStateTx", "enableDocument", Level.L2, "分块 ACTIVE → 文档 READY → 登记 UPSERT", true),
-                    entry("ES-B2", KB + "KbIndexStateTx", "deleteSeriesState", Level.L2, "级联删除全系列 → 清文档同步行 → 登记系列 DELETE → 软删系列", true));
+                    entry("ES-B2", KB + "KbIndexStateTx", "deleteSeriesState", Level.L2, "级联删除全系列 → 清文档同步行 → 登记系列 DELETE → 软删系列", true),
+                    entry("A2", KB + "KbFaqWriteService", "create", Level.L2, "插入 FAQ → 批量插入词条（唯一键冲突整体回滚）", true),
+                    entry("A2", KB + "KbFaqWriteService", "update", Level.L2, "CAS 更新 FAQ → 删旧词条 → 插入新词条", true),
+                    entry("A2", KB + "KbFaqWriteService", "delete", Level.L2, "删除词条 → CAS 删除 FAQ", true));
 
     private TransactionRegistry() {
     }

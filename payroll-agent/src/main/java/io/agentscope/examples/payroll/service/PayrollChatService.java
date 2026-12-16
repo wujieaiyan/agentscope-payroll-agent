@@ -20,6 +20,7 @@ import io.agentscope.examples.payroll.agent.KbChatIntent;
 import io.agentscope.examples.payroll.agent.KbCitationCollector;
 import io.agentscope.examples.payroll.agent.KbRoutingPolicy;
 import io.agentscope.examples.payroll.agent.KbSearchBudget;
+import io.agentscope.examples.payroll.agent.KbSearchOrigin;
 import io.agentscope.examples.payroll.agent.KbSearchScope;
 import io.agentscope.examples.payroll.agent.PayrollAgentFactory;
 import io.agentscope.examples.payroll.agent.RouteIntentClassifier;
@@ -155,24 +156,6 @@ public final class PayrollChatService implements PayrollChat {
 
     public PayrollChatService(PayrollEngine engine) {
         this(engine, ChatContextStore.noop(), 0L, 0L, false, VectorMemoryService.disabled());
-    }
-
-    public PayrollChatService(PayrollEngine engine, ChatContextStore contextStore, long sessionId) {
-        this(engine, contextStore, sessionId, 0L, false, VectorMemoryService.disabled());
-    }
-
-    public PayrollChatService(
-            PayrollEngine engine,
-            ChatContextStore contextStore,
-            long sessionId,
-            boolean graphOrchestration) {
-        this(
-                engine,
-                contextStore,
-                sessionId,
-                0L,
-                graphOrchestration,
-                VectorMemoryService.disabled());
     }
 
     public PayrollChatService(
@@ -498,7 +481,7 @@ public final class PayrollChatService implements PayrollChat {
                 agentCatalogSupplier,
                 activeTeam,
                 routingEnabled,
-                actionConfirmEnabled,
+                () -> actionConfirmEnabled,
                 actionProposalTtlMinutes,
                 toolSafety,
                 answerCache,
@@ -697,57 +680,6 @@ public final class PayrollChatService implements PayrollChat {
         this.context = loadContext(contextStore, sessionId, this.contextWindow);
     }
 
-    /** 固定开关的兼容入口；需要运行期联动时使用 {@link BooleanSupplier} 重载。 */
-    public PayrollChatService(
-            PayrollEngine engine,
-            ChatContextStore contextStore,
-            long sessionId,
-            long userId,
-            boolean graphOrchestration,
-            VectorMemoryService memory,
-            Supplier<AgentDefinition> activeAgentSupplier,
-            Supplier<FlowDefinition> activeFlowSupplier,
-            Supplier<String> activeFlowIdSupplier,
-            Supplier<List<AgentDefinition>> agentCatalogSupplier,
-            ActiveTeamService activeTeam,
-            boolean routingEnabled,
-            boolean actionConfirmEnabled,
-            int actionProposalTtlMinutes,
-            ToolSafety toolSafety,
-            AnswerCache answerCache,
-            AgentRouter router,
-            Set<String> alwaysConfirmTools,
-            KbRoutingPolicy.Options kbPolicy,
-            RouteIntentClassifier semantic,
-            PayrollRouteAdvisor routeAdvisor,
-            KbChatSettings kbSettings,
-            KbContextPrefetcher kbPrefetcher) {
-        this(
-                engine,
-                contextStore,
-                sessionId,
-                userId,
-                graphOrchestration,
-                memory,
-                activeAgentSupplier,
-                activeFlowSupplier,
-                activeFlowIdSupplier,
-                agentCatalogSupplier,
-                activeTeam,
-                routingEnabled,
-                () -> actionConfirmEnabled,
-                actionProposalTtlMinutes,
-                toolSafety,
-                answerCache,
-                router,
-                alwaysConfirmTools,
-                kbPolicy,
-                semantic,
-                routeAdvisor,
-                kbSettings,
-                kbPrefetcher);
-    }
-
     /** 每轮重新读取会话绑定，保证顶部切换知识库后本轮立即生效。 */
     private KbSearchScope kbSearchScope() {
         if (sessionId <= 0 || contextStore == null) {
@@ -884,6 +816,8 @@ public final class PayrollChatService implements PayrollChat {
                     kbRoute.decision().candidate(),
                     preview(question, 120));
             sessionContext.put(KbSearchScope.class, kbScope);
+            // 原始问题只服务本轮 FAQ 匹配；直接覆盖，避免挂上一轮值。
+            sessionContext.put(KbSearchOrigin.class, new KbSearchOrigin(question));
             Set<String> tools = Collections.synchronizedSet(new LinkedHashSet<>());
             collectedTraces.clear();
             stageRuns.clear();
@@ -2232,6 +2166,7 @@ public final class PayrollChatService implements PayrollChat {
         ToolTraceRecorder recorder = new ToolTraceRecorder();
         boolean kbSearch = PayrollAgentFactory.kbSearchNode(role, agent);
         KbSearchScope kbScope = sessionContext.get(KbSearchScope.class);
+        KbSearchOrigin kbOrigin = sessionContext.get(KbSearchOrigin.class);
         RuntimeContext.Builder nodeContextBuilder =
                 RuntimeContext.builder()
                         .userId(String.valueOf(userId))
@@ -2252,6 +2187,9 @@ public final class PayrollChatService implements PayrollChat {
                                         node.id()));
         if (kbScope != null) {
             nodeContextBuilder.put(KbSearchScope.class, kbScope);
+        }
+        if (kbOrigin != null) {
+            nodeContextBuilder.put(KbSearchOrigin.class, kbOrigin);
         }
         ActionGuard guard = roundGuard;
         if (guard != null) {

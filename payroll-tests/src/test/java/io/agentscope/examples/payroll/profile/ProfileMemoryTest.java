@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.agentscope.examples.payroll.db.H2UserProfileStore;
+import io.agentscope.examples.payroll.db.JdbcUserProfileStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
 import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import java.time.LocalDateTime;
@@ -15,17 +15,20 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class ProfileMemoryTest {
 
     private static final long USER = 7L;
 
     private PayrollDatabase database;
-    private H2UserProfileStore store;
+    private JdbcUserProfileStore store;
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("profile-memory-" + System.nanoTime());
+        database = MySqlTestDatabase.openDatabase("profile-memory-" + System.nanoTime());
         store = PayrollMappers.forDatabase(database).userProfileStore();
     }
 

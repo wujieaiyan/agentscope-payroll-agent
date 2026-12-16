@@ -189,7 +189,7 @@ Browser ──同源──> payroll-backend /api/ops/metrics/*  ──HTTP──
 | `store.es.p95` | ES 客户端 P95（op） | `histogram_quantile(0.95, sum by (le, op) (rate(payroll_es_duration_seconds_bucket[5m])))` |
 | `store.db.calls` | Mapper 调用速率 | `sum by (statement) (rate(payroll_db_mapper_calls_total[5m]))` |
 | `store.db.p95` | 语句 P95（分位数发布） | `payroll_db_statement_duration_seconds{quantile="0.95", statement=~"$statement"}` |
-| `store.db.conn` | 连接获取速率 | `sum(rate(payroll_db_connection_acquired_total[5m]))` |
+| `store.db.conn` | 连接获取速率 | `sum(rate(hikaricp_connections_acquire_seconds_count[5m]))` |
 | `store.parse` | 解析队列/失败 | `payroll_kb_parse_queue`、`sum by (outcome, engine) (rate(payroll_kb_parse_failures_total[5m]))` |
 | `store.ocr` | OCR 失败（engine） | `sum by (engine) (rate(payroll_kb_ocr_failures_total[5m]))` |
 | `store.retention` | 保留任务删除/跳过/耗时 | `sum by (table) (rate(payroll_retention_rows_total{state="deleted"}[5m]))`、`sum(rate(payroll_retention_skipped_total[5m]))`、`histogram_quantile(0.95, sum by (le) (rate(payroll_retention_duration_seconds_bucket[5m])))` |

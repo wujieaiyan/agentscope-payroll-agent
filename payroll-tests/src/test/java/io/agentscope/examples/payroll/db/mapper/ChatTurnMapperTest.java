@@ -14,10 +14,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /**
  * ChatTurnMapper 的边界：可空列、围栏守卫、幂等键反查、失联/超时清扫与围栏计数器。
  */
+@Tag("integration")
 class ChatTurnMapperTest {
 
     private static final String RUNNING = "RUNNING";
@@ -30,7 +33,7 @@ class ChatTurnMapperTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("chat-turn-mapper-" + System.nanoTime());
+        database = MySqlTestDatabase.openDatabase("chat-turn-mapper-" + System.nanoTime());
         PayrollMappers mappers = PayrollMappers.forDatabase(database);
         mapper = mappers.mapper(ChatTurnMapper.class);
         chatMapper = mappers.mapper(ChatMapper.class);
@@ -58,7 +61,7 @@ class ChatTurnMapperTest {
     @Test
     @DisplayName("插入后可按键、请求键与 RUNNING 查询，可空列读回 null")
     void insertAndFindRoundTrip() {
-        LocalDateTime start = LocalDateTime.now().minusMinutes(5).truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime start = LocalDateTime.now().minusMinutes(5).truncatedTo(ChronoUnit.SECONDS);
         insertTurn("turn-1", 11L, RUNNING, 3L, start, "req-1", 100L);
         insertTurn("turn-2", 11L, COMPLETED, 4L, start.plusMinutes(1), null, 200L);
         insertTurn("turn-3", 12L, RUNNING, 1L, start, "req-3", 300L);
@@ -89,7 +92,7 @@ class ChatTurnMapperTest {
     @Test
     @DisplayName("recent 按开始时间倒序并截断")
     void recentOrdersByStartDescending() {
-        LocalDateTime base = LocalDateTime.now().minusHours(1).truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime base = LocalDateTime.now().minusHours(1).truncatedTo(ChronoUnit.SECONDS);
         insertTurn("old", 21L, COMPLETED, 1L, base, null, 1L);
         insertTurn("mid", 21L, COMPLETED, 2L, base.plusMinutes(10), null, 2L);
         insertTurn("new", 21L, RUNNING, 3L, base.plusMinutes(20), null, 3L);
@@ -124,7 +127,7 @@ class ChatTurnMapperTest {
     @Test
     @DisplayName("updateLastSeq 只接受 RUNNING 且围栏匹配的轮次")
     void updateLastSeqGuardsStatusAndFencing() {
-        LocalDateTime start = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime start = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         insertTurn("seq-turn", 41L, RUNNING, 2L, start, null, 1L);
         LocalDateTime now = start.plusSeconds(5);
 
@@ -142,7 +145,7 @@ class ChatTurnMapperTest {
     @Test
     @DisplayName("finish 与 heartbeat 只作用于围栏匹配的 RUNNING 轮次")
     void finishAndHeartbeatGuardRunningState() {
-        LocalDateTime start = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime start = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         insertTurn("run-turn", 51L, RUNNING, 3L, start, null, 1L);
         LocalDateTime now = start.plusSeconds(10);
 
@@ -162,7 +165,7 @@ class ChatTurnMapperTest {
     @Test
     @DisplayName("失联扫描回退到 updated_at，孤儿/失联/超时三路清扫互不干扰")
     void sweepsExpireOnlyMatchingTurns() {
-        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         LocalDateTime stale = now.minusHours(2);
         long staleMessage = insertMessage(61L);
         long overdueMessage = insertMessage(61L);
@@ -198,7 +201,7 @@ class ChatTurnMapperTest {
     @Test
     @DisplayName("cleanup 按开始时间删除历史轮次")
     void cleanupDeletesByStartedAt() {
-        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         insertTurn("old", 71L, COMPLETED, 1L, now.minusHours(3), null, 1L);
         insertTurn("fresh", 71L, COMPLETED, 2L, now, null, 1L);
 
@@ -226,14 +229,14 @@ class ChatTurnMapperTest {
         ChatMapper.MessageInsert row =
                 new ChatMapper.MessageInsert(
                         sessionId, "USER", "问题", null, null, null, null, null,
-                        LocalDateTime.now().truncatedTo(ChronoUnit.MICROS));
+                        LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS));
         chatMapper.insertMessage(row);
         return row.messageId();
     }
 
     private void setDeadline(String turnId, LocalDateTime deadline) {
         // deadline_at 只由 V6 回填，Mapper 无写入口；这里直接用同库连接更新以构造超时场景。
-        try (var connection = database.connection();
+        try (var connection = database.dataSource().getConnection();
                 var statement =
                         connection.prepareStatement(
                                 "UPDATE chat_turns SET deadline_at = ? WHERE turn_id = ?")) {

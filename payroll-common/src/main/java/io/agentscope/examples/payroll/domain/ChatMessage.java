@@ -33,21 +33,18 @@ public record ChatMessage(
             List<String> tools,
             String model,
             LocalDateTime createdAt) {
-        this(id, sessionId, role, content, tools, model, null, List.of(), createdAt);
-    }
-
-    /** 未携带引用的消息：保持原有构造方式兼容。 */
-    public ChatMessage(
-            long id,
-            long sessionId,
-            String role,
-            String content,
-            List<String> tools,
-            String model,
-            ChatRouting routing,
-            List<ActionProposal> proposals,
-            LocalDateTime createdAt) {
-        this(id, sessionId, role, content, tools, model, routing, proposals, createdAt, List.of());
+        this(
+                id,
+                sessionId,
+                role,
+                content,
+                tools,
+                model,
+                null,
+                List.of(),
+                createdAt,
+                List.of(),
+                List.of());
     }
 
     /** 未携带附件的消息：历史调用方保持兼容。 */

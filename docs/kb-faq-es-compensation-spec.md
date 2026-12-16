@@ -1,6 +1,6 @@
 # 知识库 FAQ 高置信直出与 ES 索引补偿方案（规格）
 
-- 状态：**v0.2（2026-12-16）；批次 1（ES 索引补偿 P0-B1…P0-B5）已实施，批次 2（FAQ）受 A0 门禁阻塞未开始**
+- 状态：**v0.2（2026-12-16）；批次 1（ES 索引补偿 P0-B1…P0-B5）已实施，批次 2（FAQ P0-A0…P0-A5）已实施交付、`payroll.kb.faq.mode` 保持 `off`，A0 owner 签字与种子内容确认仍待确认（切 `shadow`/`on` 前必须完成）**
 - 日期：2026-12-16
 - 关联：`docs/kb-chat-integration-design.md`、`docs/kb-task-recovery.md`、`docs/kb-retrieval-p0-remediation-spec.md`、`docs/kb-routing-policy-spec.md`
 - v0.2 修订摘要（按 PM/P7 评审回写，映射见第八节）：补齐 FAQ 原始问题输入契约 `KbSearchOrigin`；FAQ 问题/别名收拢为单表唯一键并对齐 2000 字符引用快照；明确 `KbIndexStateTx` 同事务登记与 `TransactionRegistry`/`TransactionWhitelistTest`/`MappedStatementVerifier` 约束；ES 补偿补齐行租约令牌、`syncNow` 共享租约、`revision` CAS、ES 外部版本围栏与类型化异常；新增 `failure_type`/毒丸策略、`index_uuid` 重建识别、`kb_es_sync` 对账粒度与游标限流、全局总览与告警；新增 D9 分批交付与 A0 产品门禁、D10 残余窗口承诺口径；修正"MySQL-only / H2 已退役"等环境口径与代码证据行号。
@@ -9,7 +9,7 @@
   - 权限口径不变：先按库级 `READER` 解析可读库，再在可读库范围内匹配 FAQ；不可读库不得出现在命中或诊断信息中。
   - **MySQL 是唯一真值，ES 是派生索引**。承诺口径按 D10：不得出现"文档已 READY 但检索静默漏掉且无降级"——未同步期间该库强制走本地降级并暴露原因；外部删除在 ES 故障时允许存在有限残余窗口（≤对账周期 + 清理时间），不以"绝对零窗口"作为验收承诺。
   - `kb_search` 响应包络、聊天引用快照、历史消息兼容，不破坏旧数据读取。
-  - 运行时**仅 MySQL**（H2 已退役），集成测试须走 `./scripts/test-db-up.sh --env` 提供的 MySQL；新 DDL 只放在 `payroll-common/src/main/resources/db/migration/common/`，当前最大版本 V34；实际批次 1（ES 补偿）使用 `V35__kb_es_sync.sql`，FAQ 批次 2 预留 `V36`（开工前需确认未被其他迁移占用）。
+  - 运行时**仅 MySQL**（H2 已退役），集成测试须走 `./scripts/test-db-up.sh --env` 提供的 MySQL；新 DDL 只放在 `payroll-common/src/main/resources/db/migration/common/`：批次 1（ES 补偿）使用 `V35__kb_es_sync.sql`，批次 2（FAQ）使用 `V36__kb_faq.sql`（已落盘未被其他迁移占用）。
   - 事务与持久层硬约束：涉及多语句写入的服务必须 `@Transactional` 并在 `TransactionRegistry`（`payroll-tests/.../db/support/TransactionRegistry.java`）登记、通过 `TransactionWhitelistTest`；SQL 只写在 MyBatis XML，新增语句必须同步 `MappedStatementVerifier.EXPECTED_STATEMENTS`（`payroll-common/.../db/support/MappedStatementVerifier.java:52`）并通过 `MapperXmlParseTest`；ES 等外部调用不得放进 DB 事务。
   - 新开关默认保守（FAQ 默认 `off`，ES 异步入库初始默认 `false`）。
 
@@ -470,7 +470,7 @@ hasUnsynced(seriesId) = 存在 (series_id=seriesId) 的 kb_es_sync 行满足：
 | P0-B4 | 对账、运维接口与前端状态 | `KbEsSyncReconciler`、`KbEsSyncController`、`KbEsSyncAdminController`（`/api/kb/es-sync/overview`）、`JobLeases` 接入与调度配置；`OverviewTab`/`SeriesDetailView` 状态条与按钮、`kb/api/index.js` | 集成：模拟 ES 缺文档/多文档/计数不符/系列残留/索引 UUID 变化均能合理入队修复；活系列不触发系列级删除；游标限流生效；`PERMANENT` 不被对账重置；手动对账/重试审计；前端构建/单测与浏览器验收 | 2d |
 | P0-B5 | 回归与文档回写 | 全量测试/构建；更新 `docs/kb-task-recovery.md`/运维说明（如何看 pending/failed 与毒丸、手动对账/回滚开关、告警项）；迁移发布说明（先跑 V35 再滚动应用） | 见第七节 DoD（批次 1 部分） | 0.5d |
 
-### 批次 2：FAQ 高置信直出（A0 门禁通过后启动）
+### 批次 2：FAQ 高置信直出（A0 材料已落盘；owner 签字前仅保持 `mode=off`）
 
 | 阶段 | 任务 | 交付物 / 关键文件 | 验收 | 估算 |
 | --- | --- | --- | --- | --- |
@@ -599,3 +599,52 @@ DoD（命令口径与仓库现行一致，实施后执行并只报告实际结�
 - 第一次 `mvn -o test`：1980 tests / 3 failures / 1 error / 9 skipped，失败仅来自未随 V35 更新的迁移计数断言（`SchemaMigrationTest` 期望版本 33、表 57/58 计数，`MigrationRecoveryTest` 未把 V35 纳入回退与补记）。
 - 修正两处测试断言（`SchemaMigrationTest`：`LATEST_VERSION_COUNT=34`、`EXPECTED_TABLE_COUNT=59` 并新增 `kb_es_sync` 表与列断言；`MigrationRecoveryTest`：回退集加入 `'35'`、清理 `kb_es_sync` 表、断言 V35 补记）后重跑：`SchemaMigrationTest` 3/3、`MigrationRecoveryTest` 2/2 通过；再次全量 `mvn -o test` **BUILD SUCCESS，1980 tests / 0 failures / 0 errors / 9 skipped**。
 - 打包 `mvn -o -q -DskipTests package` 退出码 0；前端 `npm run test` 68/68、`npm run build` 通过。
+
+## 十一、批次 2 实施回写与验证记录（2026-12-16）
+
+> 批次 2（P0-A0…P0-A5）代码与文档已交付，`payroll.kb.faq.mode` 默认仍为 `off`。A0 owner 签字与首批种子内容确认尚未取得，因此 `shadow`/`on` 均未开启，切流前必须先完成 A0 签字与 shadow 观测。以下只记录实际执行并观察到的结果，未验证项单列。
+
+### 11.1 交付清单
+
+| 任务 | 实际交付 | 说明 / 与规格差异 |
+| --- | --- | --- |
+| P0-A0 | `docs/kb-faq-gate-a0.md`（owner 与维护流程、变更/停用/巡检/回滚、8 条种子草案、shadow 采集口径与切 `on` 门槛、门禁清单）；`payroll-tests/src/test/resources/kb-faq/faq-eval-cases.json`（14 条 FAQ / 26 用例，含 9 条薪酬计算类负例）；`scripts/kb-faq-eval.mjs`（离线可重复评测） | owner 姓名/签字、种子答案核对均标注"待确认"；生产 `mode=off` |
+| P0-A1 | `KbSearchOrigin`；`PayrollChatService` 每轮写入/清理并复制到流程与节点上下文；`KbQueryTools` 透传 `original_query`（trim、>500 截断为 501 哨兵）、`cacheKey` 纳入原文 | 本地工具调试或未提供 origin 时不传 `original_query`，检索层按 `QUERY_FALLBACK` 记指标 |
+| P0-A2 | `V36__kb_faq.sql`（`kb_faq` + `kb_faq_term` + `uk_kb_faq_term` 联合唯一键）；`KbFaqMapper.java`/`KbFaqMapper.xml`（15 条语句已登记 `MappedStatementVerifier`）；`KbFaqStore`、`KbFaqWriteService`（`@Transactional` create/update/delete 已登记 `TransactionRegistry` A2）、`KbFaqService`、`KbFaqController`、`KbFaqSettings`、`KbFaqTermConflictException`；审计 `kb.faq.create/update/delete` 仅记哈希/长度/数量，不落正文；`V36` 已纳入 `SchemaMigrationTest`（35 个版本、61 张表）与 `MigrationRecoveryTest` 回退补记 | 删除为物理删除（事务内删词条再删 FAQ）；同系列重复词条 DB 唯一键冲突在事务内转 409 并回滚；接口沿用 `requireRead`/`requireMaintain`，不新增权限码 |
+| P0-A3 | `KbFaqMatcher`（NFKC/小写/空白折叠/去首尾 P* 标点、SHA-256、二元组 Dice）；`KbSkillService` 在权限解析后、embedding 前按 off/shadow/on 匹配，精确/别名/模糊/歧义/候选上限/过长/异常全回落 RAG；`kb_search` 兼容扩展（`faq_matched`/`match_source`/`source_type=FAQ`/诊断）；`KbCitationCollector` 支持 `faq_id` 与完整答案快照；指标 `payroll.kb.faq.match`、`payroll.kb.faq.latency` | FAQ 层异常捕获后记 `result=error` 并回落；权限拒绝先于 FAQ；`off` 模式不查 FAQ 表 |
+| P0-A4 | 前端 `FaqTab.vue`（列表/关键词与状态筛选/新建/编辑/停用/删除/409 刷新/READER 隐藏写操作）、`SeriesDetailView.vue` 接入 FAQ 页签、`kb/api/index.js` `faqApi`；引用展示抽取 `utils/citations.js`（FAQ 标识「FAQ 标准答案」、key、元信息），`ChatView.vue` 适配、`styles.css` `.citation-faq-badge` | 前端单测 `kb-faq.test.js`(12)、`kb-faq-api.test.js`(5) 覆盖 |
+| P0-A5 | 定向/全量测试、打包、前端测试/构建、阈值扫描、文档回写（本节与 `docs/kb-task-recovery.md` FAQ 运维章节） | nginx 8880 真实页面验收未完成，见 11.4 |
+
+### 11.2 自动化验证
+
+- 后端定向（`eval "$(./scripts/test-db-up.sh --env)"` 后 `mvn -o -pl payroll-tests -am test -Dtest='KbFaq*,KbEsSync*,KbRetrieval*,KbSkillInternalTest,KbDocumentEffectivityTest,TransactionWhitelistTest,MapperXmlParseTest,ArchitectureRulesTest' -Dsurefire.failIfNoSpecifiedTests=false` 及 FAQ 新增用例）：96 tests / 0 failures / 0 errors / BUILD SUCCESS（含 `KbFaqMatcherTest` 3、`KbFaqServiceTest` 10、`KbSkillServiceFaqTest` 7、`KbFaqWebTest` 1、`KbQueryToolsTest` 15、`KbEsSync*`、`KbRetrieval*`、`TransactionWhitelistTest`、`MapperXmlParseTest`、`SchemaMigrationTest` 3、`MigrationRecoveryTest` 2）。
+- 全量后端 `mvn -o test`：**BUILD SUCCESS，2004 tests / 0 failures / 0 errors / 9 skipped**（见 11.5）。
+- 打包：`mvn -o -q -DskipTests package` 退出码 0。
+- 前端：`npm run test` 12 个测试文件 / 85 用例全部通过；`npm run build` 成功（存在既有 chunk >500kB 警告）。
+- 离线评测：`node scripts/kb-faq-eval.mjs` → `passed=26 failed=0`，命中分布 `{"exact":3,"alias":3,"fuzzy":3,"ambiguous":2,"miss":15}`，薪酬计算类负例 9 题 0 直出。
+
+### 11.3 阈值校准扫描（离线评测集，默认 margin=0.04、minLength=6）
+
+| `fuzzy-threshold` | 结果 | 观察 |
+| --- | --- | --- |
+| 0.92 | 24/26，2 失败 | FZ-01（0.909）与 AM-02（0.9167）合法模糊命中被阈值挡掉，过严 |
+| 0.90 | 26/26 | 仍能命中全部合法模糊用例 |
+| **0.86（默认）** | **26/26** | 正例全通过；各阈值下薪酬计算类负例均 0 直出 |
+| 0.82 | 25/26，1 失败 | BD-03（0.8333）误命中 FAQ 1，过松 |
+
+结论：默认 `0.86` 在当前合成评测集上处于可用区间（0.83–0.90 内正例全过且负例零直出），但真实业务分布尚未采集，`shadow` 阶段需按 `QUERY_FALLBACK` 占比与误命中样本复核后再决定是否调整及切 `on`。
+
+### 11.4 未验证 / 未完成项
+
+- **A0 门禁未完成**：`docs/kb-faq-gate-a0.md` 中 owner 角色/姓名、签字、8 条种子 FAQ 答案内容均为"待确认"；未取得 owner 签字，`shadow`/`on` 未开启，生产与本地默认均为 `off`。
+- **shadow 实测未做**：未在真实流量或金标/薪酬问题集上跑 `shadow`，因此 `QUERY_FALLBACK` 占比、真实命中率、延迟与嵌入/ES 调用下降幅度、FAQ 评测集阈值在真实分布上的表现均无实测数据；离线评测集为合成语料。
+- **nginx 8880 真实页面验收未完成**：`GET /` 返回 200，但 `GET /api/kb/series/1/faqs` 直连 8080 与经 8880 均返回 404（本机运行中的后端为旧构建，未加载本次未提交代码），未重启该进程/未改动本地 dev 库，故 FAQ 页签增删改停用/乐观锁提示/引用「FAQ 标准答案」标识的真实页面展示未做浏览器验收。已以前端 vitest（85 例，含 `FaqTab` 列表/筛选/新建校验/编辑 409/停用/删除确认/READER 隐藏写操作与引用 helper）与 `npm run build` 覆盖。
+- 本地 dev MySQL 未手工应用 V36 迁移；迁移仅在测试 schema（`SchemaMigrationTest`/`MigrationRecoveryTest`/`KbFaqWebTest`）中验证。生产发布需先执行 `V36__kb_faq.sql` 再滚动应用。
+- `mode=on` 的真实模型链路（FAQ 命中不经 embed/ES 并由模型按 `content` 作答、引用落库后前端展示）仅通过 `KbSkillServiceFaqTest` mock 验证，未做本机端到端对话验收。
+
+### 11.5 全量测试最终结果
+
+- 第一次全量 `mvn -o test`：2004 tests / 1 failure / 0 errors / 9 skipped，唯一失败为 `KbQueryToolsTest.passesOriginalQueryAndIncludesItInCacheKey`（测试在第二次调用后断言 `lastArgs.original_query` 等于第一次原文，属测试断言顺序错误；实现按预期透传两次原文）。
+- 修正该测试（第一次调用后断言 trim 后的原文，第二次调用后断言第二次原文并校验调用次数 2）后单独重跑 `KbQueryToolsTest` 15/15 通过。
+- 再次全量 `mvn -o test`：**BUILD SUCCESS，2004 tests / 0 failures / 0 errors / 9 skipped**（耗时 17:26）。
+- 打包 `mvn -o -q -DskipTests package` 退出码 0；前端 `npm run test` 12 文件/85 用例通过、`npm run build` 通过。

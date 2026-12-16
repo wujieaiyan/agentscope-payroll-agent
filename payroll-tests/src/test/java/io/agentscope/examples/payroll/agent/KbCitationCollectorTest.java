@@ -249,6 +249,44 @@ class KbCitationCollectorTest {
     }
 
     @Test
+    @DisplayName("FAQ 引用按 faq_id 去重、完整保存答案快照且不受低置信护栏误伤")
+    void collectsFaqCitationWithoutTruncation() {
+        KbCitationCollector collector = new KbCitationCollector();
+        String answer = "年假按工龄计算：" + "详细规则".repeat(498);
+        assertEquals(2000, answer.length());
+        String hit =
+                """
+                {"chunk_id":0,"document_id":0,"faq_id":108,"source_type":"FAQ",
+                 "question":"年假如何申请？","document_name":"常见问题",
+                 "title_path":"年假如何申请？","score":1.0,"relevance":1.0,
+                 "routes":["FAQ_EXACT"],"point_id":"K1","content":"%s"}
+                """
+                        .formatted(answer);
+        String payload =
+                "{\"status\":\"OK\",\"data\":{\"faq_matched\":true,\"results\":["
+                        + "{\"series_id\":12,\"series_name\":\"人事制度\",\"hits\":["
+                        + hit
+                        + ","
+                        + hit
+                        + "]}]}}";
+        collector.record(payload, "Kafka 消息丢失怎么排查");
+
+        List<Citation> citations = collector.citations();
+        assertEquals(1, citations.size());
+        Citation citation = citations.get(0);
+        assertEquals("FAQ", citation.sourceType());
+        assertEquals(108L, citation.faqId());
+        assertEquals(0L, citation.documentId());
+        assertEquals(0L, citation.chunkId());
+        assertEquals("年假如何申请？", citation.titlePath());
+        assertEquals(1.0, citation.score(), 0.0001);
+        assertEquals(answer, citation.contentSnapshot());
+        assertEquals(false, citation.lowConfidence());
+        assertEquals("Kafka 消息丢失怎么排查", citation.query());
+        assertTrue(!citation.retrievedAt().isBlank());
+    }
+
+    @Test
     @DisplayName("旧消息 JSON 缺少溯源字段时使用默认值")
     void readsLegacyJson() {
         Citation citation =
@@ -268,5 +306,7 @@ class KbCitationCollectorTest {
         assertEquals(null, citation.documentVersion());
         assertEquals("", citation.contentSnapshot());
         assertEquals(false, citation.lowConfidence());
+        assertEquals("CHUNK", citation.sourceType());
+        assertEquals(0L, citation.faqId());
     }
 }

@@ -100,18 +100,18 @@ Web 与运行期在同一台机器上请从仓库根目录启动，并统一使�
 （等价于 `mysql,redis`）：连接 `127.0.0.1:3306/payroll`（默认账号 `payroll/payroll`，可用
 `PAYROLL_DB_*` 覆盖）与 `127.0.0.1:6379`。拆分后的轮次租约与 SSE 事件总线在 Redis 中共享，
 只开 `mysql` 时 runtime 与本机 Web 各自持有进程内租约，提交会被判为「已被其它节点接管」；
-测试使用 H2 内存库，不依赖外部服务。
+测试统一连接真实 MySQL 测试库（见「测试」），未配置时直接失败，不跳过。
 Windows 下 8001–8100 属于系统保留区间，运行期改用 `PAYROLL_AGENT_PORT=18100`、Web 改用
 `PAYROLL_WEB_PORT=28080` 即可；两个进程必须使用相同的 `PAYROLL_AGENT_RUNTIME_TOKEN`。
 
 首次启动 Web 后端由 Flyway 建表并从 classpath 导入演示数据；
-之后所有修改都写入数据库，不再被演示数据覆盖（切回 H2 见下文）。
+之后所有修改都写入数据库，不再被演示数据覆盖。
 
 首次建库会创建默认管理员 `admin / admin123`（仅当 `app_users` 为空时执行），
 请登录后立即使用右上角“修改密码”。生产环境应通过 `PAYROLL_ADMIN_PASSWORD` 指定初始密码；
 `PAYROLL_AUTH_ENABLED=false` 会跳过登录并授予全部权限，仅用于本地测试与离线演示。
 
-三个模块职责：`payroll-common` 是领域模型、H2/MySQL 存储、会话轮次与共享配置；
+三个模块职责：`payroll-common` 是领域模型、MySQL 存储、会话轮次与共享配置；
 `payroll-backend` 只做鉴权、会话、管理台 API 与 SSE 转发（`PayrollWebApplication`）；
 `payroll-agent` 负责模型编排、工具、流程、动态团队与智能体路由（`AgentRuntimeApplication`）。
 Web 不加载模型，未配置 `PAYROLL_AGENT_RUNTIME_URLS` 时对话接口直接返回明确错误；
@@ -388,8 +388,9 @@ Nacos 鉴权沿用 `PAYROLL_NACOS_USERNAME`/`PAYROLL_NACOS_PASSWORD`；写接口
   要查得更细（谁在什么时候改的、改前改后是什么）仍走审计页按 `skill.update` + `versionNo` 过滤。见规格 §8 末「P1-3 落地情况」。
 - 单个参考文件接口 `GET /{id}/files/{路径}` 的响应带 `ETag`（内容是 sha256，现算不读库里的清单列，
   这样两条源给出同一指纹）；带 `If-None-Match` 重开同一个文件命中即 304 空体，`*`、多值与 `W/` 前缀都算命中。
-- `PAYROLL_TEST_MYSQL_JDBC`/`_USER`/`_PASSWORD`：仅测试用。三者齐全时 `DdlSyntaxTest` 会在真
-  MySQL 8 上跑一遍共享迁移并断言索引与列宽；未配置时该用例自动跳过，不影响 `mvn -o test`。
+- `PAYROLL_TEST_MYSQL_JDBC`/`_USER`/`_PASSWORD`：测试用 MySQL 8（`scripts/test-db-up.sh` 一键起容器并 `--env` 输出变量）。
+  所有触库测试都会连接它并在独立 schema `payroll_t_*` 中执行，**无 MySQL 则测试失败，不再跳过**；
+  未配置这些变量时 `MySqlTestDatabase` 直接抛错，CI 由 workflow 的 MySQL 服务提供。
 - `/health` 里该组件的键是 `skills`（原来叫 `nacos`，db 源沿用同名会误导告警），
   陈旧阈值 `PAYROLL_HEALTH_SKILLS_STALE_SECONDS`（默认 300）。
 
@@ -397,7 +398,7 @@ Nacos 鉴权沿用 `PAYROLL_NACOS_USERNAME`/`PAYROLL_NACOS_PASSWORD`；写接口
 
 管理台技能页已从单文件弹窗改为「列表 / 工作台六页签 / 三栏编辑器 / 新建 / 导入」五屏，路由见 `docs/frontend-ia.md`，视觉与交互以 `docs/skill-console-prototype-parity-spec.md` 与 `docs/skill-console-ui-redesign.md` 为准。
 
-- 迁移 `V24__skill_console_state.sql` 只新增两张读模型表：`skill_data_state`（数据工作区状态缓存，键为 `skill_id`）与 `skill_creation_origin`（模板创建血缘）。不修改既有表，H2 与 MySQL 共用，可重放。
+- 迁移 `V24__skill_console_state.sql` 只新增两张读模型表：`skill_data_state`（数据工作区状态缓存，键为 `skill_id`）与 `skill_creation_origin`（模板创建血缘）。不修改既有表，在 MySQL 上可重放。
 - 新建模板放在 `payroll-common/src/main/resources/skill-templates/*.md`（当前 4 篇），由 `GET /api/admin/skills/templates` 列出、`POST /api/admin/skills/from-template` 克隆；模板正文同样要过质量门槛。
 - 数据状态（`GET /{id}/data`）只在打开数据页时实时查沙箱，并把结果回写 `skill_data_state`；列表与概览只读这份缓存。后台 `SkillDataStateRefresher` 负责收敛非终态，终态后不再访问沙箱；`NOT_REQUIRED` 由「是否声明 setup」派生、不落库。
 - **列表接口不调用沙箱**：绑定数、文件数、`needsData`、数据状态全部来自库内摘要/缓存；200 条技能的列表延迟不受沙箱影响。
@@ -641,7 +642,7 @@ GET /api/chat/sessions/{sessionId}/messages/{messageId}/traces
   PAYROLL_MEMORY_ENABLED=true java -Dfile.encoding=UTF-8 -jar payroll-agent/target/payroll-agent-runtime.jar
   ```
 
-  管理员可调用 `POST /api/admin/vector/rebuild` 清空索引并按 H2 历史重建。
+  管理员可调用 `POST /api/admin/vector/rebuild` 清空索引并按历史消息重建。
   设计、配置与实测记录见 [`docs/vector-memory-spec.md`](docs/vector-memory-spec.md)。
 - **MCP 工具（可选）**：通过 `PAYROLL_MCP_SERVERS` 注册外部 MCP 服务，只挂载到计算智能体。
   支持 `stdio`、`sse`、`http` 三种传输；`allowedTools` 限定暴露给模型的工具，
@@ -855,7 +856,7 @@ GET /api/chat/sessions/{sessionId}/messages/{messageId}/traces
 
 | 环境变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `SPRING_PROFILES_ACTIVE` | `mysql` | Spring profile；本地默认 MySQL，Web/runtime 拆分部署必须用 `dept`（`mysql,redis`），置空回退 H2 |
+| `SPRING_PROFILES_ACTIVE` | `mysql` | Spring profile；默认连接本机 MySQL，Web/runtime 拆分部署必须用 `dept`（`mysql,redis`） |
 | `PAYROLL_DB_URL` | `jdbc:mysql://127.0.0.1:3306/payroll?...` | 数据库地址，默认 MySQL |
 | `PAYROLL_DB_USER` | `payroll` | 数据库用户 |
 | `PAYROLL_DB_PASSWORD` | `payroll` | 数据库密码 |
@@ -936,11 +937,11 @@ GET /api/chat/sessions/{sessionId}/messages/{messageId}/traces
 
 本地默认已启用 `mysql` profile；Web 与 agent-runtime 拆分部署时必须用 `SPRING_PROFILES_ACTIVE=dept`（等价于 `mysql,redis`），轮次租约与事件流依赖 Redis 跨进程共享：
 
-- MySQL：Flyway 版本化建表（`db/migration/common`，与 H2 共用同一套迁移）+ HikariCP 连接池，URL 需以 `jdbc:mysql:` 开头；
+- MySQL：Flyway 版本化建表（`db/migration/common`，MySQL 8 专用）+ HikariCP 连接池，URL 必须 `jdbc:mysql:` 开头（否则启动直接失败）；
   目标库必须是空库或已由 Flyway 管理，非空且无 `flyway_schema_history` 的库会直接启动失败，避免误接管业务表。
 - Redis：Spring Session 会话共享、登录失败锁定、单用户对话并发配额（超出返回 429）、
   同一会话跨实例互斥（`payroll:chat:lock:<sessionId>`，锁随请求结束释放，实例崩溃后按 TTL 自动过期）。
-- 存量数据：`java -jar payroll-agent/target/payroll-agent-cli.jar --migrate-to-mysql [--force]`，执行前必须停止 Web 实例。
+- 存量数据：运行时 H2 已退役，`--migrate-to-mysql` 已移除；切库前按 `docs/mysql-redis-deploy.md` §3（D9 门禁）用旧版本完成迁移与对账，并保留 `data/` 备份。
 
 常用环境变量：`PAYROLL_DB_URL`、`PAYROLL_DB_USER`、`PAYROLL_DB_PASSWORD`、`PAYROLL_DB_POOL_SIZE`、
 `PAYROLL_REDIS_HOST`、`PAYROLL_REDIS_PORT`、`PAYROLL_REDIS_PASSWORD`、
@@ -1202,17 +1203,23 @@ Web/runtime 共享 `kb-data` 与 `output-data` 卷，避免多实例各写本地
 ## 测试
 
 ```bash
-mvn test
+./scripts/test-db-up.sh                        # 启动一次性 MySQL 8 测试库（Docker，失败回退 WSL）
+eval "$(./scripts/test-db-up.sh --env)"        # 导出 PAYROLL_TEST_MYSQL_JDBC/USER/PASSWORD
+mvn -o test                                    # 全量测试（含 integration）
 ```
 
-共 294 个测试，覆盖：
+测试库按用例/测试类建独立 schema（`payroll_t_<前缀>_<随机>`），结束后关池删库。
+**无 MySQL 则测试失败，不会跳过**；纯单测（不碰 DB）保持无标签，所有触库测试统一带 `@Tag("integration")`，
+PR 的 CI 也会启动 MySQL 8 / Redis 7 服务并运行 integration（只排除 `e2e`/`eval`）。
+
+覆盖：
 
 - 个税档位边界连续性（36,000 / 144,000 / 300,000 / 960,000）
 - 社保基数上下限封顶，以及不同城市政策差异
 - 事假 + 加班 + 社保 + 累计个税的全链路金额
 - 入职首月自然日折算、跨月累计税额单调递增
 - 批量合计等于逐人之和，考勤未就绪、入职前月份拒绝核算
-- H2 仓库：种子数据、员工保存/停用、考核系数进入奖金、城市政策封顶
+- MySQL 仓库：种子数据、员工保存/停用、考核系数进入奖金、城市政策封顶
 - 批次服务：预览合计、部门范围、微调、出账生成 Excel、发送需确认、
   逐人成功/失败原因、重复发送拒绝、失败员工阻断出账、未审批批次拒绝出账
 - 审批状态机：提交/通过/驳回/重新提交、提交人自批与自驳被拒绝、审批轨迹与金额指纹、
@@ -1261,11 +1268,11 @@ mvn test
 - 工具结构化成功/错误返回、工资条输出、Toolkit 反射注册与 schema 生成
 
 既有管理台测试通过 `payroll.auth.enabled=false` 跳过登录，专注业务回归；
-`PayrollAuthWebTest` 使用独立内存库与真实 BCrypt 登录验证认证、权限与会话隔离。
+`PayrollAuthWebTest` 使用独立 MySQL schema 与真实 BCrypt 登录验证认证、权限与会话隔离。
 
 ## 生产化清单
 
-- 用 HR 主数据、考勤、绩效服务替换 H2 仓库，并做行级数据权限
+- 用 HR 主数据、考勤、绩效服务替换内置仓储，并做行级数据权限
 - 政策参数（税率、基数、比例、生效日期）迁移到配置中心，按社保年度版本化
 - 以 `employee_id + period` 做幂等键，核算结果落库并保留计算快照（已具备雏形）
 - 管理台已具备登录、角色、接口级权限与写操作审计；生产化还需补充会话超时策略、行级数据权限与审计日志异地留存
@@ -1294,11 +1301,11 @@ src/main/java/io/agentscope/examples/payroll
 │   └── OllamaThinkingModel.java  # Ollama 流式适配：透传 thinking 与工具调用
 ├── domain                        # 员工、考勤、政策、批次、邮件、核算结果、AgentDefinition、审批节点/待办
 ├── db
-│   ├── PayrollDatabase.java      # H2 连接、建表与首次种子数据
-│   ├── H2PayrollRepository.java  # 主数据/考核/政策/考勤仓库
-│   ├── H2PayrollRunStore.java    # 批次、明细、失败与邮件审计
-│   ├── H2ApprovalStore.java      # 审批工作流、节点、待办、审批状态与轨迹
-│   └── H2AuditStore.java         # 审计日志
+│   ├── PayrollDatabase.java      # MySQL 连接池引导、Flyway 迁移与首次种子数据
+│   ├── JdbcPayrollRepository.java  # 主数据/考核/政策/考勤仓库
+│   ├── JdbcPayrollRunStore.java    # 批次、明细、失败与邮件审计
+│   ├── JdbcApprovalStore.java      # 审批工作流、节点、待办、审批状态与轨迹
+│   └── JdbcAuditStore.java         # 审计日志
 ├── repository                    # 数据访问边界与 JSON 演示实现
 ├── service
 │   ├── PayrollEngine.java        # 唯一金额计算入口
@@ -1328,7 +1335,7 @@ src/main/java/io/agentscope/examples/payroll
 └── support/JsonSupport.java      # snake_case JSON（CLI 与测试）
 
 src/main/resources
-├── application.yml               # 端口、Jackson、H2、输出目录
+├── application-common.yml        # 端口、Jackson、MySQL、输出目录
 ├── static/                       # index.html / app.js / agents.js / skills.js / flows.js / avatars.js / style.css / vendor（Vue 3）
 └── data/                         # 演示员工、考勤、变动工资
 ```

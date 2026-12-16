@@ -138,15 +138,6 @@ public final class Permissions {
         return code != null && LABELS.containsKey(code);
     }
 
-    public static int builtinRank(String code) {
-        return switch (code) {
-            case ROLE_ADMIN -> 0;
-            case ROLE_HR -> 1;
-            case ROLE_VIEWER -> 2;
-            default -> 99;
-        };
-    }
-
     public static Map<String, Set<String>> builtinRolePermissions() {
         Map<String, Set<String>> roles = new LinkedHashMap<>();
         roles.put(ROLE_ADMIN, ALL);

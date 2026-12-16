@@ -61,6 +61,15 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="sendClaimRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.PayrollRunMapper$SendClaimRow">
+        <constructor>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="send_token" javaType="java.lang.String"/>
+            <arg column="send_started_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
     <sql id="runColumns">
         run_id, period, scope, status, employee_count, total_gross, total_deductions, total_net,
         total_employer_cost, excel_path, created_at, finalized_at, approval_flow_id,
@@ -134,6 +143,24 @@
     <update id="markStatus">
         UPDATE payroll_runs SET status = #{status} WHERE run_id = #{runId}
     </update>
+
+    <update id="claimSend">
+        UPDATE payroll_runs
+        SET send_token = #{token}, send_started_at = #{startedAt}
+        WHERE run_id = #{runId} AND status = 'FINALIZED' AND send_token IS NULL
+    </update>
+
+    <update id="resumeSend">
+        UPDATE payroll_runs
+        SET send_started_at = #{startedAt}
+        WHERE run_id = #{runId} AND status = 'FINALIZED' AND send_token = #{token}
+          AND (send_started_at IS NULL OR send_started_at &lt;= #{cutoff})
+    </update>
+
+    <select id="sendClaim" resultMap="sendClaimRowMap">
+        SELECT status, send_token, send_started_at
+        FROM payroll_runs WHERE run_id = #{runId}
+    </select>
 
     <update id="updateEmailStatus">
         UPDATE payroll_details SET email_status = #{status}, email_reason = #{reason,jdbcType=VARCHAR}

@@ -24,7 +24,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-/** 入库流水线：解析 → 分块 → 嵌入 → 写 H2 与 ES，支持取消与失败落库。 */
+/** 入库流水线：解析 → 分块 → 嵌入 → 写数据库与 ES，支持取消与失败落库。 */
 @Service
 public class KbIngestService {
 

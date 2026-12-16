@@ -20,6 +20,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.AfterAll;
 
 /** 账号↔员工绑定接口：一员工一账号、revision 乐观并发、权限门槛。 */
 @SpringBootTest(
@@ -28,16 +30,16 @@ import org.springframework.test.context.DynamicPropertySource;
 @Tag("integration")
 class IdentityBindingWebTest {
 
-    private static final String DB_URL =
-            "jdbc:h2:mem:identity-binding-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1";
+    private static final String DB_SCHEMA = MySqlTestDatabase.createSchema("identity-binding");
+    private static final String DB_URL = MySqlTestDatabase.schemaUrl(DB_SCHEMA);
     private static final String ADMIN_PASSWORD = "Identity@Admin1";
     private static final String HR_PASSWORD = "Identity@Hr1234";
 
     @DynamicPropertySource
     static void payrollProperties(DynamicPropertyRegistry registry) {
         registry.add("payroll.db.url", () -> DB_URL);
-        registry.add("payroll.db.user", () -> "sa");
-        registry.add("payroll.db.password", () -> "");
+        registry.add("payroll.db.user", () -> MySqlTestDatabase.conf().user());
+        registry.add("payroll.db.password", () -> MySqlTestDatabase.conf().password());
         registry.add("payroll.auth.enabled", () -> "true");
         registry.add("payroll.auth.force-password-change", () -> "false");
         registry.add("payroll.auth.admin-password", () -> ADMIN_PASSWORD);
@@ -210,5 +212,10 @@ class IdentityBindingWebTest {
                         .header("Content-Type", "application/json")
                         .method(method, publisher);
         return client.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+
+    @AfterAll
+    static void dropTestSchema() {
+        MySqlTestDatabase.dropSchema(DB_SCHEMA);
     }
 }

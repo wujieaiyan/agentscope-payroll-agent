@@ -34,8 +34,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** G3 交付：冻结补丁、PR 描述、本地建分支/commit、漂移与驳回。 */
+@Tag("integration")
 class DevDeliveryServiceTest {
 
     private static final String PLAN = "plan-g3";
@@ -51,7 +54,7 @@ class DevDeliveryServiceTest {
     @BeforeEach
     void setUp() throws IOException {
         projectRoot = initRepo(temp.resolve("project"));
-        PayrollDatabase database = PayrollDatabase.inMemory("dev-g3-" + System.nanoTime());
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("dev-g3-" + System.nanoTime());
         PayrollMappers mappers = PayrollMappers.forDatabase(database);
         DevTaskStore tasks = mappers.devTaskStore();
         tasks.replacePlan(

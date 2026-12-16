@@ -1,22 +1,23 @@
 package io.agentscope.examples.payroll.config;
 
-import io.agentscope.examples.payroll.db.H2AdminRepository;
-import io.agentscope.examples.payroll.db.H2ActionProposalStore;
-import io.agentscope.examples.payroll.db.H2AgentTeamStore;
-import io.agentscope.examples.payroll.db.H2ApprovalStore;
-import io.agentscope.examples.payroll.db.H2AuditStore;
-import io.agentscope.examples.payroll.db.H2ChatFeedbackStore;
+import io.agentscope.examples.payroll.db.JdbcAdminRepository;
+import io.agentscope.examples.payroll.db.JdbcActionProposalStore;
+import io.agentscope.examples.payroll.db.JdbcAgentTeamStore;
+import io.agentscope.examples.payroll.db.JdbcApprovalStore;
+import io.agentscope.examples.payroll.db.JdbcAuditStore;
+import io.agentscope.examples.payroll.db.JdbcChatFeedbackStore;
 import io.agentscope.examples.payroll.db.ChatAttachmentStore;
 import io.agentscope.examples.payroll.db.ChatDataService;
+import io.agentscope.examples.payroll.db.DemoDataSeeder;
 import io.agentscope.examples.payroll.db.EmployeeBindingStore;
-import io.agentscope.examples.payroll.db.H2ChatStore;
-import io.agentscope.examples.payroll.db.H2ChatTurnStore;
-import io.agentscope.examples.payroll.db.H2LlmUsageStore;
+import io.agentscope.examples.payroll.db.JdbcChatStore;
+import io.agentscope.examples.payroll.db.JdbcChatTurnStore;
+import io.agentscope.examples.payroll.db.JdbcLlmUsageStore;
 import io.agentscope.examples.payroll.db.JobLeaseStore;
 import io.agentscope.examples.payroll.jobs.JobLeases;
-import io.agentscope.examples.payroll.db.H2UserProfileStore;
-import io.agentscope.examples.payroll.db.H2PayrollRepository;
-import io.agentscope.examples.payroll.db.H2PayrollRunStore;
+import io.agentscope.examples.payroll.db.JdbcUserProfileStore;
+import io.agentscope.examples.payroll.db.JdbcPayrollRepository;
+import io.agentscope.examples.payroll.db.JdbcPayrollRunStore;
 import io.agentscope.examples.payroll.db.JdbcAgentDefinitionRepository;
 import io.agentscope.examples.payroll.db.JdbcAgentEvalRunStore;
 import io.agentscope.examples.payroll.db.ModelCredentialStore;
@@ -32,6 +33,7 @@ import io.agentscope.examples.payroll.db.mapper.ChatAttachmentMapper;
 import io.agentscope.examples.payroll.db.mapper.ChatFeedbackMapper;
 import io.agentscope.examples.payroll.db.mapper.ChatMapper;
 import io.agentscope.examples.payroll.db.mapper.ChatTurnMapper;
+import io.agentscope.examples.payroll.db.mapper.DemoDataSeederMapper;
 import io.agentscope.examples.payroll.db.mapper.EmployeeBindingMapper;
 import io.agentscope.examples.payroll.db.mapper.HealthProbeMapper;
 import io.agentscope.examples.payroll.db.mapper.JobLeaseMapper;
@@ -190,8 +192,16 @@ public class PayrollCoreConfiguration {
      * 演示数据种子（M7 再把 Flyway 交给 Boot）。
      */
     @Bean
-    public PayrollDatabase payrollDatabase(DataSource dataSource, PayrollDbProperties properties) {
-        return PayrollDatabase.fromDataSource(dataSource, properties.getUrl());
+    public PayrollDatabase payrollDatabase(
+            DataSource dataSource, PayrollDbProperties properties, DemoDataSeeder demoDataSeeder) {
+        return PayrollDatabase.fromDataSource(dataSource, properties.getUrl(), demoDataSeeder);
+    }
+
+    /** 首次启动演示数据种子：走 Mapper + 事务模板，不新增 {@code @Transactional} 入口。 */
+    @Bean
+    public DemoDataSeeder demoDataSeeder(
+            DemoDataSeederMapper demoDataSeederMapper, PlatformTransactionManager transactionManager) {
+        return new DemoDataSeeder(demoDataSeederMapper, transactionManager);
     }
 
     /**
@@ -320,8 +330,8 @@ public class PayrollCoreConfiguration {
     }
 
     @Bean
-    public H2ChatTurnStore chatTurnStore(ChatMapper chatMapper, ChatTurnMapper turnMapper) {
-        return new H2ChatTurnStore(chatMapper, turnMapper);
+    public JdbcChatTurnStore chatTurnStore(ChatMapper chatMapper, ChatTurnMapper turnMapper) {
+        return new JdbcChatTurnStore(chatMapper, turnMapper);
     }
 
     /** 轮次租约：30 秒 TTL + 10 秒心跳，节点崩溃后可被其它实例接管。 */
@@ -444,12 +454,12 @@ public class PayrollCoreConfiguration {
     }
 
     @Bean
-    public H2PayrollRepository payrollRepository(PayrollRepositoryMapper mapper) {
-        return new H2PayrollRepository(mapper);
+    public JdbcPayrollRepository payrollRepository(PayrollRepositoryMapper mapper) {
+        return new JdbcPayrollRepository(mapper);
     }
 
     @Bean
-    public PayrollEngine payrollEngine(H2PayrollRepository repository) {
+    public PayrollEngine payrollEngine(JdbcPayrollRepository repository) {
         PayrollPolicy defaultPolicy = repository.policyFor("默认");
         if (defaultPolicy == null) {
             throw new IllegalStateException("默认城市政策缺失，无法启动");
@@ -458,15 +468,15 @@ public class PayrollCoreConfiguration {
     }
 
     @Bean
-    public H2PayrollRunStore payrollRunStore(PayrollRunMapper mapper) {
-        return new H2PayrollRunStore(mapper);
+    public JdbcPayrollRunStore payrollRunStore(PayrollRunMapper mapper) {
+        return new JdbcPayrollRunStore(mapper);
     }
 
     @Bean
     public PayrollRunService payrollRunService(
             PayrollEngine engine,
-            H2PayrollRepository repository,
-            H2PayrollRunStore runStore,
+            JdbcPayrollRepository repository,
+            JdbcPayrollRunStore runStore,
             @Value("${payroll.output-dir}") String outputDir) {
         return new PayrollRunService(
                 engine,
@@ -478,12 +488,12 @@ public class PayrollCoreConfiguration {
     }
 
     @Bean
-    public H2ApprovalStore approvalStore(ApprovalMapper mapper) {
-        return new H2ApprovalStore(mapper);
+    public JdbcApprovalStore approvalStore(ApprovalMapper mapper) {
+        return new JdbcApprovalStore(mapper);
     }
 
     @Bean
-    public ApprovalService approvalService(H2ApprovalStore store, H2PayrollRunStore runStore) {
+    public ApprovalService approvalService(JdbcApprovalStore store, JdbcPayrollRunStore runStore) {
         return new ApprovalService(store, runStore);
     }
 
@@ -847,11 +857,11 @@ public class PayrollCoreConfiguration {
     /** 管理员引导在 Bean 创建期就要查库，必须排在 {@code payrollDatabase} 的 Flyway 迁移之后。 */
     @Bean
     @DependsOn("payrollDatabase")
-    public H2AdminRepository adminRepository(
+    public JdbcAdminRepository adminRepository(
             AdminMapper mapper,
             PasswordEncoder passwordEncoder,
             @Value("${payroll.auth.admin-password:admin123}") String adminPassword) {
-        H2AdminRepository repository = new H2AdminRepository(mapper);
+        JdbcAdminRepository repository = new JdbcAdminRepository(mapper);
         if (repository.ensureAdminUser(passwordEncoder.encode(adminPassword))) {
             if ("admin123".equals(adminPassword)) {
                 log.warn("已创建默认管理员 admin / admin123，请登录后立即修改密码");
@@ -880,12 +890,12 @@ public class PayrollCoreConfiguration {
     }
 
     @Bean
-    public H2ChatStore chatStore(
+    public JdbcChatStore chatStore(
             ChatMapper chatMapper,
-            H2ActionProposalStore actionProposalStore,
+            JdbcActionProposalStore actionProposalStore,
             ChatAttachmentStore chatAttachmentStore,
             ChatDataService chatDataService) {
-        return new H2ChatStore(
+        return new JdbcChatStore(
                 chatMapper, actionProposalStore, chatAttachmentStore, chatDataService);
     }
 
@@ -901,7 +911,7 @@ public class PayrollCoreConfiguration {
 
     @Bean
     public UserProfileStore userProfileStore(UserProfileMapper mapper) {
-        return new H2UserProfileStore(mapper);
+        return new JdbcUserProfileStore(mapper);
     }
 
     /** 注入读路径的静态装配；开关关闭时读取一律返回空块，自助接口另行按开关拒绝。 */
@@ -948,13 +958,13 @@ public class PayrollCoreConfiguration {
     }
 
     @Bean
-    public H2AgentTeamStore agentTeamStore(AgentTeamMapper mapper) {
-        return new H2AgentTeamStore(mapper);
+    public JdbcAgentTeamStore agentTeamStore(AgentTeamMapper mapper) {
+        return new JdbcAgentTeamStore(mapper);
     }
 
     @Bean
-    public H2ActionProposalStore actionProposalStore(ActionProposalMapper mapper) {
-        return new H2ActionProposalStore(mapper);
+    public JdbcActionProposalStore actionProposalStore(ActionProposalMapper mapper) {
+        return new JdbcActionProposalStore(mapper);
     }
 
     @Bean
@@ -991,8 +1001,8 @@ public class PayrollCoreConfiguration {
 
     @Bean
     public ActionProposalService actionProposalService(
-            H2ChatStore chatStore,
-            H2ActionProposalStore actionProposalStore,
+            JdbcChatStore chatStore,
+            JdbcActionProposalStore actionProposalStore,
             ActionExecutor actionExecutor,
             AuditService auditService) {
         return new ActionProposalService(
@@ -1000,28 +1010,28 @@ public class PayrollCoreConfiguration {
     }
 
     @Bean
-    public H2ChatFeedbackStore chatFeedbackStore(ChatFeedbackMapper mapper) {
-        return new H2ChatFeedbackStore(mapper);
+    public JdbcChatFeedbackStore chatFeedbackStore(ChatFeedbackMapper mapper) {
+        return new JdbcChatFeedbackStore(mapper);
     }
 
     @Bean
     public ChatFeedbackService chatFeedbackService(
-            H2ChatStore chatStore, H2ChatFeedbackStore feedbackStore) {
+            JdbcChatStore chatStore, JdbcChatFeedbackStore feedbackStore) {
         return new ChatFeedbackService(chatStore, feedbackStore);
     }
 
     @Bean
     public TeamRunQueryService teamRunQueryService(
-            H2AgentTeamStore teamStore,
-            H2ChatStore chatStore,
+            JdbcAgentTeamStore teamStore,
+            JdbcChatStore chatStore,
             ChatFeedbackService feedbackService) {
         return new TeamRunQueryService(teamStore, chatStore, feedbackService);
     }
 
     @Bean
     public AgentStatsService agentStatsService(
-            H2AgentTeamStore teamStore,
-            H2ChatFeedbackStore feedbackStore,
+            JdbcAgentTeamStore teamStore,
+            JdbcChatFeedbackStore feedbackStore,
             TeamSettings teamSettings,
             NacosAgentRegistry agentRegistry) {
         return new AgentStatsService(teamStore, feedbackStore, teamSettings, agentRegistry::list);
@@ -1070,13 +1080,13 @@ public class PayrollCoreConfiguration {
 
     @Bean
     public ShadowReportService shadowReportService(
-            H2AgentTeamStore agentTeamStore, TeamSettings teamSettings) {
+            JdbcAgentTeamStore agentTeamStore, TeamSettings teamSettings) {
         return new ShadowReportService(agentTeamStore, teamSettings);
     }
 
     @Bean
     public TeamAdminService teamAdminService(
-            TeamSettings teamSettings, H2AgentTeamStore agentTeamStore) {
+            TeamSettings teamSettings, JdbcAgentTeamStore agentTeamStore) {
         return new TeamAdminService(teamSettings, agentTeamStore);
     }
 
@@ -1086,11 +1096,11 @@ public class PayrollCoreConfiguration {
      */
     @Bean(destroyMethod = "close")
     public ChatSessionManager chatSessionManager(
-            H2ChatStore chatStore,
-            H2ChatTurnStore chatTurnStore,
+            JdbcChatStore chatStore,
+            JdbcChatTurnStore chatTurnStore,
             ObjectProvider<PayrollChatFactory> chatFactoryProvider,
             VectorMemoryService memory,
-            H2AgentTeamStore agentTeamStore,
+            JdbcAgentTeamStore agentTeamStore,
             TeamSettings teamSettings,
             ObjectProvider<ShadowEvaluator> shadowProvider,
             ObjectProvider<ActiveTeamCoordinator> activeTeamProvider,
@@ -1111,34 +1121,33 @@ public class PayrollCoreConfiguration {
             SseFanoutSettings sseFanoutSettings,
             @Value("${payroll.chat.evict-interval-seconds:5}") int evictIntervalSeconds,
             @Value("${payroll.node-role:all}") String nodeRole) {
-        return new ChatSessionManager(
-                chatStore,
-                chatFactoryProvider.getIfAvailable(),
-                memory,
-                new StaticRunRecorder(agentTeamStore, teamSettings),
-                shadowProvider.getIfAvailable(),
-                activeTeamProvider.getIfAvailable(),
-                cacheMaxSessions,
-                cacheIdleMinutes,
-                auditService,
-                chatTurnStore,
-                turnLeaseService,
-                turnEventBus,
-                nodeId,
-                heartbeatSeconds,
-                turnMaxMinutes,
-                progressTimeoutSeconds,
+        return ChatSessionManager.builder(chatStore, chatFactoryProvider.getIfAvailable())
+                .memory(memory)
+                .runs(new StaticRunRecorder(agentTeamStore, teamSettings))
+                .shadow(shadowProvider.getIfAvailable())
+                .activeTeams(activeTeamProvider.getIfAvailable())
+                .maxCachedChats(cacheMaxSessions)
+                .cacheIdleMinutes(cacheIdleMinutes)
+                .audit(auditService)
+                .turnStore(chatTurnStore)
+                .leases(turnLeaseService)
+                .events(turnEventBus)
+                .nodeId(nodeId)
+                .heartbeatSeconds(heartbeatSeconds)
+                .turnDeadlineMinutes(turnMaxMinutes)
+                .progressTimeoutSeconds(progressTimeoutSeconds)
                 // 清理只由 Web/all 节点执行，runtime 节点不重复扫库。
-                "runtime".equals(nodeRole) ? 0 : turnRetentionDays,
-                turnCleanupIntervalMinutes,
-                eventPollerThreads,
-                sseFanoutSettings,
-                evictIntervalSeconds);
+                .turnRetentionDays("runtime".equals(nodeRole) ? 0 : turnRetentionDays)
+                .turnCleanupIntervalMinutes(turnCleanupIntervalMinutes)
+                .eventPollerThreads(eventPollerThreads)
+                .sseSettings(sseFanoutSettings)
+                .evictIntervalSeconds(evictIntervalSeconds)
+                .build();
     }
 
     @Bean
     public AuthService authService(
-            H2AdminRepository adminRepository,
+            JdbcAdminRepository adminRepository,
             PasswordEncoder passwordEncoder,
             @Value("${payroll.auth.enabled:true}") boolean authEnabled,
             @Value("${payroll.auth.force-password-change:true}") boolean forcePasswordChange) {
@@ -1146,13 +1155,13 @@ public class PayrollCoreConfiguration {
     }
 
     @Bean
-    public H2AuditStore auditStore(AuditMapper auditMapper) {
-        return new H2AuditStore(auditMapper);
+    public JdbcAuditStore auditStore(AuditMapper auditMapper) {
+        return new JdbcAuditStore(auditMapper);
     }
 
     @Bean
     public AuditService auditService(
-            H2AuditStore auditStore,
+            JdbcAuditStore auditStore,
             @Value("${payroll.audit.retention-days:180}") int retentionDays) {
         return new AuditService(auditStore, retentionDays);
     }
@@ -1160,7 +1169,7 @@ public class PayrollCoreConfiguration {
     /** 用量事实表：runtime 写入、Web 读取；同一份存储两端共享。 */
     @Bean
     public LlmUsageStore llmUsageStore(LlmUsageMapper llmUsageMapper) {
-        return new H2LlmUsageStore(llmUsageMapper);
+        return new JdbcLlmUsageStore(llmUsageMapper);
     }
 
     @Bean
@@ -1185,10 +1194,11 @@ public class PayrollCoreConfiguration {
     }
 
     @Bean
-    public ModelCredentialCipher modelCredentialCipher() {
-        ModelCredentialCipher cipher = ModelCredentialCipher.fromEnvironment();
+    public ModelCredentialCipher modelCredentialCipher(
+            @Value("${payroll.model.secret-key:}") String secretKey) {
+        ModelCredentialCipher cipher = ModelCredentialCipher.fromValue(secretKey);
         if (cipher.available()) {
-            log.info("[Model] 页面密钥加密已启用（PAYROLL_SECRET_KEY 已配置）");
+            log.info("[Model] 页面密钥加密已启用（payroll.model.secret-key / PAYROLL_SECRET_KEY 已配置）");
         } else {
             log.warn("[Model] 页面密钥加密不可用：{}，模型配置页只能使用环境变量密钥", cipher.unavailableReason());
         }
@@ -1299,7 +1309,7 @@ public class PayrollCoreConfiguration {
     /** 启动时软归档超过保留期的团队运行；节点与 trace 保留，供审计按 run_id 追溯。 */
     @Bean
     public ApplicationRunner teamRetentionRunner(
-            H2AgentTeamStore teamStore, TeamSettings teamSettings, JobLeases jobLeases) {
+            JdbcAgentTeamStore teamStore, TeamSettings teamSettings, JobLeases jobLeases) {
         return args ->
                 jobLeases.runIfAcquired(
                         "retention.team",
@@ -1320,7 +1330,7 @@ public class PayrollCoreConfiguration {
     }
 
     @Bean
-    public ExcelImportService excelImportService(H2PayrollRepository repository) {
+    public ExcelImportService excelImportService(JdbcPayrollRepository repository) {
         return new ExcelImportService(repository);
     }
 

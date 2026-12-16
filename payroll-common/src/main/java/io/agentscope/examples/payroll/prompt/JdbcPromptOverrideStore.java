@@ -19,7 +19,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * {@link PromptOverrideStore} 的库实现：H2（MODE=MySQL）与 MySQL 共用 Mapper。
+ * {@link PromptOverrideStore} 的 MyBatis 库实现。
  *
  * <p>写路径与 {@code JdbcSkillStore} 同风格：先 {@code SELECT ... FOR UPDATE} 锁定义行，
  * 再分配版本号、递增 {@code revision}；过期 revision 抛 {@link PayrollConflictException}（409）。

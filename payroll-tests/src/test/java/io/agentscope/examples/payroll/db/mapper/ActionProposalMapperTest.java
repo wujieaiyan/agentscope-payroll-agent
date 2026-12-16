@@ -18,13 +18,16 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /**
  * ActionProposalMapper 的边界：空结果、可空列、时间精度与条件 UPDATE 的幂等语义。
  *
- * <p>M3c 起 insert 由 Mapper 提供（在 H2ChatStore 的助手消息事务内调用），这里仍用裸 JDBC
+ * <p>M3c 起 insert 由 Mapper 提供（在 JdbcChatStore 的助手消息事务内调用），这里仍用裸 JDBC
  * 播种，以便独立控制可空列与时间列。
  */
+@Tag("integration")
 class ActionProposalMapperTest {
 
     private static final long USER = 42L;
@@ -34,7 +37,7 @@ class ActionProposalMapperTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("action-proposal-mapper-" + System.nanoTime());
+        database = MySqlTestDatabase.openDatabase("action-proposal-mapper-" + System.nanoTime());
         mapper = PayrollMappers.forDatabase(database).mapper(ActionProposalMapper.class);
     }
 
@@ -53,10 +56,10 @@ class ActionProposalMapperTest {
     }
 
     @Test
-    @DisplayName("可空列读回空串、confirmed_by 读回 0，时间列按微秒往返")
+    @DisplayName("可空列读回空串、confirmed_by 读回 0，时间列按秒往返（MySQL TIMESTAMP 默认精度）")
     void readMappingHandlesNullableColumns() throws SQLException {
-        LocalDateTime createdAt = LocalDateTime.now().minusHours(1).truncatedTo(ChronoUnit.MICROS);
-        LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(30).truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime createdAt = LocalDateTime.now().minusHours(1).truncatedTo(ChronoUnit.SECONDS);
+        LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(30).truncatedTo(ChronoUnit.SECONDS);
         seed("p-1", 7L, ActionProposal.STATUS_PENDING, createdAt, expiresAt);
 
         ActionProposal proposal = mapper.find("p-1");
@@ -84,9 +87,9 @@ class ActionProposalMapperTest {
     @Test
     @DisplayName("confirmPending 只有第一次从 PENDING 改写成功")
     void confirmPendingIsIdempotent() throws SQLException {
-        LocalDateTime createdAt = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime createdAt = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         seed("p-2", 8L, ActionProposal.STATUS_PENDING, createdAt, null);
-        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
 
         assertEquals(1, mapper.confirmPending("p-2", USER, "idem-2", now));
         assertEquals(0, mapper.confirmPending("p-2", USER, "idem-2", now));
@@ -103,7 +106,7 @@ class ActionProposalMapperTest {
     @DisplayName("markExecuted 只接受 CONFIRMED，成功后清空 error_message")
     void markExecutedOnlyFromConfirmed() throws SQLException {
         seed("p-3", 9L, ActionProposal.STATUS_PENDING, LocalDateTime.now(), null);
-        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
 
         assertEquals(0, mapper.markExecuted("p-3", "{\"ok\":true}", now), "PENDING 不可直接执行");
         mapper.confirmPending("p-3", USER, "idem-3", now);
@@ -121,7 +124,7 @@ class ActionProposalMapperTest {
     @DisplayName("markFailed 只接受 CONFIRMED，失败时清空 result_json")
     void markFailedOnlyFromConfirmed() throws SQLException {
         seed("p-4", 10L, ActionProposal.STATUS_PENDING, LocalDateTime.now(), null);
-        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
 
         assertEquals(0, mapper.markFailed("p-4", "boom", now));
         mapper.confirmPending("p-4", USER, "idem-4", now);
@@ -146,7 +149,7 @@ class ActionProposalMapperTest {
     @Test
     @DisplayName("expireDue 只作用于本会话已到期且仍 PENDING 的提案")
     void expireDueScopesToSessionAndDuePending() throws SQLException {
-        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         seed("due", 12L, ActionProposal.STATUS_PENDING, now.minusMinutes(10), now.minusMinutes(1));
         seed("future", 12L, ActionProposal.STATUS_PENDING, now, now.plusMinutes(5));
         seed("no-expiry", 12L, ActionProposal.STATUS_PENDING, now, null);
@@ -166,7 +169,7 @@ class ActionProposalMapperTest {
     @Test
     @DisplayName("listBySession 按 created_at、proposal_id 升序")
     void listBySessionOrdersByCreatedAtThenId() throws SQLException {
-        LocalDateTime base = LocalDateTime.now().minusHours(2).truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime base = LocalDateTime.now().minusHours(2).truncatedTo(ChronoUnit.SECONDS);
         seed("b", 14L, ActionProposal.STATUS_PENDING, base, null);
         seed("a", 14L, ActionProposal.STATUS_PENDING, base, null);
         seed("late", 14L, ActionProposal.STATUS_PENDING, base.plusMinutes(1), null);
@@ -182,7 +185,7 @@ class ActionProposalMapperTest {
     @Test
     @DisplayName("cancelPendingForSession 只作废本会话的 PENDING")
     void cancelPendingForSessionOnlyPending() throws SQLException {
-        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         seed("p-a", 16L, ActionProposal.STATUS_PENDING, now, null);
         seed("p-b", 16L, ActionProposal.STATUS_PENDING, now, null);
         seed("p-c", 16L, ActionProposal.STATUS_CONFIRMED, now, null);
@@ -206,7 +209,7 @@ class ActionProposalMapperTest {
                      expires_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """;
-        try (Connection connection = database.connection();
+        try (Connection connection = database.dataSource().getConnection();
                 PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, proposalId);
             statement.setLong(2, USER);

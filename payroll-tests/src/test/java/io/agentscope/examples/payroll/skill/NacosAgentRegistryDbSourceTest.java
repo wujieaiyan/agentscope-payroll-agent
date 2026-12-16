@@ -24,8 +24,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** M5.1：定义来源切换到数据库后，Nacos 停机不影响目录读写，导入一次性且幂等。 */
+@Tag("integration")
 class NacosAgentRegistryDbSourceTest {
 
     private PayrollDatabase database;
@@ -34,7 +37,7 @@ class NacosAgentRegistryDbSourceTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("agent-registry-db-" + System.nanoTime());
+        database = MySqlTestDatabase.openDatabase("agent-registry-db-" + System.nanoTime());
         repository = PayrollMappers.forDatabase(database).agentDefinitionRepository();
     }
 

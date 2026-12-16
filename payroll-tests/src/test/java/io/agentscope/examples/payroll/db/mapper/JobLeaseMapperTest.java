@@ -13,8 +13,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** JobLeaseMapper 的边界：空结果、主键冲突异常类型、时间列精度与 TTL 现算。 */
+@Tag("integration")
 class JobLeaseMapperTest {
 
     private static final String JOB = "mapper.boundary";
@@ -25,7 +28,7 @@ class JobLeaseMapperTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("job-lease-mapper-" + System.nanoTime());
+        database = MySqlTestDatabase.openDatabase("job-lease-mapper-" + System.nanoTime());
         mappers = PayrollMappers.forDatabase(database);
         mapper = mappers.mapper(JobLeaseMapper.class);
     }

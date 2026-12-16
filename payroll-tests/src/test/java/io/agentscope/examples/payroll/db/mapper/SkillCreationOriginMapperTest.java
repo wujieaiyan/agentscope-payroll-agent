@@ -13,8 +13,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** SkillCreationOriginMapper 的边界：空表、created_by 可空、重复记录覆盖、created_at 由库时钟写。 */
+@Tag("integration")
 class SkillCreationOriginMapperTest {
 
     private PayrollDatabase database;
@@ -22,7 +25,7 @@ class SkillCreationOriginMapperTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("skill-creation-origin-mapper-" + System.nanoTime());
+        database = MySqlTestDatabase.openDatabase("skill-creation-origin-mapper-" + System.nanoTime());
         mapper = PayrollMappers.forDatabase(database).mapper(SkillCreationOriginMapper.class);
     }
 

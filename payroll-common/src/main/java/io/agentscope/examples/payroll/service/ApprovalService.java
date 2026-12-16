@@ -1,7 +1,7 @@
 package io.agentscope.examples.payroll.service;
 
-import io.agentscope.examples.payroll.db.H2ApprovalStore;
-import io.agentscope.examples.payroll.db.H2PayrollRunStore;
+import io.agentscope.examples.payroll.db.JdbcApprovalStore;
+import io.agentscope.examples.payroll.db.JdbcPayrollRunStore;
 import io.agentscope.examples.payroll.domain.ApprovalFlow;
 import io.agentscope.examples.payroll.domain.ApprovalStep;
 import io.agentscope.examples.payroll.domain.ApprovalTask;
@@ -35,10 +35,10 @@ import java.util.stream.Collectors;
  */
 public final class ApprovalService {
 
-    private final H2ApprovalStore store;
-    private final H2PayrollRunStore runStore;
+    private final JdbcApprovalStore store;
+    private final JdbcPayrollRunStore runStore;
 
-    public ApprovalService(H2ApprovalStore store, H2PayrollRunStore runStore) {
+    public ApprovalService(JdbcApprovalStore store, JdbcPayrollRunStore runStore) {
         this.store = store;
         this.runStore = runStore;
     }

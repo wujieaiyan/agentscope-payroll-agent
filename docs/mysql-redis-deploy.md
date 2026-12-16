@@ -1,13 +1,15 @@
 # MySQL 与 Redis 部署（部门级）
 
-本地启动默认启用 `mysql` profile（未设置 `SPRING_PROFILES_ACTIVE` 时连接本机 MySQL）；部门多人共用时再加 Redis：
+默认即连接本机 MySQL（无需激活 profile）；部门多人共用时再加 Redis（`dept` 或 `redis` profile）：
 
 - **MySQL**：业务数据持久化，Flyway 版本化建表，HikariCP 连接池。
 - **Redis**：Spring Session 会话共享（重启/多实例不掉登录）、登录失败锁定、单用户对话并发配额、
-  同一会话跨实例互斥锁，以及跨进程共享的轮次租约与 SSE 事件流。**Web 与 agent-runtime 拆分部署时
-  Redis 必需**：缺少 Redis 时两端各自持有进程内租约，runtime 接管轮次会返回「已被其它节点接管」。
+  同一会话跨实例互斥锁，以及跨进程共享的轮次租约与 SSE 事件流。**多实例部署（Web 或 runtime 任一侧
+  多副本）时 Redis 必需**：缺少 Redis 时各进程只持有自己的进程内租约，跨副本无法互斥；单机拆分
+  Web 与 runtime 时 runtime 会依据数据库轮次行在本进程登记同令牌租约，可无 Redis 运行。
 
-H2 保留给测试（内存库）和显式回退（`SPRING_PROFILES_ACTIVE=` 置空），两种库共用同一套仓储代码。
+运行时仅支持 MySQL 8：H2 依赖与代码已退役，`PAYROLL_DB_URL` 必须以 `jdbc:mysql:` 开头，
+否则启动直接失败（错误信息只列配置键）。测试统一连接真实 MySQL 测试库（`scripts/test-db-up.sh`）。
 
 ## 1. 准备中间件
 
@@ -21,8 +23,8 @@ FLUSH PRIVILEGES;
 ```
 
 表结构由应用启动时的 Flyway 自动创建，**不要手工建表**。脚本位于
-`payroll-common/src/main/resources/db/migration/common/`，由 H2（`MODE=MySQL`）与 MySQL
-共用同一套版本化迁移，不存在第二份内联 DDL：
+`payroll-common/src/main/resources/db/migration/common/`，只维护这一份 MySQL 8 版本化迁移，
+不存在第二份内联 DDL：
 
 - `V1__payroll_core.sql`
 - `V2__knowledge_base.sql`
@@ -35,7 +37,7 @@ MySQL 未开启 `baselineOnMigrate`：目标库必须是空库，或已有 `flyw
 指向“非空但没有 Flyway 历史表”的库（例如手工建过表的旧库）会直接启动失败并提示
 `目标库必须为空库或已由 Flyway 管理`，以免跳过建表脚本、在缺列的表上写入。
 
-若 MySQL 开发库是在“H2/MySQL 双写 DDL”时期创建的，`V6`/`V13`/`V19` 的校验和已随共享迁移调整
+若 MySQL 开发库是在早期双写迁移时期创建的，`V6`/`V13`/`V19` 的校验和已随共享迁移调整
 （`TIMESTAMPADD` 替换 `DATE_ADD`、多列 `ADD COLUMN` 拆成单列）。启动前执行一次
 `flyway repair`（或用 `docker compose down -v` 重建开发卷）刷新校验和，否则 Flyway 会因
 checksum mismatch 拒绝启动。
@@ -58,13 +60,13 @@ java -Dfile.encoding=UTF-8 -jar payroll-backend/target/payroll-backend-exec.jar
 
 Windows CMD/PowerShell 用 `set` / `$env:` 设置同名环境变量；也可在 IDE 的 Run Configuration 中配置。
 
-只切 MySQL、不要 Redis（仅适用于 Web 与 runtime 同进程的单体启动，拆分部署会导致对话不可用）：
+只用 MySQL、不要 Redis（适用于单机单体启动，或单机拆分 Web + runtime；多副本仍需 Redis）：
 
 ```bash
-SPRING_PROFILES_ACTIVE=mysql ...
+SPRING_PROFILES_ACTIVE=mysql ...   # 与不设置 profile 等价，默认即 MySQL
 ```
 
-只加 Redis、仍用 H2（单机验证会话共享）：
+只加 Redis（数据库仍为 MySQL，单机验证会话共享）：
 
 ```bash
 SPRING_PROFILES_ACTIVE=redis ...
@@ -74,7 +76,7 @@ SPRING_PROFILES_ACTIVE=redis ...
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `PAYROLL_DB_URL` | MySQL 本机 `payroll` 库 | JDBC URL，必须以 `jdbc:mysql:` 开头才会启用 Flyway 与连接池 |
+| `PAYROLL_DB_URL` | MySQL 本机 `payroll` 库 | JDBC URL，必须以 `jdbc:mysql:` 开头，否则启动直接失败 |
 | `PAYROLL_DB_USER` / `PAYROLL_DB_PASSWORD` | `payroll` / `payroll` | 数据库账号，生产必须覆盖密码 |
 | `PAYROLL_DB_POOL_SIZE` | `16` | HikariCP 最大连接数 |
 | `PAYROLL_REDIS_HOST` / `PAYROLL_REDIS_PORT` | `127.0.0.1` / `6379` | Redis 地址 |
@@ -102,38 +104,21 @@ Redis 不可用时，登录限流、并发配额与会话锁自动退化为单�
 `payroll:chat:lock:<sessionId>` 这类协调键。缓存未命中时按数据库消息与 Nacos 定义重建，
 多实例各自持有副本不会产生一致性问题。
 
-## 3. 迁移存量 H2 数据
+## 3. 存量 H2 数据迁移（D9 门禁）
 
-迁移是一次性工具，执行前**必须停止所有 Web 实例**（H2 单写者锁）。
+运行时 H2 已退役，`H2ToMysqlMigration` 与 `--migrate-to-mysql` 随 M7 删除（git 历史保留）。
+新版本启动前必须先完成一次性迁移，**不得删除本地 `data/`**。迁移前必须停止所有 Web/runtime
+实例，并保留含旧版迁移工具的可执行包。生产部门库若已是 MySQL，跳过本节。
 
-```bash
-# 先备份
-cp data/payroll.mv.db data/payroll.mv.db.bak
+1. 停止所有 Web/runtime 实例。
+2. 备份 `data/`（至少包含 `data/payroll.mv.db`；上传文件与技能 blob 一并保留）。
+3. 用旧版本把本地 H2 文件库导入 MySQL（旧版本支持 `--migrate-to-mysql`）：
+   - 目标库为空时可直接迁移：`java -Dfile.encoding=UTF-8 -jar <旧版本>/payroll-agent-cli.jar --migrate-to-mysql`
+   - 目标库已有数据时需显式覆盖：追加 `--force`（环境变量沿用旧版 `PAYROLL_MIGRATE_*`）。
+4. 对账表行数：迁移工具逐表核对行数，不一致立即失败；另人工复核关键业务表。
+5. 用新版本连接 MySQL 启动，验证健康检查与主路径；确认无误前保留 `data/` 备份与 MySQL 逻辑备份。
 
-# 目标库为空时可直接迁移
-java -Dfile.encoding=UTF-8 -jar payroll-agent/target/payroll-agent-cli.jar --migrate-to-mysql
-
-# 目标库已有数据时需显式覆盖
-java -Dfile.encoding=UTF-8 -jar payroll-agent/target/payroll-agent-cli.jar --migrate-to-mysql --force
-```
-
-可选环境变量：
-
-| 变量 | 默认值 |
-| --- | --- |
-| `PAYROLL_MIGRATE_SOURCE_URL` | `jdbc:h2:file:./data/payroll;DB_CLOSE_ON_EXIT=FALSE` |
-| `PAYROLL_MIGRATE_SOURCE_USER` / `_PASSWORD` | `sa` / 空 |
-| `PAYROLL_MIGRATE_TARGET_URL` | 本机 MySQL `payroll` 库 |
-| `PAYROLL_MIGRATE_TARGET_USER` / `_PASSWORD` | `payroll` / `payroll` |
-
-工具行为：
-
-1. 先在目标库执行 Flyway，确保表结构是最新版本；
-2. 按表读取 H2、`REPLACE INTO` 写入 MySQL，保留主键与自增序列；
-3. 每张表写入后核对行数，不一致立即失败；
-4. 目标表非空且未加 `--force` 时拒绝覆盖。
-
-迁移完成后用 MySQL 启动应用，原有用户、会话、工资批次、知识库数据均可继续使用。
+迁移工具不修改源 H2 文件，因此旧备份在验证通过后可继续留存。
 
 ## 4. 验收清单
 
@@ -168,4 +153,4 @@ docker exec redis redis-cli SET payroll:chat:lock:<sessionId> other EX 60
 
 ## 5. 回退
 
-将 `SPRING_PROFILES_ACTIVE` 置空（如 `SPRING_PROFILES_ACTIVE=`）并用原 H2 文件启动即可回退；迁移工具不会修改源 H2 文件。生产环境切换前请保留 H2 备份与 MySQL 逻辑备份（`mysqldump`）。
+新版本不支持回退到 H2。需要回退旧版本时恢复 `data/` 备份与旧版可执行包；数据库侧保留 MySQL 逻辑备份（`mysqldump`）以便恢复。

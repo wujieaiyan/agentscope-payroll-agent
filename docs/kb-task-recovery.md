@@ -79,3 +79,37 @@ Web 节点启动时由 `KbConfiguration.kbTaskRecoveryRunner` 调用 `KbTaskServ
 - 检索护栏：`KbRetrievalService.java`（`esUsable` / `es_skipped_reason` / `payroll.kb.es.retrieval.fallback`）
 - 前端：`frontend/src/kb/views/detail/OverviewTab.vue`、`frontend/src/kb/api/index.js`
 - 测试：`payroll-tests/src/test/java/io/agentscope/examples/payroll/kb/KbEsErrorClassifierTest.java`、`KbElasticsearchStrictTest.java`、`KbEsSyncStateMachineTest.java`、`KbEsSyncReconcilerTest.java`、`KbEsSyncOpsTest.java`、`KbRetrievalEsGuardTest.java`，`payroll-tests/src/test/java/io/agentscope/examples/payroll/KbEsSyncWebTest.java`；前端 `frontend/tests/unit/kb-es-sync.test.js`、`kb-es-api.test.js`
+
+## FAQ 高置信直出与运维（批次 2，V36__kb_faq.sql）
+
+`kb_faq`（问题/标准答案/状态/生效期/`revision`）与 `kb_faq_term`（问题与别名词条，`uk_kb_faq_term(series_id, term_hash)` 联合唯一）构成 FAQ 层；仅在知识库检索权限解析之后、embedding 之前命中有效 FAQ 时直出标准答案，未命中/歧义/过期/异常全部回落原 RAG。设计见 `docs/kb-faq-es-compensation-spec.md` §4。
+
+### 内容维护
+
+- 管理台：知识库详情 →「FAQ」页签（`frontend/src/kb/views/detail/FaqTab.vue`）；拥有该库读权限可查看，维护权限（`requireMaintain`）可新建/编辑/停用启用/删除。跨系列访问按不存在处理。
+- 字段校验：问题 1–500 字、答案 1–2000 字（与引用快照上限一致）、别名 ≤10 条且各 ≤500 字、别名与问题规范化后非空且同系列唯一、生效期起止顺序合法；跨系列允许同问，匹配时按歧义回落 RAG。
+- 乐观锁：编辑与删除必须携带当前 `?revision=`；版本不匹配返回 409 且响应含 `currentRevision`，刷新后重试。系列内重复词条同样返回 409（不泄露其他库内容）。
+- 删除为物理删除 FAQ 与词条（同一事务）；历史消息中的 FAQ 引用使用快照渲染，不依赖 FAQ 行存活。
+- 审计：`kb.faq.create` / `kb.faq.update` / `kb.faq.delete`，对象 `kb_faq`；只记录 `faq_id`、系列、状态、别名数量、`revision`、问题/答案哈希与答案长度，**不落问题与答案正文**。
+- 内容门禁（P0-A0）：`docs/kb-faq-gate-a0.md` 约定维护 owner、种子 FAQ、变更/停用/巡检流程、评测集与 `shadow` 验收门槛。**owner 签字与首批种子核对仍待确认，生产 `mode` 保持 `off`。**
+
+### 灰度、指标与回滚
+
+- 配置（`application-common.yml` `payroll.kb.faq.*`）：
+  - `mode`（`PAYROLL_KB_FAQ_MODE`，默认 `off`）：`off` / `shadow` / `on`。`shadow` 计算匹配并记录指标/诊断但不改变响应；`on` 命中时直出 FAQ。
+  - `fuzzy-threshold`（默认 `0.86`）、`ambiguity-margin`（默认 `0.04`）、`fuzzy-min-length`（默认 `6`）、`max-terms-per-series`（`PAYROLL_KB_FAQ_MAX_TERMS`，默认 `2000`）。
+- 灰度步骤：先保持 `off` 上线并核对迁移与管理页签 → 切 `shadow`，用金标/薪酬问题集与 FAQ 评测集观察命中率、`QUERY_FALLBACK` 占比、薪酬计算类零直出、延迟与嵌入/ES 调用下降 → owner 签字后切 `on`。`QUERY_FALLBACK` 比例过高说明原始问题上下文未贯通，不得切 `on`。
+- 指标：`payroll.kb.faq.match`（counter，tag `mode`、`result=exact|alias|fuzzy|miss|ambiguous|candidate_limit|too_long|error`、`match_source=ORIGINAL|QUERY_FALLBACK`）；`payroll.kb.faq.latency`（timer）。日志只打 `series_id/faq_id/match_type/score/match_source/result`，不记录原始问题正文。
+- 回滚：设置 `PAYROLL_KB_FAQ_MODE=off` 即恢复原检索链路；已产生的 FAQ 引用为历史快照，不受回滚影响。
+- 离线评测：`node scripts/kb-faq-eval.mjs`（默认读取 `payroll-tests/src/test/resources/kb-faq/faq-eval-cases.json`，支持 `--threshold/--margin/--min-length/--as-of/--json`）；种子与评测集口径见 `docs/kb-faq-gate-a0.md`。
+- 日志/权限：匹配层不输出问题原文；`GET /api/kb/series/{seriesId}/faqs` 需该库读权限，`POST/PUT/DELETE` 需维护权限；缺失 `original_query` 时以检索 query 兜底并打点 `QUERY_FALLBACK`。
+
+### 代码与测试位置
+
+- 迁移：`payroll-common/src/main/resources/db/migration/common/V36__kb_faq.sql`（V35 为批次 1 ES 补偿表；V36 随批次 2 FAQ 交付，当前迁移总数 35、业务表 61）
+- 输入契约与工具：`payroll-common/src/main/java/io/agentscope/examples/payroll/agent/KbSearchOrigin.java`、`KbQueryTools.java`；`payroll-backend/src/main/java/io/agentscope/examples/payroll/service/PayrollChatService.java`（每轮写入/清理并复制到节点上下文）
+- 数据与管理接口：`payroll-backend/src/main/java/io/agentscope/examples/payroll/kb/KbFaqWriteService.java`、`KbFaqService.java`、`KbFaqController.java`、`KbFaqStore.java`、`KbFaqSettings.java`、`KbFaqTermConflictException.java`、`KbFaqMatcher.java`、`payroll-backend/src/main/java/io/agentscope/examples/payroll/db/mapper/KbFaqMapper.java`、`payroll-backend/src/main/resources/mapper/kb/KbFaqMapper.xml`（新增 MyBatis 语句与 `TransactionRegistry` 均已登记）
+- 检索接入与引用：`payroll-backend/src/main/java/io/agentscope/examples/payroll/kb/KbSkillService.java`、`KbCitationCollector.java`
+- 前端：`frontend/src/kb/views/detail/FaqTab.vue`、`frontend/src/kb/views/SeriesDetailView.vue`、`frontend/src/kb/api/index.js`、`frontend/src/views/ChatView.vue`、`frontend/src/utils/citations.js`、`frontend/src/styles.css`
+- 测试：`payroll-tests/src/test/java/io/agentscope/examples/payroll/kb/KbFaqMatcherTest.java`、`KbFaqServiceTest.java`、`KbSkillServiceFaqTest.java`，`payroll-tests/src/test/java/io/agentscope/examples/payroll/agent/KbQueryToolsTest.java`，`payroll-tests/src/test/java/io/agentscope/examples/payroll/KbFaqWebTest.java`；前端 `frontend/tests/unit/kb-faq.test.js`、`kb-faq-api.test.js`
+- 门禁与评测：`docs/kb-faq-gate-a0.md`、`payroll-tests/src/test/resources/kb-faq/faq-eval-cases.json`、`scripts/kb-faq-eval.mjs`

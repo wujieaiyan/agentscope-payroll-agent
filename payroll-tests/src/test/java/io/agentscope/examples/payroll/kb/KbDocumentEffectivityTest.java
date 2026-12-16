@@ -35,8 +35,11 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** 文档时效区间、内容版本与乐观锁：检索侧过滤、引用版本号、并发冲突 409。 */
+@Tag("integration")
 class KbDocumentEffectivityTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -58,7 +61,7 @@ class KbDocumentEffectivityTest {
     @Test
     @DisplayName("时效字段落库并递增 row_version，旧版本号更新返回 false")
     void effectivityRoundTripAndOptimisticLock() {
-        PayrollDatabase database = PayrollDatabase.inMemory("kb-effectivity-" + System.nanoTime());
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("kb-effectivity-" + System.nanoTime());
         KbDocumentStore store = PayrollMappers.forDatabase(database).kbDocumentStore();
         Document inserted = store.insert(draft());
         assertEquals(1L, inserted.contentVersion());
@@ -92,7 +95,7 @@ class KbDocumentEffectivityTest {
     @Test
     @DisplayName("服务层按 row_version 更新时效，冲突抛 PayrollConflictException")
     void serviceThrowsConflictOnStaleRowVersion() {
-        PayrollDatabase database = PayrollDatabase.inMemory("kb-effectivity-svc-" + System.nanoTime());
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("kb-effectivity-svc-" + System.nanoTime());
         KbDocumentStore store = PayrollMappers.forDatabase(database).kbDocumentStore();
         Document inserted = store.insert(draft());
         KbDocumentService service = service(store, database);

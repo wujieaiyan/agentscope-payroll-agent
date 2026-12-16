@@ -1,6 +1,6 @@
 package io.agentscope.examples.payroll.web;
 
-import io.agentscope.examples.payroll.db.H2AdminRepository;
+import io.agentscope.examples.payroll.db.JdbcAdminRepository;
 import io.agentscope.examples.payroll.domain.AppUser;
 import io.agentscope.examples.payroll.domain.Department;
 import io.agentscope.examples.payroll.domain.PayrollException;
@@ -30,7 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/admin")
 public class AdminController {
 
-    private final H2AdminRepository repository;
+    private final JdbcAdminRepository repository;
     private final AuthService authService;
     private final PasswordEncoder passwordEncoder;
     private final ChatSessionManager chatManager;
@@ -38,7 +38,7 @@ public class AdminController {
     private final boolean forcePasswordChange;
 
     public AdminController(
-            H2AdminRepository repository,
+            JdbcAdminRepository repository,
             AuthService authService,
             PasswordEncoder passwordEncoder,
             ChatSessionManager chatManager,
@@ -63,7 +63,7 @@ public class AdminController {
                         .toList());
     }
 
-    /** 清空向量索引并按 H2 历史重建；向量能力未启用时 indexed=0。 */
+    /** 清空向量索引并按数据库历史重建；向量能力未启用时 indexed=0。 */
     @PostMapping("/vector/rebuild")
     @RequirePermission(Permissions.ROLE_MANAGE)
     public ApiResponse rebuildVectors() {
@@ -88,7 +88,7 @@ public class AdminController {
         if (request == null) {
             throw new PayrollException("请填写用户信息");
         }
-        H2AdminRepository.validatePassword(request.password());
+        JdbcAdminRepository.validatePassword(request.password());
         AppUser created =
                 repository.createUser(
                         request.username(),
@@ -131,7 +131,7 @@ public class AdminController {
         if (request == null) {
             throw new PayrollException("请填写新密码");
         }
-        H2AdminRepository.validatePassword(request.password());
+        JdbcAdminRepository.validatePassword(request.password());
         repository.findAccount(id).orElseThrow(() -> new PayrollException("用户不存在：" + id));
         AppUser target = repository.findUser(id).orElse(null);
         repository.resetPassword(

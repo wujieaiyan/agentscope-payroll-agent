@@ -11,8 +11,11 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** V24 两张读模型表：数据状态快照与模板创建血缘的库实现。 */
+@Tag("integration")
 class SkillDataStateStoreTest {
 
     private PayrollDatabase database;
@@ -21,7 +24,7 @@ class SkillDataStateStoreTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("skill-console-state-" + System.nanoTime());
+        database = MySqlTestDatabase.openDatabase("skill-console-state-" + System.nanoTime());
         PayrollMappers mappers = PayrollMappers.forDatabase(database);
         states = mappers.skillDataStateStore();
         origins = mappers.skillCreationOriginStore();

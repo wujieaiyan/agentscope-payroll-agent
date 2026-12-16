@@ -163,6 +163,31 @@ public final class KbDtos {
     }
 
     @KbCamel
+    public record FaqView(
+            long id,
+            long seriesId,
+            String question,
+            String answer,
+            String status,
+            LocalDate effectiveFrom,
+            LocalDate effectiveTo,
+            long revision,
+            List<String> aliases,
+            Instant createdAt,
+            Instant updatedAt) {
+    }
+
+    @KbCamel
+    public record SaveFaqRequest(
+            String question,
+            String answer,
+            String status,
+            LocalDate effectiveFrom,
+            LocalDate effectiveTo,
+            List<String> aliases) {
+    }
+
+    @KbCamel
     public record DocumentView(
             long id,
             long seriesId,
@@ -322,39 +347,6 @@ public final class KbDtos {
             routes = routes == null ? List.of() : List.copyOf(routes);
             routeRanks = routeRanks == null ? Map.of() : Map.copyOf(routeRanks);
             mergedChunks = Math.max(1, mergedChunks);
-        }
-
-        public RetrievalHit(
-                long chunkId,
-                long documentId,
-                String documentName,
-                double score,
-                double vectorScore,
-                double keywordScore,
-                String content,
-                String parentContent,
-                String titlePath,
-                Integer pageNo) {
-            this(
-                    chunkId,
-                    documentId,
-                    documentName,
-                    score,
-                    vectorScore,
-                    keywordScore,
-                    content,
-                    parentContent,
-                    titlePath,
-                    pageNo,
-                    null,
-                    List.of(),
-                    Map.of(),
-                    1,
-                    null,
-                    null,
-                    false,
-                    0.0,
-                    null);
         }
     }
 

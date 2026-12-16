@@ -5,7 +5,6 @@ import io.agentscope.core.message.UserMessage;
 import io.agentscope.examples.payroll.agent.PayrollAgentFactory;
 import io.agentscope.examples.payroll.agent.PayrollIntent;
 import io.agentscope.examples.payroll.agent.PayrollTools;
-import io.agentscope.examples.payroll.db.H2ToMysqlMigration;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
 import io.agentscope.examples.payroll.domain.BatchPayrollResult;
 import io.agentscope.examples.payroll.domain.Money;
@@ -35,7 +34,6 @@ import java.util.List;
  * 协同智能体命令行入口。
  *
  * <pre>
- *   --migrate-to-mysql [--force]    把现有 H2 数据迁移到 MySQL（需先停止后端实例）
  *   --skill-migration-check        技能存储切库前对账（只读比 Nacos 与技能表，不一致退出码 1）
  *   --demo                         离线演示：批量核算 + 工资条 + 校验（无需模型）
  *   --payroll EMP001 --period 2026-10   单人核算并打印工资条
@@ -54,10 +52,6 @@ public final class PayrollApplication {
             Options options = Options.parse(args);
             if (options.help) {
                 printHelp();
-                return;
-            }
-            if (options.migrateToMysql) {
-                runMigration(options.force);
                 return;
             }
             if (options.skillMigrationCheck) {
@@ -105,27 +99,6 @@ public final class PayrollApplication {
         }
     }
 
-    /** H2 → MySQL 一次性迁移；执行前必须停止 Web 实例，避免 H2 文件锁。 */
-    private static void runMigration(boolean force) {
-        String sourceUrl =
-                env("PAYROLL_MIGRATE_SOURCE_URL", PayrollDatabase.DEFAULT_URL);
-        String targetUrl =
-                env(
-                        "PAYROLL_MIGRATE_TARGET_URL",
-                        "jdbc:mysql://127.0.0.1:3306/payroll?useUnicode=true"
-                                + "&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai"
-                                + "&useSSL=false&allowPublicKeyRetrieval=true");
-        System.out.println("开始迁移：" + sourceUrl + " → " + targetUrl);
-        H2ToMysqlMigration.run(
-                sourceUrl,
-                env("PAYROLL_MIGRATE_SOURCE_USER", "sa"),
-                env("PAYROLL_MIGRATE_SOURCE_PASSWORD", ""),
-                targetUrl,
-                env("PAYROLL_MIGRATE_TARGET_USER", "payroll"),
-                env("PAYROLL_MIGRATE_TARGET_PASSWORD", "payroll"),
-                force);
-    }
-
     /**
      * 切换前对账（规格 §11.3）：只读比 Nacos 与技能表，任一硬差异非零退出。
      *
@@ -163,18 +136,6 @@ public final class PayrollApplication {
     private static String env(String name, String fallback) {
         String value = System.getenv(name);
         return value == null || value.isBlank() ? fallback : value.trim();
-    }
-
-    private static int parsePort(String value) {
-        try {
-            int port = Integer.parseInt(value.trim());
-            if (port < 0 || port > 65535) {
-                throw new NumberFormatException("out of range");
-            }
-            return port;
-        } catch (NumberFormatException e) {
-            throw new PayrollException("端口不合法：" + value);
-        }
     }
 
     private static void runDemo(PayrollEngine engine, YearMonth period) {
@@ -356,7 +317,6 @@ public final class PayrollApplication {
                 薪酬核算智能体
 
                 用法：
-                  --migrate-to-mysql [--force]        迁移 H2 数据到 MySQL（先停止 Web）
                   --skill-migration-check             切换技能存储前对账（只读，不一致退出码 1）
                   --demo                              离线演示（无需模型）
                   --payroll EMP001 --period 2026-10   单人核算并打印工资条
@@ -379,11 +339,10 @@ public final class PayrollApplication {
                   日志写入 stderr，与 CLI 核算结果分开，便于开发排查。
 
                 数据与输出：
-                  data/payroll.mv.db     H2 文件库（首次启动自动导入演示数据）
                   output/*.xlsx          工资批次 Excel
-                  PAYROLL_DB_URL         自定义 JDBC URL
-                  PAYROLL_DB_USER        数据库用户，默认 sa
-                  PAYROLL_DB_PASSWORD    数据库密码，默认空
+                  PAYROLL_DB_URL         自定义 MySQL JDBC URL（必须 jdbc:mysql: 开头）
+                  PAYROLL_DB_USER        数据库用户，默认 payroll
+                  PAYROLL_DB_PASSWORD    数据库密码，默认 payroll
                   PAYROLL_OUTPUT_DIR     Excel 输出目录，默认 output
                   PAYROLL_WEB_PORT       管理台端口，默认 8080
 
@@ -405,9 +364,7 @@ public final class PayrollApplication {
     private static final class Options {
         private boolean demo;
         private boolean help;
-        private boolean migrateToMysql;
         private boolean skillMigrationCheck;
-        private boolean force;
         private String period;
         private String payrollId;
         private String department;
@@ -419,9 +376,7 @@ public final class PayrollApplication {
             for (int i = 0; i < args.length; i++) {
                 switch (args[i]) {
                     case "--demo" -> options.demo = true;
-                    case "--migrate-to-mysql" -> options.migrateToMysql = true;
                     case "--skill-migration-check" -> options.skillMigrationCheck = true;
-                    case "--force" -> options.force = true;
                     case "--port" -> options.port = requireValue(args, ++i, "--port");
                     case "--help", "-h" -> options.help = true;
                     case "--period" -> options.period = requireValue(args, ++i, "--period");

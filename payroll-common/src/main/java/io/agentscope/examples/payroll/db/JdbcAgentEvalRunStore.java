@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.dao.DataAccessException;
 
-/** {@link AgentEvalRunStore} 的 H2（MODE=MySQL）/ MySQL 实现：只追加，不更新。 */
+/** {@link AgentEvalRunStore} 的 MyBatis 实现：只追加，不更新。 */
 public final class JdbcAgentEvalRunStore implements AgentEvalRunStore {
 
     private final AgentEvalRunMapper mapper;

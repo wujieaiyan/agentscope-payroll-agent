@@ -5,7 +5,11 @@ spring:
     # 本地默认走 MySQL；容器与部门部署仍通过 SPRING_PROFILES_ACTIVE 覆盖。
     active: "${SPRING_PROFILES_ACTIVE:mysql}"
   config:
-    import: classpath:application-common.yml
+    import:
+      - classpath:application-common.yml
+      # 本机配置（已 gitignore）：仓库根 config/application.yml，兼容 project root 与模块目录两种工作目录。
+      - optional:file:./config/application.yml
+      - optional:file:../config/application.yml
   web:
     resources:
       # 前端由 Nginx 托管，后端不再提供静态页面。

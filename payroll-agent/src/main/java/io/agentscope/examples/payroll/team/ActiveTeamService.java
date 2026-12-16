@@ -1,6 +1,6 @@
 package io.agentscope.examples.payroll.team;
 
-import io.agentscope.examples.payroll.db.H2AgentTeamStore;
+import io.agentscope.examples.payroll.db.JdbcAgentTeamStore;
 import io.agentscope.examples.payroll.domain.AgentDefinition;
 import io.agentscope.examples.payroll.domain.AgentTeamRun;
 import io.agentscope.examples.payroll.domain.ChatToolTrace;
@@ -34,14 +34,14 @@ public final class ActiveTeamService implements ActiveTeamCoordinator {
     private static final int REASON_LIMIT = 256;
 
     private final TeamSettings settings;
-    private final H2AgentTeamStore teamStore;
+    private final JdbcAgentTeamStore teamStore;
     private final TeamPlanPipeline pipeline;
     private final AuditService auditService;
     private final boolean enabled;
 
     public ActiveTeamService(
             TeamSettings settings,
-            H2AgentTeamStore teamStore,
+            JdbcAgentTeamStore teamStore,
             AgentStatsService statsService,
             Supplier<List<AgentDefinition>> catalogSupplier,
             TeamLlmClient llm,

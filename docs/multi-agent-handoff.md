@@ -561,10 +561,11 @@ ChatTraceWebTest test
 
 ### 人工验收步骤
 
-1. 启动管理台（本地可用内存库，避免污染正式数据）：
+1. 启动管理台（连接本机 MySQL 验证库，避免污染正式数据；先创建空库 `payroll_verify`）：
 
    ```bash
-   PAYROLL_AUTH_ENABLED=false PAYROLL_DB_URL="jdbc:h2:mem:verify;DB_CLOSE_DELAY=-1" \
+   PAYROLL_AUTH_ENABLED=false \
+   PAYROLL_DB_URL='jdbc:mysql://127.0.0.1:3306/payroll_verify?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true' \
    PAYROLL_WEB_PORT=18080 java -Dfile.encoding=UTF-8 -jar payroll-backend/target/payroll-backend-exec.jar
    ```
 
@@ -664,7 +665,7 @@ ChatTraceWebTest test
 
    ```bash
    PAYROLL_NACOS_SERVER=http://127.0.0.1:8848 \
-   PAYROLL_DB_URL="jdbc:h2:mem:agent-verify;DB_CLOSE_DELAY=-1" \
+   PAYROLL_DB_URL='jdbc:mysql://127.0.0.1:3306/payroll_verify?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true' \
    PAYROLL_WEB_PORT=18080 java -Dfile.encoding=UTF-8 -jar payroll-backend/target/payroll-backend-exec.jar
    ```
 
@@ -1849,10 +1850,10 @@ M5（技能写路径与方言收尾）在工作树中，**未提交**。
 - 所有仓储构造注入 Mapper（`@MapperScan` + `classpath*:mapper/**/*.xml`），SQL 在 XML；
   store 只做 JSON/领域映射。读取返回 `record`（`SessionRow`/`TurnRow`…），需要回填自增主键的写
   走可变载体（`MessageInsert`/`TurnInsert`…）+ `useGeneratedKeys`。
-- 连接来自 `PayrollDatabaseDataSource`；H2/MySQL 共用一条 Flyway 链（H2 `MODE=MySQL`）。
+- 连接来自单一 `payroll-db` Hikari 池；只有一份 MySQL 8 Flyway 链（`db/migration/common`），H2 已退役。
   测试侧统一用 `PayrollMappers` 装配，`transactionManager()` 必须与 `SqlSessionFactory` 同一
   DataSource，否则 MyBatis 不会加入事务、而是另开连接。
-- 启动断言 `MappedStatementVerifier.EXPECTED_STATEMENTS = 450`，Spring 启动与
+- 启动断言 `MappedStatementVerifier.EXPECTED_STATEMENTS = 463`，Spring 启动与
   `PayrollMappers.build(verifyStatements=true)` 都会炸；改 Mapper 必须同步这个常量。
 - 事务三层（PRD §5.0.1）：L1 跨 store 级联 `ChatDataService.delete/clear`；L2 store 方法
   `@Transactional(READ_COMMITTED)`；L3 单语句不标注。`TransactionRegistry` 39 行 +

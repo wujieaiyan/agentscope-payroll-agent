@@ -5,7 +5,6 @@
 - 脚本与词表：
   - 词表：[`scripts/profile-baseline-keywords.txt`](../scripts/profile-baseline-keywords.txt)
   - MySQL：[`scripts/profile-baseline.sql`](../scripts/profile-baseline.sql)
-  - H2：[`scripts/profile-baseline-h2.sql`](../scripts/profile-baseline-h2.sql)
 - 全部语句只读（仅 SELECT），不改表结构、不写数据。
 
 ## 1. 指标口径
@@ -20,7 +19,7 @@
 
 词表与库内受控值域对齐：部门取 `departments` 种子，城市取 `city_policies` 种子，周期与
 `UserProfileTaxonomy` 的 `default_period` 固定枚举一致；区域补充华东/华南/华北口语说法。
-改词表时需同步两个 SQL 中内联的正则。
+改词表时需同步 SQL 中内联的正则。
 
 ## 2. 运行方式
 
@@ -30,20 +29,9 @@
 mysql -u <user> -p <db> < scripts/profile-baseline.sql
 ```
 
-### H2 文件库（本机默认 `./data/payroll`）
-
-H2 文件库为单写者，运行前先停掉 Web / runtime；或复制 `data/payroll.mv.db` 到临时目录对副本执行：
-
-```bash
-java -cp <h2.jar> org.h2.tools.RunScript \
-  -url "jdbc:h2:file:./data/payroll;ACCESS_MODE_DATA=r" \
-  -user sa -password "" \
-  -script scripts/profile-baseline-h2.sql -showResults
-```
-
 ## 3. 本机样本结果（2026-11-20）
 
-数据源：`data/payroll.mv.db` 副本（数据截至 2026-11-14，仅供脚本验证）。
+数据源：历史 `data/payroll.mv.db` 副本（数据截至 2026-11-14，仅供脚本验证；H2 运行时已退役，保留为历史记录）。
 
 | 指标 | 结果 | 样本量 |
 | --- | --- | --- |
@@ -54,11 +42,10 @@ java -cp <h2.jar> org.h2.tools.RunScript \
 | 团队路径占比 | 无法计算（同上） | — |
 
 结论：本机文件库停留在旧 schema（无 `chat_turns`），且仅 2 个会话，**不足以形成结论**。
-正式基线需在 runtime 实际使用的库（MySQL，或已迁移到 V17 的 H2 库）上执行。
+正式基线需在 runtime 实际使用的 MySQL 库上执行。
 
-脚本本身已用同 schema 的内存库回放验证：五项指标均能正确输出
-（平均轮数、首问漏词、修正会话、成功率、团队占比），且对 CLOB `content` 的
-`REGEXP` 匹配在 H2 2.3.232 下可用。
+脚本本身已用同 schema 的库回放验证：五项指标均能正确输出
+（平均轮数、首问漏词、修正会话、成功率、团队占比）。
 
 ## 4. 正式取数记录（待填）
 

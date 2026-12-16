@@ -8,8 +8,7 @@ import org.apache.ibatis.annotations.Param;
  * 技能表（{@code skill_definition} / {@code skill_version} / {@code skill_resource} /
  * {@code skill_blob}）的语句集合。
  *
- * <p>统一 MySQL 方言，H2（{@code MODE=MySQL}）作为执行器：blob upsert 只保留
- * {@code ON DUPLICATE KEY UPDATE}，不再按引擎分叉。
+ * <p>统一 MySQL 方言：blob upsert 只保留 {@code ON DUPLICATE KEY UPDATE}，不按引擎分叉。
  *
  * <p>版本号只在拥有定义行锁的事务里分配；本接口不表达事务，事务由
  * {@code skill.SkillWriteDao} 的 {@code @Transactional} 方法提供。

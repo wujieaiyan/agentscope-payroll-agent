@@ -14,8 +14,11 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** G2 存储层：版本只追加、指针前移、revision 冲突与清除。 */
+@Tag("integration")
 class JdbcPromptOverrideStoreTest {
 
     private static final String KEY = "common-rules";
@@ -25,7 +28,7 @@ class JdbcPromptOverrideStoreTest {
 
     @BeforeEach
     void setUp() {
-        PayrollDatabase database = PayrollDatabase.inMemory("jdbc-prompt-" + System.nanoTime());
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("jdbc-prompt-" + System.nanoTime());
         store = PayrollMappers.forDatabase(database).promptOverrideStore();
     }
 

@@ -22,8 +22,11 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** P2-3 质量评分：扣分口径、回归集与团队效果报表。 */
+@Tag("integration")
 class DevQualityReportServiceTest {
 
     private static final String PLAN = "plan-p2-3";
@@ -58,7 +61,7 @@ class DevQualityReportServiceTest {
 
     @BeforeEach
     void setUp() {
-        PayrollDatabase database = PayrollDatabase.inMemory("dev-quality-" + System.nanoTime());
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("dev-quality-" + System.nanoTime());
         PayrollMappers mappers = PayrollMappers.forDatabase(database);
         tasks = mappers.devTaskStore();
         artifacts = mappers.devArtifactStore();

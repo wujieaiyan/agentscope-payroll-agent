@@ -31,7 +31,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class ExcelImportServiceTest {
 
     private PayrollServices services;
@@ -39,7 +42,7 @@ class ExcelImportServiceTest {
 
     @BeforeEach
     void setUp() throws IOException {
-        PayrollDatabase database = PayrollDatabase.inMemory("import-" + UUID.randomUUID());
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("import-" + UUID.randomUUID());
         services =
                 PayrollServices.forDatabase(
                         database, Files.createTempDirectory("payroll-import-"));

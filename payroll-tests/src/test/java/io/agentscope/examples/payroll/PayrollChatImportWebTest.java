@@ -27,6 +27,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.AfterAll;
 
 @SpringBootTest(
         classes = PayrollWebApplication.class,
@@ -36,14 +38,14 @@ import org.springframework.test.context.DynamicPropertySource;
 class PayrollChatImportWebTest {
 
     private static final Path OUTPUT_DIR = tempDir();
-    private static final String DB_URL =
-            "jdbc:h2:mem:chat-import-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1";
+    private static final String DB_SCHEMA = MySqlTestDatabase.createSchema("chat-import");
+    private static final String DB_URL = MySqlTestDatabase.schemaUrl(DB_SCHEMA);
 
     @DynamicPropertySource
     static void payrollProperties(DynamicPropertyRegistry registry) {
         registry.add("payroll.db.url", () -> DB_URL);
-        registry.add("payroll.db.user", () -> "sa");
-        registry.add("payroll.db.password", () -> "");
+        registry.add("payroll.db.user", () -> MySqlTestDatabase.conf().user());
+        registry.add("payroll.db.password", () -> MySqlTestDatabase.conf().password());
         registry.add("payroll.output-dir", () -> OUTPUT_DIR.toString());
         registry.add("payroll.auth.enabled", () -> "false");
     }
@@ -296,5 +298,10 @@ class PayrollChatImportWebTest {
         public String modelId() {
             return "stub:test";
         }
+    }
+
+    @AfterAll
+    static void dropTestSchema() {
+        MySqlTestDatabase.dropSchema(DB_SCHEMA);
     }
 }

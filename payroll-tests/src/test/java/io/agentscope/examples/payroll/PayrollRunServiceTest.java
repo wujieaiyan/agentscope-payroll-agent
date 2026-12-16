@@ -12,8 +12,10 @@ import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.domain.EmailStatus;
 import io.agentscope.examples.payroll.domain.Employee;
 import io.agentscope.examples.payroll.domain.PayrollAdjustment;
+import io.agentscope.examples.payroll.domain.PayrollConflictException;
 import io.agentscope.examples.payroll.domain.PayrollEmailReport;
 import io.agentscope.examples.payroll.domain.PayrollException;
+import io.agentscope.examples.payroll.domain.PayrollResult;
 import io.agentscope.examples.payroll.domain.PayrollRunDetail;
 import io.agentscope.examples.payroll.domain.PayrollRunItem;
 import io.agentscope.examples.payroll.service.ApprovalService;
@@ -24,15 +26,20 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class PayrollRunServiceTest {
 
     private PayrollServices services;
+    private PayrollMappers mappers;
     private PayrollRunService runService;
     private ApprovalService approvalService;
     private Path outputDir;
@@ -40,11 +47,11 @@ class PayrollRunServiceTest {
     @BeforeEach
     void setUp() throws IOException {
         PayrollDatabase database =
-                PayrollDatabase.inMemory("run-" + UUID.randomUUID());
+                MySqlTestDatabase.openDatabase("run-" + UUID.randomUUID());
         outputDir = Files.createTempDirectory("payroll-output-");
         services = PayrollServices.forDatabase(database, outputDir);
         runService = services.runService();
-        PayrollMappers mappers = PayrollMappers.forDatabase(database);
+        mappers = PayrollMappers.forDatabase(database);
         approvalService = new ApprovalService(mappers.approvalStore(), mappers.payrollRunStore());
     }
 
@@ -136,7 +143,83 @@ class PayrollRunServiceTest {
         assertEquals("EMP006", failed.employeeId());
         assertTrue(failed.reason().contains("未维护邮箱"));
         assertEquals("SENT", runService.detail(runId).run().status());
-        assertThrows(PayrollException.class, () -> runService.sendAll(runId, true));
+        PayrollConflictException conflict =
+                assertThrows(PayrollConflictException.class, () -> runService.sendAll(runId, true));
+        assertTrue(conflict.getMessage().contains("已发送"), conflict.getMessage());
+    }
+
+    @Test
+    @DisplayName("出账 CAS 失败时整体回滚：状态与明细重算结果都不提交")
+    void finalizeRollsBackStatusWhenCasFails() {
+        long runId = approvedRun("2026-10", "全部", Map.of());
+        PayrollRunDetail before = runService.detail(runId);
+        PayrollRunItem first = before.items().get(0);
+        PayrollResult mutated =
+                withNetPay(first.payroll(), first.payroll().netPay().add(new BigDecimal("1.00")));
+        // 模拟服务读到 APPROVED 之后状态被并发修改：markFinalized 的 CAS 返回 0。
+        mappers.payrollRunStore().markStatus(runId, "DRAFT");
+
+        assertThrows(
+                PayrollConflictException.class,
+                () ->
+                        mappers.payrollRunStore()
+                                .finalizeResults(
+                                        runId,
+                                        List.of(mutated),
+                                        outputDir.resolve("rollback.xlsx").toString()));
+
+        PayrollRunDetail after = runService.detail(runId);
+        assertEquals("DRAFT", after.run().status());
+        PayrollResult reloaded =
+                after.items().stream()
+                        .filter(item -> item.employeeId().equals(first.employeeId()))
+                        .findFirst()
+                        .orElseThrow()
+                        .payroll();
+        assertEquals(0, first.payroll().netPay().compareTo(reloaded.netPay()));
+    }
+
+    @Test
+    @DisplayName("Idempotency-Key 超长在发送前被拒绝，批次保持未发送")
+    void rejectsOverlongIdempotencyKey() {
+        long runId = approvedRun("2026-10", "全部", Map.of());
+        runService.finalizeRun(runId);
+
+        PayrollException error =
+                assertThrows(
+                        PayrollException.class,
+                        () -> {
+                            runService.sendAll(runId, true, "k".repeat(97));
+                        });
+        assertTrue(error.getMessage().contains("Idempotency-Key"), error.getMessage());
+        assertEquals("FINALIZED", runService.detail(runId).run().status());
+    }
+
+    private static PayrollResult withNetPay(PayrollResult r, BigDecimal netPay) {
+        return new PayrollResult(
+                r.employeeId(),
+                r.employeeName(),
+                r.department(),
+                r.period(),
+                r.baseSalary(),
+                r.positionAllowance(),
+                r.overtimePay(),
+                r.performanceBonus(),
+                r.otherAllowance(),
+                r.grossPay(),
+                r.attendanceDeduction(),
+                r.taxableGross(),
+                r.socialInsuranceBase(),
+                r.socialInsuranceEmployee(),
+                r.housingFundEmployee(),
+                r.socialInsuranceEmployer(),
+                r.housingFundEmployer(),
+                r.specialAdditionalDeduction(),
+                r.totalDeductions(),
+                netPay,
+                r.employerCost(),
+                r.tax(),
+                r.warnings());
     }
 
     @Test

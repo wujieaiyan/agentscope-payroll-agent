@@ -4,9 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.agentscope.examples.payroll.db.H2AgentTeamStore;
-import io.agentscope.examples.payroll.db.H2ChatFeedbackStore;
-import io.agentscope.examples.payroll.db.H2ChatStore;
+import io.agentscope.examples.payroll.db.JdbcAgentTeamStore;
+import io.agentscope.examples.payroll.db.JdbcChatFeedbackStore;
+import io.agentscope.examples.payroll.db.JdbcChatStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
 import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AgentDefinition;
@@ -18,17 +18,20 @@ import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class TeamCandidateSelectorTest {
 
     @Test
     @DisplayName("每个角色最多保留 3 个候选，按统计得分排序")
     void ranksCandidatesByStatsAndCapsToTopThree() {
-        PayrollDatabase database = PayrollDatabase.inMemory("selector-" + System.nanoTime());
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("selector-" + System.nanoTime());
         PayrollMappers mappers = PayrollMappers.forDatabase(database);
-        H2AgentTeamStore teamStore = mappers.agentTeamStore();
-        H2ChatStore chatStore = mappers.chatStore();
-        H2ChatFeedbackStore feedbackStore = mappers.chatFeedbackStore();
+        JdbcAgentTeamStore teamStore = mappers.agentTeamStore();
+        JdbcChatStore chatStore = mappers.chatStore();
+        JdbcChatFeedbackStore feedbackStore = mappers.chatFeedbackStore();
         List<AgentDefinition> catalog =
                 List.of(
                         agent("calc-a"),

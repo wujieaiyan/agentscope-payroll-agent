@@ -2,8 +2,8 @@ package io.agentscope.examples.payroll.team;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import io.agentscope.examples.payroll.db.H2AgentTeamStore;
-import io.agentscope.examples.payroll.db.H2ChatStore;
+import io.agentscope.examples.payroll.db.JdbcAgentTeamStore;
+import io.agentscope.examples.payroll.db.JdbcChatStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
 import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AgentTeamRun;
@@ -14,17 +14,20 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class ShadowReportServiceTest {
 
-    private H2AgentTeamStore teamStore;
-    private H2ChatStore chatStore;
+    private JdbcAgentTeamStore teamStore;
+    private JdbcChatStore chatStore;
     private ShadowReportService reportService;
     private ChatSession session;
 
     @BeforeEach
     void setUp() {
-        PayrollDatabase database = PayrollDatabase.inMemory("shadow-report-" + System.nanoTime());
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("shadow-report-" + System.nanoTime());
         PayrollMappers mappers = PayrollMappers.forDatabase(database);
         teamStore = mappers.agentTeamStore();
         chatStore = mappers.chatStore();

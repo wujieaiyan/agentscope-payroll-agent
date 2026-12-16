@@ -99,7 +99,7 @@
     </delete>
 
     <update id="expirePendingProposals">
-        UPDATE chat_action_proposals SET status = 'EXPIRED', expires_at = CURRENT_TIMESTAMP
+        UPDATE chat_action_proposals SET status = 'EXPIRED', expires_at = #{now}
         WHERE status = 'PENDING' AND created_at &lt; #{cutoff}
     </update>
 

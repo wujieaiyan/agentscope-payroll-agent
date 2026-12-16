@@ -4,8 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.agentscope.examples.payroll.db.H2ActionProposalStore;
-import io.agentscope.examples.payroll.db.H2ChatStore;
+import io.agentscope.examples.payroll.db.JdbcActionProposalStore;
+import io.agentscope.examples.payroll.db.JdbcChatStore;
 import io.agentscope.examples.payroll.domain.ActionProposal;
 import io.agentscope.examples.payroll.domain.ChatRouting;
 import io.agentscope.examples.payroll.service.ActionExecutor;
@@ -47,6 +47,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.AfterAll;
 
 @SpringBootTest(
         classes = PayrollWebApplication.class,
@@ -57,14 +59,14 @@ class ChatActionConfirmWebTest {
 
     private static final String ADMIN_PASSWORD = "action-admin-pass";
     private static final Path OUTPUT_DIR = tempDir();
-    private static final String DB_URL =
-            "jdbc:h2:mem:chat-action-confirm-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1";
+    private static final String DB_SCHEMA = MySqlTestDatabase.createSchema("chat-action-confirm");
+    private static final String DB_URL = MySqlTestDatabase.schemaUrl(DB_SCHEMA);
 
     @DynamicPropertySource
     static void payrollProperties(DynamicPropertyRegistry registry) {
         registry.add("payroll.db.url", () -> DB_URL);
-        registry.add("payroll.db.user", () -> "sa");
-        registry.add("payroll.db.password", () -> "");
+        registry.add("payroll.db.user", () -> MySqlTestDatabase.conf().user());
+        registry.add("payroll.db.password", () -> MySqlTestDatabase.conf().password());
         registry.add("payroll.output-dir", () -> OUTPUT_DIR.toString());
         registry.add("payroll.auth.enabled", () -> "true");
         registry.add("payroll.auth.admin-password", () -> ADMIN_PASSWORD);
@@ -74,10 +76,10 @@ class ChatActionConfirmWebTest {
     }
 
     @Autowired
-    private H2ChatStore chatStore;
+    private JdbcChatStore chatStore;
 
     @Autowired
-    private H2ActionProposalStore proposalStore;
+    private JdbcActionProposalStore proposalStore;
 
     @Autowired
     private StubActionExecutor stubExecutor;
@@ -501,5 +503,10 @@ class ChatActionConfirmWebTest {
                     null,
                     null);
         }
+    }
+
+    @AfterAll
+    static void dropTestSchema() {
+        MySqlTestDatabase.dropSchema(DB_SCHEMA);
     }
 }

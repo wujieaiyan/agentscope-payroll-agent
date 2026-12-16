@@ -21,8 +21,11 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** 智能体定义落库：内容往返、行级 revision 递增、写前 409、空表导入幂等。 */
+@Tag("integration")
 class JdbcAgentDefinitionRepositoryTest {
 
     private PayrollDatabase database;
@@ -30,7 +33,7 @@ class JdbcAgentDefinitionRepositoryTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("agent-def-" + System.nanoTime());
+        database = MySqlTestDatabase.openDatabase("agent-def-" + System.nanoTime());
         repository = PayrollMappers.forDatabase(database).agentDefinitionRepository();
     }
 
@@ -224,7 +227,7 @@ class JdbcAgentDefinitionRepositoryTest {
     }
 
     private long rowRevision(String id) throws Exception {
-        try (var connection = database.connection();
+        try (var connection = database.dataSource().getConnection();
                 var statement =
                         connection.prepareStatement(
                                 "SELECT revision FROM agent_definition WHERE id = ?")) {

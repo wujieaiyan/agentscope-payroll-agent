@@ -25,7 +25,10 @@ import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class AuditFilterTest {
 
     private AuditService auditService;
@@ -33,7 +36,7 @@ class AuditFilterTest {
 
     @BeforeEach
     void setUp() {
-        PayrollDatabase database = PayrollDatabase.inMemory("audit-filter-" + UUID.randomUUID());
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("audit-filter-" + UUID.randomUUID());
         auditService = new AuditService(PayrollMappers.forDatabase(database).auditStore(), 180);
         AuthService authService =
                 new AuthService(

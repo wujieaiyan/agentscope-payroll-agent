@@ -23,12 +23,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /**
  * delete/clear 的跨表事务：中途失败必须整体回滚，不能留下「消息删了、轮次还在」的半清理状态。
  *
  * <p>clear 在迁移前没有事务；M3c 起语义明确改为全成全败，本用例锁定该契约。
  */
+@Tag("integration")
 class ChatDataServiceTransactionTest {
 
     private static final long USER = 7L;
@@ -41,7 +44,7 @@ class ChatDataServiceTransactionTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("chat-data-service-" + System.nanoTime());
+        database = MySqlTestDatabase.openDatabase("chat-data-service-" + System.nanoTime());
         mappers = PayrollMappers.forDatabase(database);
         ChatMapper chatMapper = mappers.chatMapper();
         ChatMapper.SessionInsert session =
@@ -53,12 +56,12 @@ class ChatDataServiceTransactionTest {
         ChatMapper.MessageInsert message =
                 new ChatMapper.MessageInsert(
                         sessionId, "USER", "问题", null, null, null, null, null,
-                        LocalDateTime.now().truncatedTo(ChronoUnit.MICROS));
+                        LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS));
         chatMapper.insertMessage(message);
         messageId = message.messageId();
 
         turnId = "turn-" + sessionId;
-        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         mappers.chatTurnMapper().insertTurn(
                 new ChatTurnMapper.TurnInsert(
                         turnId, sessionId, USER, messageId, 0L, "RUNNING", "node-a", 1L, 0L,

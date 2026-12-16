@@ -279,7 +279,7 @@ class DbSkillRepositoryTest {
     void readOnlyRepository() {
         assertEquals("db", repository.getSource());
         assertEquals("db", repository.getRepositoryInfo().getType());
-        assertEquals("jdbc:h2:mem:skill-test", repository.getRepositoryInfo().getLocation());
+        assertEquals("mysql://skill-test", repository.getRepositoryInfo().getLocation());
         assertFalse(repository.isWriteable());
         assertFalse(repository.save(List.of(), true));
         assertFalse(repository.delete("payroll-calculator"));
@@ -416,7 +416,7 @@ class DbSkillRepositoryTest {
 
         @Override
         public String location() {
-            return "jdbc:h2:mem:skill-test";
+            return "mysql://skill-test";
         }
 
         /** 与 {@code JdbcSkillStore.fingerprint()} 同口径：桩报的 revision 变化必须能被轮询器看见。 */

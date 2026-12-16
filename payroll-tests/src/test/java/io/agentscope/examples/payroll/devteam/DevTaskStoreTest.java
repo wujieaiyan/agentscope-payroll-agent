@@ -14,14 +14,17 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class DevTaskStoreTest {
 
     private DevTaskStore store;
 
     @BeforeEach
     void setUp() {
-        PayrollDatabase database = PayrollDatabase.inMemory("dev-task-" + System.nanoTime());
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("dev-task-" + System.nanoTime());
         store = PayrollMappers.forDatabase(database).devTaskStore();
     }
 

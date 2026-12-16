@@ -3,31 +3,31 @@ package io.agentscope.examples.payroll.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.agentscope.examples.payroll.db.H2ChatStore;
-import io.agentscope.examples.payroll.db.H2ChatTurnStore;
+import io.agentscope.examples.payroll.db.JdbcChatStore;
+import io.agentscope.examples.payroll.db.JdbcChatTurnStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
 import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.ChatTurn;
-import io.agentscope.examples.payroll.memory.VectorMemoryService;
-import io.agentscope.examples.payroll.team.ActiveTeamService;
-import io.agentscope.examples.payroll.team.ShadowTeamService;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class ChatTurnRetentionTest {
 
     private static final long USER_ID = 7L;
 
-    private H2ChatStore chatStore;
-    private H2ChatTurnStore turnStore;
+    private JdbcChatStore chatStore;
+    private JdbcChatTurnStore turnStore;
     private long sessionId;
 
     @BeforeEach
     void setUp() {
         PayrollDatabase database =
-                PayrollDatabase.inMemory("chat-turn-retention-" + System.nanoTime());
+                MySqlTestDatabase.openDatabase("chat-turn-retention-" + System.nanoTime());
         PayrollMappers mappers = PayrollMappers.forDatabase(database);
         chatStore = mappers.chatStore();
         turnStore = mappers.chatTurnStore();
@@ -57,25 +57,19 @@ class ChatTurnRetentionTest {
     }
 
     private ChatSessionManager manager(int retentionDays, int cleanupIntervalMinutes) {
-        return new ChatSessionManager(
-                chatStore,
-                (session, user) -> null,
-                VectorMemoryService.disabled(),
-                StaticRunRecorder.disabled(),
-                ShadowTeamService.disabled(),
-                ActiveTeamService.disabled(),
-                10,
-                60,
-                null,
-                turnStore,
-                TurnLeaseService.disabled(),
-                new InMemoryTurnEventBus(),
-                "node-a",
-                10,
-                30,
-                300,
-                retentionDays,
-                cleanupIntervalMinutes);
+        return ChatSessionManager.builder(chatStore, (session, user) -> null)
+                .maxCachedChats(10)
+                .cacheIdleMinutes(60)
+                .turnStore(turnStore)
+                .leases(TurnLeaseService.disabled())
+                .events(new InMemoryTurnEventBus())
+                .nodeId("node-a")
+                .heartbeatSeconds(10)
+                .turnDeadlineMinutes(30)
+                .progressTimeoutSeconds(300)
+                .turnRetentionDays(retentionDays)
+                .turnCleanupIntervalMinutes(cleanupIntervalMinutes)
+                .build();
     }
 
     private String createTurn(String turnId, int ageDays) {

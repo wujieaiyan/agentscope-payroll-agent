@@ -20,6 +20,7 @@ public class KbIndexStateTx {
     private final KbDocumentStore documentStore;
     private final KbChunkStore chunkStore;
     private final KbTagStore tagStore;
+    private final KbFaqStore faqStore;
     private final KbTaskStore taskStore;
     private final KbMemberStore memberStore;
     private final KbConfigStore configStore;
@@ -32,6 +33,7 @@ public class KbIndexStateTx {
             KbDocumentStore documentStore,
             KbChunkStore chunkStore,
             KbTagStore tagStore,
+            KbFaqStore faqStore,
             KbTaskStore taskStore,
             KbMemberStore memberStore,
             KbConfigStore configStore,
@@ -42,6 +44,7 @@ public class KbIndexStateTx {
         this.documentStore = documentStore;
         this.chunkStore = chunkStore;
         this.tagStore = tagStore;
+        this.faqStore = faqStore;
         this.taskStore = taskStore;
         this.memberStore = memberStore;
         this.configStore = configStore;
@@ -193,6 +196,7 @@ public class KbIndexStateTx {
         }
         chunkStore.deleteBySeries(seriesId);
         tagStore.deleteSeriesTags(seriesId);
+        faqStore.deleteSeriesFaqs(seriesId);
         taskStore.deleteBySeries(seriesId);
         memberStore.deleteBySeries(seriesId);
         configStore.deleteBySeries(seriesId);

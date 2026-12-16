@@ -1,6 +1,6 @@
 package io.agentscope.examples.payroll.web;
 
-import io.agentscope.examples.payroll.db.H2PayrollRepository;
+import io.agentscope.examples.payroll.db.JdbcPayrollRepository;
 import io.agentscope.examples.payroll.domain.AttendanceSummary;
 import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.domain.CityPolicy;
@@ -56,6 +56,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -153,7 +154,7 @@ public class PayrollWebController {
     @PostMapping("/employees")
     @RequirePermission(Permissions.EMPLOYEE_WRITE)
     public ApiResponse saveEmployee(@RequestBody Employee employee) {
-        H2PayrollRepository repository = services.repository();
+        JdbcPayrollRepository repository = services.repository();
         EmployeeView before =
                 employee.employeeId() == null || employee.employeeId().isBlank()
                         ? null
@@ -170,7 +171,7 @@ public class PayrollWebController {
     @PostMapping("/employees/{employeeId}/deactivate")
     @RequirePermission(Permissions.EMPLOYEE_WRITE)
     public ApiResponse deactivateEmployee(@PathVariable String employeeId) {
-        H2PayrollRepository repository = services.repository();
+        JdbcPayrollRepository repository = services.repository();
         EmployeeView before = repository.findEmployeeView(employeeId).orElse(null);
         repository.deactivateEmployee(employeeId);
         Map<String, Object> after = Map.of("employee_id", employeeId, "active", false);
@@ -181,7 +182,7 @@ public class PayrollWebController {
     @GetMapping("/reviews")
     @RequirePermission(Permissions.REVIEW_READ)
     public ApiResponse reviews(@RequestParam(required = false) String period) {
-        H2PayrollRepository repository = services.repository();
+        JdbcPayrollRepository repository = services.repository();
         Map<String, String> names = new LinkedHashMap<>();
         for (Employee employee : repository.allEmployees(true)) {
             names.put(employee.employeeId(), employee.name());
@@ -204,7 +205,7 @@ public class PayrollWebController {
     @PostMapping("/reviews")
     @RequirePermission(Permissions.REVIEW_WRITE)
     public ApiResponse saveReview(@RequestBody PerformanceReview review) {
-        H2PayrollRepository repository = services.repository();
+        JdbcPayrollRepository repository = services.repository();
         if (repository.findEmployee(review.employeeId()).isEmpty()) {
             throw new PayrollException("员工不存在或已停用：" + review.employeeId());
         }
@@ -223,7 +224,7 @@ public class PayrollWebController {
     @RequirePermission(Permissions.REVIEW_WRITE)
     public ApiResponse deleteReview(
             @PathVariable String employeeId, @PathVariable String period) {
-        H2PayrollRepository repository = services.repository();
+        JdbcPayrollRepository repository = services.repository();
         PerformanceReview before = findReview(repository, employeeId, period);
         repository.deleteReview(employeeId, period);
         auditService.record(
@@ -245,7 +246,7 @@ public class PayrollWebController {
     @RequirePermission(Permissions.POLICY_WRITE)
     public ApiResponse savePolicy(
             @PathVariable String city, @RequestBody PayrollPolicy policy) {
-        H2PayrollRepository repository = services.repository();
+        JdbcPayrollRepository repository = services.repository();
         PayrollPolicy before = repository.policyFor(city);
         repository.savePolicy(new CityPolicy(city, policy, null));
         auditService.record("policy.save", "city_policy", city, before, policy);
@@ -269,7 +270,7 @@ public class PayrollWebController {
                 || !period.equals(attendance.period())) {
             throw new PayrollException("路径中的员工/期间与请求体不一致");
         }
-        H2PayrollRepository repository = services.repository();
+        JdbcPayrollRepository repository = services.repository();
         if (repository.findEmployee(attendance.employeeId()).isEmpty()) {
             throw new PayrollException("员工不存在或已停用：" + attendance.employeeId());
         }
@@ -499,11 +500,13 @@ public class PayrollWebController {
     @RequirePermission(Permissions.PAYROLL_WRITE)
     public ApiResponse sendRun(
             @PathVariable String runId,
-            @RequestBody(required = false) SendRequest request) {
+            @RequestBody(required = false) SendRequest request,
+            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey) {
         boolean confirm = request != null && request.confirm();
         long id = parseLong(runId, "批次号");
         PayrollRun before = services.runService().detail(id).run();
-        PayrollEmailReport report = services.runService().sendAll(id, confirm);
+        PayrollEmailReport report =
+                services.runService().sendAll(id, confirm, idempotencyKey);
         PayrollRun after = services.runService().detail(id).run();
         auditService.record("payroll.send", "payroll_run", String.valueOf(id), before, after);
         return ApiResponse.ok(report);
@@ -540,7 +543,7 @@ public class PayrollWebController {
     }
 
     private static PerformanceReview findReview(
-            H2PayrollRepository repository, String employeeId, String period) {
+            JdbcPayrollRepository repository, String employeeId, String period) {
         return repository.reviews(period).stream()
                 .filter(item -> item.employeeId().equalsIgnoreCase(employeeId))
                 .findFirst()

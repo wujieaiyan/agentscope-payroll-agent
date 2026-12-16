@@ -8,24 +8,23 @@ import io.agentscope.examples.payroll.db.DevArtifactStore;
 import io.agentscope.examples.payroll.db.DevDeliveryStore;
 import io.agentscope.examples.payroll.db.DevTaskStore;
 import io.agentscope.examples.payroll.db.EmployeeBindingStore;
-import io.agentscope.examples.payroll.db.H2ActionProposalStore;
-import io.agentscope.examples.payroll.db.H2AdminRepository;
-import io.agentscope.examples.payroll.db.H2AgentTeamStore;
-import io.agentscope.examples.payroll.db.H2ApprovalStore;
-import io.agentscope.examples.payroll.db.H2AuditStore;
-import io.agentscope.examples.payroll.db.H2ChatFeedbackStore;
-import io.agentscope.examples.payroll.db.H2ChatStore;
-import io.agentscope.examples.payroll.db.H2ChatTurnStore;
-import io.agentscope.examples.payroll.db.H2LlmUsageStore;
-import io.agentscope.examples.payroll.db.H2PayrollRepository;
-import io.agentscope.examples.payroll.db.H2PayrollRunStore;
-import io.agentscope.examples.payroll.db.H2UserProfileStore;
+import io.agentscope.examples.payroll.db.JdbcActionProposalStore;
+import io.agentscope.examples.payroll.db.JdbcAdminRepository;
+import io.agentscope.examples.payroll.db.JdbcAgentTeamStore;
+import io.agentscope.examples.payroll.db.JdbcApprovalStore;
+import io.agentscope.examples.payroll.db.JdbcAuditStore;
+import io.agentscope.examples.payroll.db.JdbcChatFeedbackStore;
+import io.agentscope.examples.payroll.db.JdbcChatStore;
+import io.agentscope.examples.payroll.db.JdbcChatTurnStore;
+import io.agentscope.examples.payroll.db.JdbcLlmUsageStore;
+import io.agentscope.examples.payroll.db.JdbcPayrollRepository;
+import io.agentscope.examples.payroll.db.JdbcPayrollRunStore;
+import io.agentscope.examples.payroll.db.JdbcUserProfileStore;
 import io.agentscope.examples.payroll.db.JdbcAgentDefinitionRepository;
 import io.agentscope.examples.payroll.db.JdbcAgentEvalRunStore;
 import io.agentscope.examples.payroll.db.JobLeaseStore;
 import io.agentscope.examples.payroll.db.ModelCredentialStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
-import io.agentscope.examples.payroll.db.PayrollDatabaseDataSource;
 import io.agentscope.examples.payroll.db.mapper.ActionProposalMapper;
 import io.agentscope.examples.payroll.db.mapper.AdminMapper;
 import io.agentscope.examples.payroll.db.mapper.AgentDefinitionMapper;
@@ -49,6 +48,7 @@ import io.agentscope.examples.payroll.db.mapper.KbConfigMapper;
 import io.agentscope.examples.payroll.db.mapper.KbDirectoryMapper;
 import io.agentscope.examples.payroll.db.mapper.KbDocumentMapper;
 import io.agentscope.examples.payroll.db.mapper.KbEsSyncMapper;
+import io.agentscope.examples.payroll.db.mapper.KbFaqMapper;
 import io.agentscope.examples.payroll.db.mapper.KbMemberMapper;
 import io.agentscope.examples.payroll.db.mapper.KbSeriesMapper;
 import io.agentscope.examples.payroll.db.mapper.KbTagMapper;
@@ -67,6 +67,7 @@ import io.agentscope.examples.payroll.kb.KbConfigStore;
 import io.agentscope.examples.payroll.kb.KbDirectoryStore;
 import io.agentscope.examples.payroll.kb.KbDocumentStore;
 import io.agentscope.examples.payroll.kb.KbEsSyncStore;
+import io.agentscope.examples.payroll.kb.KbFaqStore;
 import io.agentscope.examples.payroll.kb.KbMemberStore;
 import io.agentscope.examples.payroll.kb.KbSeriesStore;
 import io.agentscope.examples.payroll.kb.KbTagStore;
@@ -115,7 +116,12 @@ public final class PayrollMappers {
 
     /** 为一份测试库建装配；库的生命周期由调用方持有，这里不关闭它。 */
     public static PayrollMappers forDatabase(PayrollDatabase database) {
-        return build(database, true, MAPPER_LOCATIONS);
+        return forDatabase(requireDatabase(database).dataSource());
+    }
+
+    /** 测试传入已就绪的 DataSource（如 Hikari 池），直接用于 SqlSessionFactory 与事务管理器。 */
+    public static PayrollMappers forDatabase(DataSource dataSource) {
+        return build(dataSource, true, MAPPER_LOCATIONS);
     }
 
     /**
@@ -123,10 +129,14 @@ public final class PayrollMappers {
      * 不参与启动语句数断言——探针语句不属于生产集合。
      */
     public static PayrollMappers withProbes(PayrollDatabase database, String... probeLocations) {
+        return withProbes(requireDatabase(database).dataSource(), probeLocations);
+    }
+
+    public static PayrollMappers withProbes(DataSource dataSource, String... probeLocations) {
         String[] locations = new String[probeLocations.length + 1];
         locations[0] = MAPPER_LOCATIONS;
         System.arraycopy(probeLocations, 0, locations, 1, probeLocations.length);
-        return build(database, false, locations);
+        return build(dataSource, false, locations);
     }
 
     /**
@@ -134,7 +144,15 @@ public final class PayrollMappers {
      * （断言口径是生产 Mapper 集合，夹具不属于它）。
      */
     public static PayrollMappers forProbe(PayrollDatabase database, String... mapperLocations) {
-        return build(database, false, mapperLocations);
+        return forProbe(requireDatabase(database).dataSource(), mapperLocations);
+    }
+
+    public static PayrollMappers forProbe(DataSource dataSource, String... mapperLocations) {
+        return build(dataSource, false, mapperLocations);
+    }
+
+    private static PayrollDatabase requireDatabase(PayrollDatabase database) {
+        return Objects.requireNonNull(database, "database");
     }
 
     /** 取 Mapper：接口未在 XML namespace 里登记时补登记，避免测试为同一接口重复注册。 */
@@ -146,12 +164,12 @@ public final class PayrollMappers {
         return template.getMapper(type);
     }
 
-    public H2AuditStore auditStore() {
-        return new H2AuditStore(mapper(AuditMapper.class));
+    public JdbcAuditStore auditStore() {
+        return new JdbcAuditStore(mapper(AuditMapper.class));
     }
 
-    public H2LlmUsageStore llmUsageStore() {
-        return new H2LlmUsageStore(mapper(LlmUsageMapper.class));
+    public JdbcLlmUsageStore llmUsageStore() {
+        return new JdbcLlmUsageStore(mapper(LlmUsageMapper.class));
     }
 
     public JobLeaseStore jobLeaseStore() {
@@ -162,17 +180,17 @@ public final class PayrollMappers {
         return new ModelCredentialStore(mapper(ModelCredentialMapper.class));
     }
 
-    public H2ChatFeedbackStore chatFeedbackStore() {
-        return new H2ChatFeedbackStore(mapper(ChatFeedbackMapper.class));
+    public JdbcChatFeedbackStore chatFeedbackStore() {
+        return new JdbcChatFeedbackStore(mapper(ChatFeedbackMapper.class));
     }
 
-    public H2ActionProposalStore actionProposalStore() {
-        return new H2ActionProposalStore(mapper(ActionProposalMapper.class));
+    public JdbcActionProposalStore actionProposalStore() {
+        return new JdbcActionProposalStore(mapper(ActionProposalMapper.class));
     }
 
-    public H2ChatStore chatStore() {
+    public JdbcChatStore chatStore() {
         return DbMappers.transactional(
-                new H2ChatStore(
+                new JdbcChatStore(
                         mapper(ChatMapper.class),
                         actionProposalStore(),
                         chatAttachmentStore(),
@@ -188,9 +206,9 @@ public final class PayrollMappers {
         return mapper(ChatTurnMapper.class);
     }
 
-    public H2ChatTurnStore chatTurnStore() {
+    public JdbcChatTurnStore chatTurnStore() {
         return DbMappers.transactional(
-                new H2ChatTurnStore(mapper(ChatMapper.class), mapper(ChatTurnMapper.class)),
+                new JdbcChatTurnStore(mapper(ChatMapper.class), mapper(ChatTurnMapper.class)),
                 transactionManager);
     }
 
@@ -255,14 +273,14 @@ public final class PayrollMappers {
         return mapper(HealthProbeMapper.class);
     }
 
-    public H2AdminRepository adminRepository() {
+    public JdbcAdminRepository adminRepository() {
         return DbMappers.transactional(
-                new H2AdminRepository(mapper(AdminMapper.class)), transactionManager);
+                new JdbcAdminRepository(mapper(AdminMapper.class)), transactionManager);
     }
 
-    public H2UserProfileStore userProfileStore() {
+    public JdbcUserProfileStore userProfileStore() {
         return DbMappers.transactional(
-                new H2UserProfileStore(mapper(UserProfileMapper.class)), transactionManager);
+                new JdbcUserProfileStore(mapper(UserProfileMapper.class)), transactionManager);
     }
 
     public EmployeeBindingStore employeeBindingStore() {
@@ -270,23 +288,23 @@ public final class PayrollMappers {
                 new EmployeeBindingStore(mapper(EmployeeBindingMapper.class)), transactionManager);
     }
 
-    public H2PayrollRepository payrollRepository() {
-        return new H2PayrollRepository(mapper(PayrollRepositoryMapper.class));
+    public JdbcPayrollRepository payrollRepository() {
+        return new JdbcPayrollRepository(mapper(PayrollRepositoryMapper.class));
     }
 
-    public H2PayrollRunStore payrollRunStore() {
+    public JdbcPayrollRunStore payrollRunStore() {
         return DbMappers.transactional(
-                new H2PayrollRunStore(mapper(PayrollRunMapper.class)), transactionManager);
+                new JdbcPayrollRunStore(mapper(PayrollRunMapper.class)), transactionManager);
     }
 
-    public H2ApprovalStore approvalStore() {
+    public JdbcApprovalStore approvalStore() {
         return DbMappers.transactional(
-                new H2ApprovalStore(mapper(ApprovalMapper.class)), transactionManager);
+                new JdbcApprovalStore(mapper(ApprovalMapper.class)), transactionManager);
     }
 
-    public H2AgentTeamStore agentTeamStore() {
+    public JdbcAgentTeamStore agentTeamStore() {
         return DbMappers.transactional(
-                new H2AgentTeamStore(mapper(AgentTeamMapper.class)), transactionManager);
+                new JdbcAgentTeamStore(mapper(AgentTeamMapper.class)), transactionManager);
     }
 
     public ChatAttachmentStore chatAttachmentStore() {
@@ -331,6 +349,10 @@ public final class PayrollMappers {
         return new KbEsSyncStore(mapper(KbEsSyncMapper.class));
     }
 
+    public KbFaqStore kbFaqStore() {
+        return new KbFaqStore(mapper(KbFaqMapper.class));
+    }
+
     public SqlSessionFactory sqlSessionFactory() {
         return sqlSessionFactory;
     }
@@ -345,9 +367,8 @@ public final class PayrollMappers {
     }
 
     private static PayrollMappers build(
-            PayrollDatabase database, boolean verifyStatements, String... mapperLocations) {
-        Objects.requireNonNull(database, "database");
-        DataSource dataSource = new PayrollDatabaseDataSource(database);
+            DataSource dataSource, boolean verifyStatements, String... mapperLocations) {
+        Objects.requireNonNull(dataSource, "dataSource");
         Configuration configuration = new Configuration();
         configuration.setMapUnderscoreToCamelCase(false);
         configuration.setJdbcTypeForNull(JdbcType.NULL);

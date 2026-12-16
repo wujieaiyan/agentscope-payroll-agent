@@ -9,7 +9,7 @@ import org.apache.ibatis.annotations.Param;
  * 角色、部门、用户与登录认证的读写。
  *
  * <p>行记录只承载原始列（JSON 字段保持字符串）；权限清洗、角色/部门校验等业务规则仍在
- * {@code H2AdminRepository} 内，Mapper 不理解 {@code Role}/{@code AppUser} 这类领域对象。
+ * {@code JdbcAdminRepository} 内，Mapper 不理解 {@code Role}/{@code AppUser} 这类领域对象。
  */
 public interface AdminMapper {
 

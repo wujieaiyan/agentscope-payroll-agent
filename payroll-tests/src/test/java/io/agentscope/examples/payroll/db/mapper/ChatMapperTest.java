@@ -15,12 +15,15 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /**
  * ChatMapper 的边界：自增主键回填、可空列、严格分页边界、全文搜索的角色过滤与每会话截断。
  *
  * <p>写入走 Mapper 自身（与 store 同一套语句），确保用例验证的是生产路径而非另一份 JDBC。
  */
+@Tag("integration")
 class ChatMapperTest {
 
     private static final long USER = 7L;
@@ -30,7 +33,7 @@ class ChatMapperTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("chat-mapper-" + System.nanoTime());
+        database = MySqlTestDatabase.openDatabase("chat-mapper-" + System.nanoTime());
         mapper = PayrollMappers.forDatabase(database).mapper(ChatMapper.class);
     }
 
@@ -60,7 +63,7 @@ class ChatMapperTest {
     @Test
     @DisplayName("insertSession 回填自增主键，findSession 汇总消息数与最后一条")
     void insertSessionBackfillsKeyAndAggregates() {
-        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         long sessionId = newSession(USER, "工资会话", now);
         assertTrue(sessionId > 0);
 
@@ -84,7 +87,7 @@ class ChatMapperTest {
     @Test
     @DisplayName("messagesAfter/messagesBefore 严格按边界排除自身，倒序取 limit")
     void messagePaginationUsesStrictBoundaries() {
-        LocalDateTime t = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime t = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         long sessionId = newSession(USER, "分页", t);
         long other = newSession(USER, "别的会话", t);
         long m1 = insertMessage(sessionId, "USER", "1", t, null);
@@ -111,7 +114,7 @@ class ChatMapperTest {
     @Test
     @DisplayName("可空 JSON 与模型列读回 null，findMessage 按会话限定")
     void nullableColumnsRoundTripAsNull() {
-        LocalDateTime t = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime t = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         long sessionId = newSession(USER, "可空列", t);
         long other = newSession(USER, "另一会话", t);
         long messageId = insertMessage(sessionId, "ASSISTANT", "回答", t, null);
@@ -131,7 +134,7 @@ class ChatMapperTest {
     @Test
     @DisplayName("userTurnCount 只数 USER；lastAssistantCitations 取最新一条；turn_id 反查唯一")
     void userCountsAndTurnLookup() {
-        LocalDateTime t = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime t = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         long sessionId = newSession(USER, "计数", t);
         insertMessage(sessionId, "USER", "q1", t, null);
         long assistant1 = insertMessage(sessionId, "ASSISTANT", "a1", t, "turn-1", "[{\"doc\":1}]");
@@ -148,7 +151,7 @@ class ChatMapperTest {
     @Test
     @DisplayName("searchSessions 命中标题或消息，match_count 只数 USER/ASSISTANT")
     void searchSessionsMatchesTitleOrMessages() {
-        LocalDateTime t = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime t = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         long titled = newSession(USER, "工资核算记录", t);
         long contentHit = newSession(USER, "闲聊", t);
         insertMessage(contentHit, "USER", "帮我核算工资", t, null);
@@ -169,7 +172,7 @@ class ChatMapperTest {
     @Test
     @DisplayName("searchMatches 每会话最多两条且排除非对话角色")
     void searchMatchesTopTwoPerSession() {
-        LocalDateTime t = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime t = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         long first = newSession(USER, "甲", t);
         long second = newSession(USER, "乙", t);
         insertMessage(first, "USER", "工资一", t, null);
@@ -191,7 +194,7 @@ class ChatMapperTest {
     @Test
     @DisplayName("会话元数据与上下文可往返，clear 只清摘要与轮数")
     void sessionMetadataAndContextRoundTrip() {
-        LocalDateTime t = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime t = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         long sessionId = newSession(USER, "元数据", t);
 
         assertEquals(1, mapper.savePersona(sessionId, "payroll", t));
@@ -218,7 +221,7 @@ class ChatMapperTest {
     @Test
     @DisplayName("追溯插入回填主键，按消息与 run 正序查询")
     void traceInsertAndQueries() {
-        LocalDateTime t = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime t = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         long sessionId = newSession(USER, "追溯", t);
         long messageId = insertMessage(sessionId, "ASSISTANT", "回答", t, null);
 
@@ -248,7 +251,7 @@ class ChatMapperTest {
     @Test
     @DisplayName("删除语句按会话与单条消息精确清理")
     void deletesScopeCorrectly() {
-        LocalDateTime t = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDateTime t = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         long sessionId = newSession(USER, "删除", t);
         long other = newSession(USER, "保留", t);
         long keep = insertMessage(sessionId, "USER", "保留", t, null);

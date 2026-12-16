@@ -1,6 +1,6 @@
 package io.agentscope.examples.payroll.web;
 
-import io.agentscope.examples.payroll.db.H2AdminRepository;
+import io.agentscope.examples.payroll.db.JdbcAdminRepository;
 import io.agentscope.examples.payroll.domain.AppUser;
 import io.agentscope.examples.payroll.service.LlmUsageService;
 import io.agentscope.examples.payroll.support.Permissions;
@@ -24,9 +24,9 @@ public class LlmUsageController {
     private static final Logger log = LoggerFactory.getLogger(LlmUsageController.class);
 
     private final LlmUsageService usageService;
-    private final H2AdminRepository adminRepository;
+    private final JdbcAdminRepository adminRepository;
 
-    public LlmUsageController(LlmUsageService usageService, H2AdminRepository adminRepository) {
+    public LlmUsageController(LlmUsageService usageService, JdbcAdminRepository adminRepository) {
         this.usageService = usageService;
         this.adminRepository = adminRepository;
     }

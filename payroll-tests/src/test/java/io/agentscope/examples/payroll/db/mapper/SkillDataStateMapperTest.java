@@ -13,8 +13,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** SkillDataStateMapper 的边界：空结果、可空 exit_code、时间列往返、LIMIT 0 与排序。 */
+@Tag("integration")
 class SkillDataStateMapperTest {
 
     private static final LocalDateTime BASE = LocalDateTime.of(2026, 12, 13, 9, 30, 0);
@@ -24,7 +27,7 @@ class SkillDataStateMapperTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("skill-data-state-mapper-" + System.nanoTime());
+        database = MySqlTestDatabase.openDatabase("skill-data-state-mapper-" + System.nanoTime());
         mapper = PayrollMappers.forDatabase(database).mapper(SkillDataStateMapper.class);
     }
 

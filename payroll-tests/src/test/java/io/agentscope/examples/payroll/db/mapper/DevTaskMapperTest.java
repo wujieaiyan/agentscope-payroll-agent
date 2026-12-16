@@ -16,8 +16,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** DevTaskMapper 的边界：空结果、排序、可空运行列、状态机条件更新与唯一约束。 */
+@Tag("integration")
 class DevTaskMapperTest {
 
     private static final LocalDateTime BASE = LocalDateTime.of(2026, 12, 13, 9, 30);
@@ -27,7 +30,7 @@ class DevTaskMapperTest {
 
     @BeforeEach
     void setUp() {
-        database = PayrollDatabase.inMemory("dev-task-mapper-" + System.nanoTime());
+        database = MySqlTestDatabase.openDatabase("dev-task-mapper-" + System.nanoTime());
         mapper = PayrollMappers.forDatabase(database).mapper(DevTaskMapper.class);
     }
 

@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.agentscope.examples.payroll.db.H2AuditStore;
+import io.agentscope.examples.payroll.db.JdbcAuditStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
 import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AuditEntry;
@@ -19,15 +19,18 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class AuditServiceTest {
 
-    private H2AuditStore store;
+    private JdbcAuditStore store;
     private AuditService service;
 
     @BeforeEach
     void setUp() {
-        PayrollDatabase database = PayrollDatabase.inMemory("audit-" + UUID.randomUUID());
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("audit-" + UUID.randomUUID());
         store = PayrollMappers.forDatabase(database).auditStore();
         service = new AuditService(store, 180);
     }

@@ -6,7 +6,7 @@ import org.apache.ibatis.annotations.Param;
 
 /**
  * 轮次表与围栏计数器。轮次的创建、心跳、收尾与围栏自增均为单语句，
- * 事务边界仍由 {@code H2ChatTurnStore} 提供。
+ * 事务边界仍由 {@code JdbcChatTurnStore} 提供。
  */
 public interface ChatTurnMapper {
 

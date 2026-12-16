@@ -68,14 +68,6 @@ public final class SkillInitState {
         }
     }
 
-    public static SkillInitStatus readReady(Path dataDir) {
-        if (dataDir == null) {
-            return null;
-        }
-        SkillInitStatus status = read(dataDir.getParent());
-        return status != null && status.ready() ? status : null;
-    }
-
     private static void replace(Path temp, Path file) throws IOException {
         try {
             Files.move(

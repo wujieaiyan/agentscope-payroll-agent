@@ -1,7 +1,7 @@
 package io.agentscope.examples.payroll.service;
 
-import io.agentscope.examples.payroll.db.H2AgentTeamStore;
-import io.agentscope.examples.payroll.db.H2ChatStore;
+import io.agentscope.examples.payroll.db.JdbcAgentTeamStore;
+import io.agentscope.examples.payroll.db.JdbcChatStore;
 import io.agentscope.examples.payroll.domain.AgentRunRecord;
 import io.agentscope.examples.payroll.domain.AgentTeamRun;
 import io.agentscope.examples.payroll.domain.ChatFeedback;
@@ -13,13 +13,13 @@ import java.util.Optional;
 /** 按消息读取团队运行与追溯；访问前通过反馈服务完成会话归属与助手消息校验。 */
 public final class TeamRunQueryService {
 
-    private final H2AgentTeamStore teamStore;
-    private final H2ChatStore chatStore;
+    private final JdbcAgentTeamStore teamStore;
+    private final JdbcChatStore chatStore;
     private final ChatFeedbackService feedbackService;
 
     public TeamRunQueryService(
-            H2AgentTeamStore teamStore,
-            H2ChatStore chatStore,
+            JdbcAgentTeamStore teamStore,
+            JdbcChatStore chatStore,
             ChatFeedbackService feedbackService) {
         this.teamStore = teamStore;
         this.chatStore = chatStore;

@@ -239,10 +239,12 @@
         WHERE user_id = #{userId} AND target_turn_id = #{targetTurnId} AND status = 'CLAIMED'
     </update>
 
+    <!-- status 必须写在 attempts 自增之前：MySQL 单表 UPDATE 按从左到右求值，
+         attempts 先自增会让 CASE 看到新值而提前转 SKIPPED。 -->
     <update id="markFailed">
         UPDATE user_profile_extractions
-        SET attempts = attempts + 1,
-            status = CASE WHEN attempts + 1 &gt;= #{maxAttempts} THEN 'SKIPPED' ELSE 'FAILED' END,
+        SET status = CASE WHEN attempts + 1 &gt;= #{maxAttempts} THEN 'SKIPPED' ELSE 'FAILED' END,
+            attempts = attempts + 1,
             detail = #{detail}, updated_at = #{now}
         WHERE user_id = #{userId} AND target_turn_id = #{targetTurnId} AND status = 'CLAIMED'
     </update>

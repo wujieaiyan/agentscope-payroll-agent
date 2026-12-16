@@ -1,6 +1,6 @@
 package io.agentscope.examples.payroll.kb;
 
-import io.agentscope.examples.payroll.db.H2AdminRepository;
+import io.agentscope.examples.payroll.db.JdbcAdminRepository;
 import io.agentscope.examples.payroll.domain.AppUser;
 import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.domain.PayrollConflictException;
@@ -57,7 +57,7 @@ public class KbDocumentService {
     private final KbIndexStateTx indexStateTx;
     private final KbEsSyncService syncService;
     private final KbPermissionService permissionService;
-    private final H2AdminRepository adminRepository;
+    private final JdbcAdminRepository adminRepository;
     private final AuditService auditService;
     private final int maxFileSize;
     private final int maxBatch;
@@ -75,7 +75,7 @@ public class KbDocumentService {
             KbIndexStateTx indexStateTx,
             KbEsSyncService syncService,
             KbPermissionService permissionService,
-            H2AdminRepository adminRepository,
+            JdbcAdminRepository adminRepository,
             AuditService auditService,
             @Value("${payroll.kb.max-file-size:209715200}") long maxFileSize,
             @Value("${payroll.kb.max-batch-size:50}") int maxBatch) {

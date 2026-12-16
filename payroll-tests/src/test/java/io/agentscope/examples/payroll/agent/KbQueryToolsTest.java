@@ -237,6 +237,70 @@ class KbQueryToolsTest {
         assertTrue(denied.contains("上限"), denied);
     }
 
+    @Test
+    @DisplayName("上下文有原始问题时附带 original_query 并参与缓存键区分")
+    void passesOriginalQueryAndIncludesItInCacheKey() {
+        FakeGateway gateway = gateway(true);
+        gateway.result =
+                """
+                {"status":"OK","data":{"results":[{"series_id":3,"series_name":"制度",
+                 "hits":[{"chunk_id":1,"document_id":2,"content":"年假 5 天"}]}]}}
+                """;
+        KbSearchBudget budget = new KbSearchBudget();
+        KbQueryTools tools = new KbQueryTools(gateway);
+        RuntimeContext first =
+                RuntimeContext.builder()
+                        .userId("7")
+                        .sessionId("s-1")
+                        .put(KbSearchBudget.class, budget)
+                        .put(KbSearchOrigin.class, new KbSearchOrigin("  年假 怎么申请？ "))
+                        .build();
+        RuntimeContext second =
+                RuntimeContext.builder()
+                        .userId("7")
+                        .sessionId("s-1")
+                        .put(KbSearchBudget.class, budget)
+                        .put(KbSearchOrigin.class, new KbSearchOrigin("年假如何申请"))
+                        .build();
+
+        tools.search("年假怎么申请", null, null, first);
+        assertEquals("年假 怎么申请？", gateway.lastArgs.get("original_query"));
+
+        tools.search("年假怎么申请", null, null, second);
+        assertEquals(2, gateway.calls);
+        assertEquals("年假如何申请", gateway.lastArgs.get("original_query"));
+    }
+
+    @Test
+    @DisplayName("原始问题缺失时不传 original_query，超长截断为 501 哨兵")
+    void originalQueryMissingOrTruncatedToSentinel() {
+        FakeGateway gateway = gateway(true);
+        gateway.result =
+                """
+                {"status":"OK","data":{"results":[{"series_id":3,"series_name":"制度",
+                 "hits":[{"chunk_id":1,"document_id":2,"content":"年假 5 天"}]}]}}
+                """;
+        KbQueryTools tools = new KbQueryTools(gateway);
+
+        tools.search(
+                "年假",
+                null,
+                null,
+                RuntimeContext.builder().userId("7").sessionId("s-1").build());
+        assertTrue(!gateway.lastArgs.containsKey("original_query"));
+
+        tools.search(
+                "年假",
+                null,
+                null,
+                RuntimeContext.builder()
+                        .userId("7")
+                        .sessionId("s-1")
+                        .put(KbSearchOrigin.class, new KbSearchOrigin("长".repeat(600)))
+                        .build());
+        assertEquals(501, String.valueOf(gateway.lastArgs.get("original_query")).length());
+    }
+
     private static final class FakeGateway implements KbSkillGateway {
 
         private final boolean enabled;

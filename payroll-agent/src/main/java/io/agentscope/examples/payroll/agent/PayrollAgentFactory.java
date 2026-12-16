@@ -103,6 +103,7 @@ public final class PayrollAgentFactory {
     private static volatile ModelCredentialService modelCredentials;
     private static volatile ModelOutboundPolicy modelOutboundPolicy =
             ModelOutboundPolicy.fromEnvironment();
+    private static volatile KbSkillGateway kbSkillGateway;
     private static volatile SkillExecutionSettings skillExecutionSettings;
 
     private static final Set<String> CALCULATOR_TOOLS =
@@ -908,8 +909,16 @@ public final class PayrollAgentFactory {
 
     /** 未配置内部令牌或显式关闭时不注册，避免模型看到永远失败的工具。 */
     private static KbSkillGateway kbGateway() {
-        KbSkillGateway gateway = KbSkillClient.fromEnvironment();
+        KbSkillGateway gateway = kbSkillGateway;
+        if (gateway == null) {
+            gateway = KbSkillClient.fromEnvironment();
+        }
         return gateway.enabled() ? gateway : null;
+    }
+
+    /** 由 Spring 注入按配置文件装配的知识库内部通道；未注入时回退环境变量。 */
+    public static void configureKbSkill(KbSkillGateway gateway) {
+        kbSkillGateway = gateway;
     }
 
     /** 由 Spring 注入按配置文件装配的沙箱执行配置；未注入时回退环境变量。 */

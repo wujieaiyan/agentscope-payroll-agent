@@ -6,8 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.agentscope.examples.payroll.db.H2AgentTeamStore;
-import io.agentscope.examples.payroll.db.H2ChatStore;
+import io.agentscope.examples.payroll.db.JdbcAgentTeamStore;
+import io.agentscope.examples.payroll.db.JdbcChatStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
 import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AgentTeamRun;
@@ -23,17 +23,20 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
+@Tag("integration")
 class ChatSessionManagerTeamTest {
 
-    private H2ChatStore chatStore;
-    private H2AgentTeamStore teamStore;
+    private JdbcChatStore chatStore;
+    private JdbcAgentTeamStore teamStore;
     private ChatSessionManager manager;
     private long sessionId;
 
     @BeforeEach
     void setUp() {
-        PayrollDatabase database = PayrollDatabase.inMemory("session-team-" + System.nanoTime());
+        PayrollDatabase database = MySqlTestDatabase.openDatabase("session-team-" + System.nanoTime());
         PayrollMappers mappers = PayrollMappers.forDatabase(database);
         chatStore = mappers.chatStore();
         teamStore = mappers.agentTeamStore();
@@ -43,19 +46,19 @@ class ChatSessionManagerTeamTest {
                 new ActiveTeamService(
                         settings, teamStore, null, List::of, TeamLlmClient.disabled(), null);
         manager =
-                new ChatSessionManager(
-                        chatStore,
-                        (session, user) -> new StubChat(),
-                        VectorMemoryService.disabled(),
-                        new StaticRunRecorder(teamStore, settings),
-                        ShadowTeamService.disabled(),
-                        active);
+                ChatSessionManager.builder(chatStore, (session, user) -> new StubChat())
+                        .memory(VectorMemoryService.disabled())
+                        .runs(new StaticRunRecorder(teamStore, settings))
+                        .shadow(ShadowTeamService.disabled())
+                        .activeTeams(active)
+                        .build();
     }
 
     @Test
     @DisplayName("ACTIVE 成功时动态运行成为主运行，静态运行标记取消")
     void activeSuccessBecomesPrimary() {
-        manager.begin(7L, sessionId, "帮我核算 EMP001 2026-10 的工资");
+        ChatSessionManager.TurnContext turn =
+                manager.beginTurn(7L, sessionId, "帮我核算 EMP001 2026-10 的工资");
         AgentTeamRun staticRun = latestRun(AgentTeamRun.MODE_STATIC);
 
         long activeRunId = createRun(AgentTeamRun.MODE_ACTIVE, AgentTeamRun.STATUS_SUCCESS);
@@ -69,9 +72,8 @@ class ChatSessionManagerTeamTest {
                         null,
                         List.of("calc-agent"));
         Long messageId =
-                manager.complete(
-                        7L,
-                        sessionId,
+                manager.completeTurn(
+                        turn,
                         new PayrollChat.Reply("动态答复", List.of(), "stub", List.of(), team));
 
         assertNotNull(messageId);
@@ -88,7 +90,8 @@ class ChatSessionManagerTeamTest {
     @Test
     @DisplayName("ACTIVE 回退时静态运行仍是主运行，回退记录指向它")
     void activeFallbackKeepsStaticPrimary() {
-        manager.begin(7L, sessionId, "帮我核算 EMP001 2026-10 的工资");
+        ChatSessionManager.TurnContext turn =
+                manager.beginTurn(7L, sessionId, "帮我核算 EMP001 2026-10 的工资");
         AgentTeamRun staticRun = latestRun(AgentTeamRun.MODE_STATIC);
 
         long activeRunId = createRun(AgentTeamRun.MODE_ACTIVE, AgentTeamRun.STATUS_FALLBACK);
@@ -102,9 +105,8 @@ class ChatSessionManagerTeamTest {
                         "L3: 动态流程执行失败",
                         List.of());
         Long messageId =
-                manager.complete(
-                        7L,
-                        sessionId,
+                manager.completeTurn(
+                        turn,
                         new PayrollChat.Reply("静态答复", List.of(), "stub", List.of(), team));
 
         assertNotNull(messageId);
@@ -122,12 +124,10 @@ class ChatSessionManagerTeamTest {
     @Test
     @DisplayName("未进入 ACTIVE 时保持原静态主运行语义")
     void staticReplyStillPrimary() {
-        manager.begin(7L, sessionId, "你好");
+        ChatSessionManager.TurnContext turn = manager.beginTurn(7L, sessionId, "你好");
         Long messageId =
-                manager.complete(
-                        7L,
-                        sessionId,
-                        new PayrollChat.Reply("静态答复", List.of(), "stub"));
+                manager.completeTurn(
+                        turn, new PayrollChat.Reply("静态答复", List.of(), "stub"));
 
         assertNotNull(messageId);
         AgentTeamRun primary = teamStore.primaryRun(sessionId, messageId).orElseThrow();

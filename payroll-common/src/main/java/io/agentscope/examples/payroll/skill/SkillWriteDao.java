@@ -879,8 +879,8 @@ public class SkillWriteDao {
     }
 
     /**
-     * {@code sha256} 在 DDL 里是 {@code CHAR(64)}：H2 会按列宽补空格返回，MySQL 不补。
-     * 旧实现落库前就 {@code trim()} 过，这里统一归一，避免同一哈希在 H2 上比对失败。
+     * {@code sha256} 在 DDL 里是 {@code CHAR(64)}，驱动返回时可能带填充空格。
+     * 旧实现落库前就 {@code trim()} 过，这里统一归一，保持同一哈希在不同实现下比对一致。
      */
     private static List<ResourceRow> normalize(List<ResourceRow> rows) {
         if (rows.isEmpty()) {

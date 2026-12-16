@@ -17,8 +17,11 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.Tag;
 
 /** P0-4：计划 → tasks.json → 产物库，依赖、产物与验收都能往返读取。 */
+@Tag("integration")
 class DevTaskListTest {
 
     private DevArtifactStore store;
@@ -27,7 +30,7 @@ class DevTaskListTest {
     void setUp() {
         store =
                 PayrollMappers.forDatabase(
-                                PayrollDatabase.inMemory("dev-task-list-" + System.nanoTime()))
+                                MySqlTestDatabase.openDatabase("dev-task-list-" + System.nanoTime()))
                         .devArtifactStore();
     }
 

@@ -72,10 +72,6 @@ public class KbRetrievalSettings {
         return recallRoutes;
     }
 
-    public boolean routeEnabled(Route route) {
-        return recallRoutes.contains(route);
-    }
-
     public int rrfK() {
         return rrfK;
     }

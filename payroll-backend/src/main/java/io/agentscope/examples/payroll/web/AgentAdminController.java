@@ -142,16 +142,6 @@ public class AgentAdminController {
             NacosFlowRegistry flowRegistry,
             AuthService authService,
             AuditService auditService,
-            ModelConnectionRegistry modelRegistry) {
-        this(registry, skillRepository, flowRegistry, authService, auditService, modelRegistry, null);
-    }
-
-    AgentAdminController(
-            NacosAgentRegistry registry,
-            AgentSkillRepository skillRepository,
-            NacosFlowRegistry flowRegistry,
-            AuthService authService,
-            AuditService auditService,
             ModelConnectionRegistry modelRegistry,
             AgentEvalRunStore evalRunStore) {
         this.registry = registry;

@@ -9,7 +9,7 @@ import org.apache.ibatis.annotations.Param;
  * 的 {@code table} 参数选择固定分支，SQL 与列名不来自外部输入。
  *
  * <p>「先取主键、再按主键删除」两步法保留：MySQL 8 不支持
- * {@code DELETE ... WHERE pk IN (SELECT ... LIMIT ?)}，两步法跨 H2/MySQL 通用。
+ * {@code DELETE ... WHERE pk IN (SELECT ... LIMIT ?)}。
  */
 public interface RetentionMapper {
 
@@ -31,7 +31,8 @@ public interface RetentionMapper {
 
     int deleteProposals(@Param("ids") List<String> ids);
 
-    int expirePendingProposals(@Param("cutoff") LocalDateTime cutoff);
+    int expirePendingProposals(
+            @Param("cutoff") LocalDateTime cutoff, @Param("now") LocalDateTime now);
 
     List<String> selectOrphanProposalIds(
             @Param("cutoff") LocalDateTime cutoff, @Param("limit") int limit);

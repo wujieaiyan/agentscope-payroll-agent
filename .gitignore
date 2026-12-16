@@ -1,5 +1,7 @@
 target/
 .idea/
+# 本机配置文件（含 PAYROLL_AGENT_RUNTIME_TOKEN / PAYROLL_SECRET_KEY 等密钥），禁止提交
+/config/
 *.iml
 *.log
 logs/

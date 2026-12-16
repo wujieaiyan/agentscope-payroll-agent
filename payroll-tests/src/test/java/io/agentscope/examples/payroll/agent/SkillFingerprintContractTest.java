@@ -159,7 +159,7 @@ class SkillFingerprintContractTest {
 
         @Override
         public String location() {
-            return "jdbc:h2:mem:fingerprint-test";
+            return "mysql://fingerprint-test";
         }
 
         /** 轮询用的指纹：跟着目录行走即可，本测试只关心「发布一次就变一次」。 */

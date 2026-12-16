@@ -21,6 +21,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import io.agentscope.examples.payroll.db.support.MySqlTestDatabase;
+import org.junit.jupiter.api.AfterAll;
 
 /** 未启用运行监控时接口与登录态都保持关闭，避免前端误开空页面。 */
 @SpringBootTest(
@@ -30,15 +32,15 @@ import org.springframework.test.context.DynamicPropertySource;
 class OpsMetricsDisabledWebTest {
 
     private static final Path OUTPUT_DIR = tempDir();
-    private static final String DB_URL =
-            "jdbc:h2:mem:ops-disabled-web-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1";
+    private static final String DB_SCHEMA = MySqlTestDatabase.createSchema("ops-disabled-web");
+    private static final String DB_URL = MySqlTestDatabase.schemaUrl(DB_SCHEMA);
     private static final String ADMIN_PASSWORD = "OpsDisabled@Test123";
 
     @DynamicPropertySource
     static void payrollProperties(DynamicPropertyRegistry registry) {
         registry.add("payroll.db.url", () -> DB_URL);
-        registry.add("payroll.db.user", () -> "sa");
-        registry.add("payroll.db.password", () -> "");
+        registry.add("payroll.db.user", () -> MySqlTestDatabase.conf().user());
+        registry.add("payroll.db.password", () -> MySqlTestDatabase.conf().password());
         registry.add("payroll.output-dir", () -> OUTPUT_DIR.toString());
         registry.add("payroll.auth.enabled", () -> "true");
         registry.add("payroll.auth.force-password-change", () -> "false");
@@ -101,5 +103,10 @@ class OpsMetricsDisabledWebTest {
         } catch (IOException e) {
             throw new IllegalStateException("无法创建测试输出目录", e);
         }
+    }
+
+    @AfterAll
+    static void dropTestSchema() {
+        MySqlTestDatabase.dropSchema(DB_SCHEMA);
     }
 }

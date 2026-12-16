@@ -2,15 +2,15 @@ package io.agentscope.examples.payroll.db.support;
 
 import io.agentscope.examples.payroll.db.ChatAttachmentStore;
 import io.agentscope.examples.payroll.db.ChatDataService;
-import io.agentscope.examples.payroll.db.H2ActionProposalStore;
-import io.agentscope.examples.payroll.db.H2AgentTeamStore;
-import io.agentscope.examples.payroll.db.H2ApprovalStore;
-import io.agentscope.examples.payroll.db.H2ChatStore;
-import io.agentscope.examples.payroll.db.H2ChatTurnStore;
-import io.agentscope.examples.payroll.db.H2PayrollRepository;
-import io.agentscope.examples.payroll.db.H2PayrollRunStore;
+import io.agentscope.examples.payroll.db.DemoDataSeeder;
+import io.agentscope.examples.payroll.db.JdbcActionProposalStore;
+import io.agentscope.examples.payroll.db.JdbcAgentTeamStore;
+import io.agentscope.examples.payroll.db.JdbcApprovalStore;
+import io.agentscope.examples.payroll.db.JdbcChatStore;
+import io.agentscope.examples.payroll.db.JdbcChatTurnStore;
+import io.agentscope.examples.payroll.db.JdbcPayrollRepository;
+import io.agentscope.examples.payroll.db.JdbcPayrollRunStore;
 import io.agentscope.examples.payroll.db.PayrollDatabase;
-import io.agentscope.examples.payroll.db.PayrollDatabaseDataSource;
 import io.agentscope.examples.payroll.db.mapper.ActionProposalMapper;
 import io.agentscope.examples.payroll.db.mapper.AgentTeamMapper;
 import io.agentscope.examples.payroll.db.mapper.ApprovalMapper;
@@ -18,11 +18,13 @@ import io.agentscope.examples.payroll.db.mapper.ChatAttachmentMapper;
 import io.agentscope.examples.payroll.db.mapper.ChatFeedbackMapper;
 import io.agentscope.examples.payroll.db.mapper.ChatMapper;
 import io.agentscope.examples.payroll.db.mapper.ChatTurnMapper;
+import io.agentscope.examples.payroll.db.mapper.DemoDataSeederMapper;
 import io.agentscope.examples.payroll.db.mapper.PayrollRepositoryMapper;
 import io.agentscope.examples.payroll.db.mapper.PayrollRunMapper;
 import io.agentscope.examples.payroll.db.mapper.SkillMapper;
 import io.agentscope.examples.payroll.skill.SkillWriteDao;
 import java.io.IOException;
+import javax.sql.DataSource;
 import org.apache.ibatis.session.Configuration;
 import org.apache.ibatis.session.LocalCacheScope;
 import org.apache.ibatis.session.SqlSessionFactory;
@@ -68,7 +70,7 @@ public final class DbMappers {
         configuration.setDefaultStatementTimeout(30);
 
         SqlSessionFactoryBean factoryBean = new SqlSessionFactoryBean();
-        PayrollDatabaseDataSource dataSource = new PayrollDatabaseDataSource(database);
+        DataSource dataSource = java.util.Objects.requireNonNull(database, "database").dataSource();
         factoryBean.setDataSource(dataSource);
         factoryBean.setConfiguration(configuration);
         factoryBean.setPlugins(new MybatisMetricsInterceptor());
@@ -94,30 +96,35 @@ public final class DbMappers {
         return template.getMapper(type);
     }
 
+    /** 首次启动演示数据种子：静态工厂路径不带 Spring 容器，直接绑 Mapper 与事务模板。 */
+    public DemoDataSeeder demoDataSeeder() {
+        return new DemoDataSeeder(mapper(DemoDataSeederMapper.class), transactionManager);
+    }
+
     /** 无容器场景的薪酬主数据仓储：Mapper 绑定留在装配层，调用方只拿仓储端口。 */
-    public H2PayrollRepository payrollRepository() {
-        return new H2PayrollRepository(mapper(PayrollRepositoryMapper.class));
+    public JdbcPayrollRepository payrollRepository() {
+        return new JdbcPayrollRepository(mapper(PayrollRepositoryMapper.class));
     }
 
-    public H2PayrollRunStore payrollRunStore() {
-        return transactional(new H2PayrollRunStore(mapper(PayrollRunMapper.class)));
+    public JdbcPayrollRunStore payrollRunStore() {
+        return transactional(new JdbcPayrollRunStore(mapper(PayrollRunMapper.class)));
     }
 
-    public H2ApprovalStore approvalStore() {
-        return transactional(new H2ApprovalStore(mapper(ApprovalMapper.class)));
+    public JdbcApprovalStore approvalStore() {
+        return transactional(new JdbcApprovalStore(mapper(ApprovalMapper.class)));
     }
 
-    public H2AgentTeamStore agentTeamStore() {
-        return transactional(new H2AgentTeamStore(mapper(AgentTeamMapper.class)));
+    public JdbcAgentTeamStore agentTeamStore() {
+        return transactional(new JdbcAgentTeamStore(mapper(AgentTeamMapper.class)));
     }
 
     public ChatAttachmentStore chatAttachmentStore() {
         return transactional(new ChatAttachmentStore(mapper(ChatAttachmentMapper.class)));
     }
 
-    public H2ChatTurnStore chatTurnStore() {
+    public JdbcChatTurnStore chatTurnStore() {
         return transactional(
-                new H2ChatTurnStore(mapper(ChatMapper.class), mapper(ChatTurnMapper.class)));
+                new JdbcChatTurnStore(mapper(ChatMapper.class), mapper(ChatTurnMapper.class)));
     }
 
     public ChatDataService chatDataService() {
@@ -132,11 +139,11 @@ public final class DbMappers {
     }
 
     /** 对话主存储依赖附件与跨表清理；跨表清理与消息写入都走注解事务代理。 */
-    public H2ChatStore chatStore() {
+    public JdbcChatStore chatStore() {
         return transactional(
-                new H2ChatStore(
+                new JdbcChatStore(
                         mapper(ChatMapper.class),
-                        new H2ActionProposalStore(mapper(ActionProposalMapper.class)),
+                        new JdbcActionProposalStore(mapper(ActionProposalMapper.class)),
                         chatAttachmentStore(),
                         chatDataService()));
     }
