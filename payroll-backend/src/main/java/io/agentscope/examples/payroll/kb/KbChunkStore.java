@@ -149,6 +149,38 @@ public class KbChunkStore {
         }
     }
 
+    public List<Chunk> findActiveIndexableByDocument(long documentId) {
+        try {
+            return mapper.findActiveIndexableByDocument(documentId).stream()
+                    .map(KbChunkStore::toChunk)
+                    .toList();
+        } catch (DataAccessException e) {
+            throw new IllegalStateException("查询有效分块失败：" + e.getMessage(), e);
+        }
+    }
+
+    public long countActiveIndexableByDocument(long documentId) {
+        try {
+            return mapper.countActiveIndexableByDocument(documentId);
+        } catch (DataAccessException e) {
+            throw new IllegalStateException("统计有效分块失败：" + e.getMessage(), e);
+        }
+    }
+
+    /** 系列内每个文档的 ACTIVE 可检索分块数（SINGLE/CHILD），用于 ES 对账。 */
+    public Map<Long, Long> countActiveIndexableByDocumentForSeries(long seriesId) {
+        try {
+            Map<Long, Long> result = new HashMap<>();
+            for (KbChunkMapper.DocumentChunkCountRow row :
+                    mapper.countActiveIndexableByDocumentForSeries(seriesId)) {
+                result.put(row.documentId(), row.count());
+            }
+            return result;
+        } catch (DataAccessException e) {
+            throw new IllegalStateException("统计有效分块失败：" + e.getMessage(), e);
+        }
+    }
+
     public void deleteByDocument(long documentId) {
         try {
             mapper.deleteByDocument(documentId);

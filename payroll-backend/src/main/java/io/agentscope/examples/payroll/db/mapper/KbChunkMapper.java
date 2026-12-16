@@ -37,6 +37,8 @@ public interface KbChunkMapper {
 
     record ContentRow(long chunkId, String content) {}
 
+    record DocumentChunkCountRow(long documentId, long count) {}
+
     record VectorRow(long chunkId, String vector) {}
 
     record VectorUpdate(long chunkId, String vector) {}
@@ -206,6 +208,13 @@ public interface KbChunkMapper {
     long countByDocument(@Param("documentId") long documentId);
 
     long countBySeries(@Param("seriesId") long seriesId);
+
+    List<ChunkRow> findActiveIndexableByDocument(@Param("documentId") long documentId);
+
+    long countActiveIndexableByDocument(@Param("documentId") long documentId);
+
+    List<DocumentChunkCountRow> countActiveIndexableByDocumentForSeries(
+            @Param("seriesId") long seriesId);
 
     int deleteByDocument(@Param("documentId") long documentId);
 

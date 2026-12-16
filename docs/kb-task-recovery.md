@@ -35,3 +35,47 @@ Web 节点启动时由 `KbConfiguration.kbTaskRecoveryRunner` 调用 `KbTaskServ
 - 活动任务查询：`payroll-backend/src/main/java/io/agentscope/examples/payroll/kb/KbTaskStore.java`
 - 产物清理复用：`payroll-backend/src/main/java/io/agentscope/examples/payroll/kb/KbIngestService.java`
 - 测试：`payroll-tests/src/test/java/io/agentscope/examples/payroll/kb/KbTaskRecoveryTest.java`
+
+## ES 索引同步补偿与运维（批次 1，V35__kb_es_sync.sql）
+
+`kb_es_sync` 记录 `(series_id, document_id)` 的期望状态、`revision`、重试与租约信息；MySQL 是唯一真值，ES 为派生索引。写路径在 DB 事务内 `markDirty`，提交后 `syncNow`；存在未同步行时该库检索自动降级本地并暴露 `es_skipped_reason`（`ES_DISABLED` / `ES_UNAVAILABLE` / `ES_SYNC_PENDING`）。设计见 `docs/kb-faq-es-compensation-spec.md` §5。
+
+### 查看待同步 / 失败 / 毒丸
+
+- 管理台：知识库详情 → 概览 →「索引同步」面板（`frontend/src/kb/views/detail/OverviewTab.vue`），展示待同步（PENDING+PROCESSING）、同步失败（PERMANENT/TRANSIENT）、最近同步/对账时间、ES 状态、失败明细与平台级总览；只读角色仅可查看，不显示运维按钮。
+- 系列级接口：`GET /api/kb/series/{seriesId}/es-sync/summary`（需该库 `READER`）；返回 `pending`、`failed`、`failed_by_type`、`status_counts`、`last_synced_at`、`last_reconcile_at`、`failures`（错误截断 200 字符）。
+- 全局总览接口：`GET /api/kb/es-sync/overview`（仅平台管理员）；返回全局状态计数、失败类型分布、`top_failing_series`、`retrieval_fallback`（ES_DISABLED/ES_UNAVAILABLE/ES_SYNC_PENDING 计数）、`last_reconcile_at`/`reconcile_cursor` 与 `failure_samples`。
+- 直接查表：`SELECT sync_status, failure_type, COUNT(*) FROM kb_es_sync GROUP BY sync_status, failure_type;`。`PERMANENT` 即毒丸，需人工修复源文档/映射后再重试。
+
+### 手动对账与失败重试
+
+- 手动对账：`POST /api/kb/series/{seriesId}/es-sync/reconcile`，需该库 `ADMIN`，写审计 `kb.es.reconcile`；对单系列比对 MySQL 有效分块与 ES 聚合，按文档级/系列级登记修复。
+- 失败重试：`POST /api/kb/series/{seriesId}/es-sync/retry`，需该库 `EDITOR` 及以上（`requireMaintain`），写审计 `kb.es.retry`；将该系列 `FAILED` 行（含 `PERMANENT`）重置为 `PENDING`、`attempts=0` 并清空失败类型。
+- `PERMANENT`（映射/参数/向量类错误）不会自动重试，也不会被定时对账重置；`TRANSIENT` 自动退避重试，达到 `max-attempts` 置 FAILED(TRANSIENT)，超过 `failed-retry-minutes` 后再入队。
+
+### 告警建议
+
+- `PENDING` 持续 >15 分钟且 >50 条；
+- `FAILED` 中 `PERMANENT` >0 立即告警；
+- `FAILED(TRANSIENT)` >0 持续 10 分钟；
+- `payroll.kb.es.reconcile.mismatch`（tag `kind=missing|extra|count|uuid|series_stale`）持续 >0 超过 1 个对账周期；
+- `payroll.kb.es.retrieval.fallback`（tag `reason`）占 `kb_search` 调用量比例突增。
+
+指标：`payroll.kb.es.sync`（counter，tag `state=upsert|delete`、`outcome=success|failure|stale`、`failure_type=transient_local|transient_global|permanent|none`）；`payroll.kb.es.sync.pending`（gauge）；`payroll.kb.es.sync.failed`（gauge，tag `failure_type=permanent|transient`）；`payroll.kb.es.sync.duration`（timer，tag `state`）；`payroll.kb.es.reconcile.mismatch`；`payroll.kb.es.retrieval.fallback`。
+
+### 回滚开关与配置
+
+- 回滚：设置 `PAYROLL_KB_ES_SYNC_ENABLED=false`（`payroll.kb.es-sync.enabled=false`）后不写同步表，worker 与定时对账调度跳过；已写入的 `kb_es_sync` 行保留但不影响读取；回退旧代码时表无副作用，仍可按旧流程人工全量重建。
+- `payroll.kb.es-sync.async-ingest-enabled`（默认 `false`）：首版保持入库 ES 失败 fail-fast，补偿链路验收后再决定是否打开。
+- 其余配置与默认值见 `docs/kb-faq-es-compensation-spec.md` §5.7（`poll-interval-seconds=15`、`batch-size=20`、`lease-seconds=60`、`max-attempts=8`、`retry-base-seconds=30`、`retry-max-seconds=1800`、`reconcile-interval-minutes=10`、`reconcile-max-series=200`、`failed-retry-minutes=60`、`synced-retention-days=7`）。
+- 迁移发布：先执行 `V35__kb_es_sync.sql` 再滚动应用；批次 1 的 V35 为 ES 补偿表，FAQ 批次 2 预留 V36。
+
+### 代码与测试位置
+
+- 严格 ES 写方法/异常/分类：`payroll-backend/src/main/java/io/agentscope/examples/payroll/kb/KbElasticsearchService.java`、`KbEsTransientException.java`、`KbEsPermanentException.java`、`KbEsStaleExecutionException.java`、`KbEsErrorClassifier.java`
+- 同步状态与 worker：`KbEsSyncStore.java`、`payroll-backend/src/main/resources/mapper/kb/KbEsSyncMapper.xml`、`KbEsSyncService.java`、`KbEsSyncWorker.java`、`KbEsSyncSettings.java`
+- 事务登记与写路径：`KbIndexStateTx.java`（已登记 `TransactionRegistry`）
+- 对账与运维接口：`KbEsSyncReconciler.java`、`KbEsSyncOpsService.java`、`KbEsSyncController.java`、`KbEsSyncAdminController.java`
+- 检索护栏：`KbRetrievalService.java`（`esUsable` / `es_skipped_reason` / `payroll.kb.es.retrieval.fallback`）
+- 前端：`frontend/src/kb/views/detail/OverviewTab.vue`、`frontend/src/kb/api/index.js`
+- 测试：`payroll-tests/src/test/java/io/agentscope/examples/payroll/kb/KbEsErrorClassifierTest.java`、`KbElasticsearchStrictTest.java`、`KbEsSyncStateMachineTest.java`、`KbEsSyncReconcilerTest.java`、`KbEsSyncOpsTest.java`、`KbRetrievalEsGuardTest.java`，`payroll-tests/src/test/java/io/agentscope/examples/payroll/KbEsSyncWebTest.java`；前端 `frontend/tests/unit/kb-es-sync.test.js`、`kb-es-api.test.js`

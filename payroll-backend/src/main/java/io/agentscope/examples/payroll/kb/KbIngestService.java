@@ -41,8 +41,10 @@ public class KbIngestService {
     private final KbParserPort parserService;
     private final KbChunkingService chunkingService;
     private final KbEmbeddingService embeddingService;
-    private final KbElasticsearchService elasticsearchService;
     private final KbStorageService storageService;
+    private final KbIndexStateTx indexStateTx;
+    private final KbEsSyncService syncService;
+    private final KbEsSyncSettings syncSettings;
 
     public KbIngestService(
             KbTaskStore taskStore,
@@ -53,8 +55,10 @@ public class KbIngestService {
             KbParserPort parserService,
             KbChunkingService chunkingService,
             KbEmbeddingService embeddingService,
-            KbElasticsearchService elasticsearchService,
-            KbStorageService storageService) {
+            KbStorageService storageService,
+            KbIndexStateTx indexStateTx,
+            KbEsSyncService syncService,
+            KbEsSyncSettings syncSettings) {
         this.taskStore = taskStore;
         this.documentStore = documentStore;
         this.chunkStore = chunkStore;
@@ -63,8 +67,10 @@ public class KbIngestService {
         this.parserService = parserService;
         this.chunkingService = chunkingService;
         this.embeddingService = embeddingService;
-        this.elasticsearchService = elasticsearchService;
         this.storageService = storageService;
+        this.indexStateTx = indexStateTx;
+        this.syncService = syncService;
+        this.syncSettings = syncSettings;
     }
 
     public void run(long taskId) {
@@ -164,7 +170,6 @@ public class KbIngestService {
 
             documentStore.updateStatus(document.id(), DocStatus.INDEXING, null, null);
             chunkStore.deleteByDocument(document.id());
-            elasticsearchService.deleteDocument(document.id());
 
             List<Long> chunkIds = persistDrafts(document, drafts);
             ensureNotCanceled(taskId);
@@ -178,17 +183,32 @@ public class KbIngestService {
                 }
             }
             stage = System.currentTimeMillis();
-            if (elasticsearchService.enabled()) {
-                // ES 是本部署的检索主路径：索引写不进去不能标 READY，否则检索会静默缺数据。
-                if (!elasticsearchService.available()) {
-                    throw new PayrollException("ES 不可用，索引未写入，请恢复后重试");
-                }
-                elasticsearchService.indexChunks(
-                        document.seriesId(),
-                        document.id(),
-                        document.name(),
-                        document.ext(),
-                        persisted);
+            long contentVersion =
+                    document.contentVersion() + (document.chunkCount() > 0 ? 1 : 0);
+            indexStateTx.ingestSucceeded(
+                    taskId,
+                    document.id(),
+                    document.seriesId(),
+                    parsed.pageCount() > 0 ? parsed.pageCount() : null,
+                    (long) parsed.text().length(),
+                    indexed.size(),
+                    config.id(),
+                    contentVersion);
+            seriesService.refreshCounters(document.seriesId());
+            KbEsSyncService.SyncOutcome outcome =
+                    syncService.syncNow(document.seriesId(), document.id());
+            if (syncSettings.writesEnabled()
+                    && !syncSettings.asyncIngestEnabled()
+                    && outcome != KbEsSyncService.SyncOutcome.SYNCED) {
+                throw new PayrollException("ES 索引同步失败，请恢复后重试（状态=" + outcome + "）");
+            }
+            if (!syncSettings.writesEnabled()) {
+                log(
+                        taskId,
+                        "INDEX",
+                        "ES 未启用或补偿关闭，仅保留本地索引",
+                        (int) (System.currentTimeMillis() - stage));
+            } else if (outcome == KbEsSyncService.SyncOutcome.SYNCED) {
                 log(
                         taskId,
                         "INDEX",
@@ -198,45 +218,39 @@ public class KbIngestService {
                 log(
                         taskId,
                         "INDEX",
-                        "ES 未启用，仅保留本地索引",
+                        "ES 索引同步未完成（" + outcome + "），由补偿任务继续",
                         (int) (System.currentTimeMillis() - stage));
             }
-
-            long contentVersion =
-                    document.contentVersion() + (document.chunkCount() > 0 ? 1 : 0);
-            documentStore.updateResult(
-                    document.id(),
-                    parsed.pageCount() > 0 ? parsed.pageCount() : null,
-                    (long) parsed.text().length(),
-                    indexed.size(),
-                    config.id(),
-                    contentVersion);
-            documentStore.updateStatus(document.id(), DocStatus.READY, null, null);
-            taskStore.markSucceeded(taskId);
-            seriesService.refreshCounters(document.seriesId());
             log(
                     taskId,
                     "DONE",
                     "入库成功：" + indexed.size() + " 个检索块",
                     (int) (System.currentTimeMillis() - started));
         } catch (IngestCanceled | KbParseCanceled | OcrCanceled canceled) {
-            cleanup(document);
             if (document != null) {
-                documentStore.updateStatus(document.id(), DocStatus.PENDING, null, "入库任务已取消");
+                indexStateTx.ingestCanceled(taskId, document.id(), document.seriesId());
                 seriesService.refreshCounters(document.seriesId());
+                syncService.syncNow(document.seriesId(), document.id());
+            } else {
+                taskStore.markCanceled(taskId);
             }
-            taskStore.markCanceled(taskId);
             log(taskId, "CANCEL", "任务已取消并清理临时分块", null);
         } catch (Exception e) {
-            log.error("[知识库] 入库失败：task={}，document={}", taskId, document.id(), e);
-            cleanup(document);
+            log.error(
+                    "[知识库] 入库失败：task={}，document={}",
+                    taskId,
+                    document == null ? null : document.id(),
+                    e);
             String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             if (document != null) {
-                documentStore.updateStatus(document.id(), DocStatus.FAILED, "INGEST_FAILED", message);
+                taskStore.appendLog(taskId, "FAILED", "ERROR", message, null);
+                indexStateTx.ingestFailed(
+                        taskId, document.id(), document.seriesId(), "INGEST_FAILED", message);
                 seriesService.refreshCounters(document.seriesId());
+                syncService.syncNow(document.seriesId(), document.id());
+            } else {
+                taskStore.markFailed(taskId, "INGEST_FAILED", message, null);
             }
-            taskStore.appendLog(taskId, "FAILED", "ERROR", message, null);
-            taskStore.markFailed(taskId, "INGEST_FAILED", message, null);
         }
     }
 
@@ -348,24 +362,12 @@ public class KbIngestService {
         taskStore.appendLog(taskId, "EMBED", "INFO", "嵌入完成：" + embedded + " 块，来源 " + source, null);
     }
 
-    private void cleanup(Document document) {
-        if (document == null) {
-            return;
-        }
-        cleanupArtifacts(document.id());
-    }
-
-    /** 清理未完成入库留下的分块与索引；取消与启动恢复复用，避免计数和检索残留。 */
+    /** 清理未完成入库留下的分块；启动恢复兼容入口（索引意图由事务边界登记）。 */
     public void cleanupArtifacts(long documentId) {
         try {
             chunkStore.deleteByDocument(documentId);
         } catch (RuntimeException e) {
             log.warn("[知识库] 清理分块失败：{}", e.getMessage());
-        }
-        try {
-            elasticsearchService.deleteDocument(documentId);
-        } catch (RuntimeException e) {
-            log.warn("[知识库] 清理索引失败：{}", e.getMessage());
         }
     }
 
@@ -377,11 +379,12 @@ public class KbIngestService {
 
     private void fail(long taskId, Document document, String code, String message, long started) {
         if (document != null) {
-            documentStore.updateStatus(document.id(), DocStatus.FAILED, code, message);
+            indexStateTx.ingestFailed(taskId, document.id(), document.seriesId(), code, message);
             seriesService.refreshCounters(document.seriesId());
+            syncService.syncNow(document.seriesId(), document.id());
+        } else {
+            taskStore.markFailed(taskId, code, message, null);
         }
-        taskStore.appendLog(taskId, "FAILED", "ERROR", message, null);
-        taskStore.markFailed(taskId, code, message, null);
         log(taskId, "FAILED", message, (int) (System.currentTimeMillis() - started));
     }
 

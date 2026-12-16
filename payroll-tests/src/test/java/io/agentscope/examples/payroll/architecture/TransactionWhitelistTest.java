@@ -40,9 +40,9 @@ class TransactionWhitelistTest {
     };
 
     @Test
-    @DisplayName("登记表 39 行且方法键唯一")
-    void registryHas39UniqueMethods() {
-        assertEquals(39, TransactionRegistry.ENTRIES.size());
+    @DisplayName("登记表 53 行且方法键唯一")
+    void registryHas53UniqueMethods() {
+        assertEquals(53, TransactionRegistry.ENTRIES.size());
         assertEquals(
                 TransactionRegistry.ENTRIES.size(), TransactionRegistry.allKeys().size(),
                 "登记表存在重复的 store#method");
@@ -86,9 +86,23 @@ class TransactionWhitelistTest {
                         "io.agentscope.examples.payroll.skill.SkillWriteDao#stagePublish",
                         "io.agentscope.examples.payroll.skill.SkillWriteDao#approvePublish",
                         "io.agentscope.examples.payroll.skill.SkillWriteDao#rejectPublish",
-                        "io.agentscope.examples.payroll.skill.SkillWriteDao#withdrawPublish"),
+                        "io.agentscope.examples.payroll.skill.SkillWriteDao#withdrawPublish",
+                        "io.agentscope.examples.payroll.kb.KbIndexStateTx#ingestSucceeded",
+                        "io.agentscope.examples.payroll.kb.KbIndexStateTx#ingestFailed",
+                        "io.agentscope.examples.payroll.kb.KbIndexStateTx#ingestCanceled",
+                        "io.agentscope.examples.payroll.kb.KbIndexStateTx#queueIngest",
+                        "io.agentscope.examples.payroll.kb.KbIndexStateTx#cancelTask",
+                        "io.agentscope.examples.payroll.kb.KbIndexStateTx#failQueuedTask",
+                        "io.agentscope.examples.payroll.kb.KbIndexStateTx#recoverCancelAndCleanup",
+                        "io.agentscope.examples.payroll.kb.KbIndexStateTx#recoverRequeue",
+                        "io.agentscope.examples.payroll.kb.KbIndexStateTx#recoverRetry",
+                        "io.agentscope.examples.payroll.kb.KbIndexStateTx#recoverExhausted",
+                        "io.agentscope.examples.payroll.kb.KbIndexStateTx#deleteDocumentState",
+                        "io.agentscope.examples.payroll.kb.KbIndexStateTx#disableDocument",
+                        "io.agentscope.examples.payroll.kb.KbIndexStateTx#enableDocument",
+                        "io.agentscope.examples.payroll.kb.KbIndexStateTx#deleteSeriesState"),
                 TransactionRegistry.migratedKeys(),
-                "M3a + M3b + M3c + M5 批次：管理、画像、绑定、智能体定义、提示词、批次/审批/团队/附件、对话轮次、对话核心与技能写路径的多语句方法已迁移");
+                "M3a + M3b + M3c + M5 + ES-B2 批次：管理、画像、绑定、智能体定义、提示词、批次/审批/团队/附件、对话轮次、对话核心、技能写路径与知识库索引状态事务已迁移");
     }
 
     @Test

@@ -263,7 +263,8 @@ class KbDocumentEffectivityTest {
                                         20,
                                         3,
                                         30),
-                                MAPPER));
+                                MAPPER),
+                        null);
         return service.search(
                 SERIES_ID,
                 new RetrievalTestRequest("一线城市住宿费每晚上限", 5, null, false, null, asOf),
@@ -286,6 +287,7 @@ class KbDocumentEffectivityTest {
                         return Map.of();
                     }
                 },
+                null,
                 null,
                 null,
                 null,

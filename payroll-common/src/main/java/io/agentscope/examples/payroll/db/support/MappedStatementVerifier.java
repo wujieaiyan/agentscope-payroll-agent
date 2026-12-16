@@ -39,10 +39,11 @@ public final class MappedStatementVerifier {
      * M4（知识库）：KbSeriesMapper 8 条 + KbMemberMapper 10 条 + KbConfigMapper 6 条 +
      * KbDirectoryMapper 12 条 + KbTagMapper 13 条 + KbDocumentMapper 17 条 +
      * KbChunkMapper 17 条 + KbTaskMapper 17 条。
+     * ES 索引补偿（V35）：KbEsSyncMapper 25 条 + KbChunkMapper 新增 3 条（17→20）。
      * M5（技能）：SkillMapper 39 条。
      * 每接入一个仓储批次，这里同步加数。
      */
-    public static final int EXPECTED_STATEMENTS = 450;
+    public static final int EXPECTED_STATEMENTS = 478;
 
     private static final String PROJECT_NAMESPACE = "io.agentscope.examples.payroll.";
     private static final Logger log = LoggerFactory.getLogger(MappedStatementVerifier.class);

@@ -44,6 +44,14 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="documentChunkCountRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbChunkMapper$DocumentChunkCountRow">
+        <constructor>
+            <arg column="document_id" javaType="_long"/>
+            <arg column="cnt" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
     <sql id="chunkColumns">
         chunk_id, series_id, document_id, parent_chunk_id, chunk_level, seq, content,
         content_hash, token_count, char_start, char_end, page_no, bbox, title_path, metadata,
@@ -135,6 +143,28 @@
 
     <select id="countBySeries" resultType="_long">
         SELECT COUNT(*) FROM kb_chunk WHERE series_id = #{seriesId} AND chunk_level &lt;&gt; 'PARENT'
+    </select>
+
+    <select id="findActiveIndexableByDocument" resultMap="chunkRowMap">
+        SELECT <include refid="chunkColumns"/>
+        FROM kb_chunk
+        WHERE document_id = #{documentId} AND status = 'ACTIVE'
+          AND chunk_level IN ('SINGLE', 'CHILD')
+        ORDER BY seq, chunk_id
+    </select>
+
+    <select id="countActiveIndexableByDocument" resultType="_long">
+        SELECT COUNT(*) FROM kb_chunk
+        WHERE document_id = #{documentId} AND status = 'ACTIVE'
+          AND chunk_level IN ('SINGLE', 'CHILD')
+    </select>
+
+    <select id="countActiveIndexableByDocumentForSeries" resultMap="documentChunkCountRowMap">
+        SELECT document_id, COUNT(*) AS cnt
+        FROM kb_chunk
+        WHERE series_id = #{seriesId} AND status = 'ACTIVE'
+          AND chunk_level IN ('SINGLE', 'CHILD')
+        GROUP BY document_id
     </select>
 
     <delete id="deleteByDocument">

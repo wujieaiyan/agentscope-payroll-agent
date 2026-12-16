@@ -57,6 +57,77 @@ public class KbConfiguration {
         return executor;
     }
 
+    /** ES 同步与对账巡检线程：单线程顺序执行补偿 worker 与对账任务。 */
+    @Bean(name = "kbEsSyncScheduler", destroyMethod = "shutdownNow")
+    public ScheduledExecutorService kbEsSyncScheduler() {
+        return Executors.newSingleThreadScheduledExecutor(
+                runnable -> {
+                    Thread thread = new Thread(runnable, "kb-es-sync");
+                    thread.setDaemon(true);
+                    return thread;
+                });
+    }
+
+    /** ES 索引补偿 worker：按 {@code poll-interval-seconds} 固定延迟扫描到期行。 */
+    @Bean
+    public ApplicationRunner kbEsSyncRunner(
+            KbEsSyncWorker worker,
+            KbEsSyncSettings settings,
+            @Qualifier("kbEsSyncScheduler") ScheduledExecutorService scheduler) {
+        return args -> {
+            if (!settings.writesEnabled()) {
+                log.info(
+                        "[知识库] ES 索引补偿未启用（es-enabled={}，es-sync.enabled={}），跳过同步调度",
+                        settings.esEnabled(),
+                        settings.enabled());
+                return;
+            }
+            long intervalMillis = Math.max(1, settings.pollIntervalSeconds()) * 1000L;
+            scheduler.scheduleWithFixedDelay(
+                    worker::tick, 0, intervalMillis, TimeUnit.MILLISECONDS);
+        };
+    }
+
+    /** ES 索引对账：按 {@code reconcile-interval-minutes} 巡检，集群下由 {@code kb.es-reconcile} 租约选主。 */
+    @Bean
+    public ApplicationRunner kbEsSyncReconcileRunner(
+            KbEsSyncReconciler reconciler,
+            KbEsSyncSettings settings,
+            JobLeases jobLeases,
+            @Qualifier("kbEsSyncScheduler") ScheduledExecutorService scheduler) {
+        return args -> {
+            if (!settings.writesEnabled()) {
+                log.info(
+                        "[知识库] ES 索引对账未启用（es-enabled={}，es-sync.enabled={}），跳过调度",
+                        settings.esEnabled(),
+                        settings.enabled());
+                return;
+            }
+            int intervalMinutes = settings.reconcileIntervalMinutes();
+            if (intervalMinutes <= 0) {
+                log.info("[知识库] ES 索引对账已关闭（reconcile-interval-minutes={}）", intervalMinutes);
+                return;
+            }
+            long periodMillis = intervalMinutes * 60_000L;
+            scheduler.scheduleWithFixedDelay(
+                    () ->
+                            jobLeases.runIfAcquired(
+                                    "kb.es-reconcile",
+                                    lease -> {
+                                        try {
+                                            reconciler.reconcileDue(lease);
+                                        } catch (RuntimeException e) {
+                                            log.warn(
+                                                    "[知识库][ES对账] 定时对账失败：{}",
+                                                    e.getMessage());
+                                        }
+                                    }),
+                    periodMillis,
+                    periodMillis,
+                    TimeUnit.MILLISECONDS);
+        };
+    }
+
     /** 恢复巡检线程：启动即跑一次，之后按间隔巡检；单线程避免与自身竞争。 */
     @Bean(name = "kbRecoveryScheduler", destroyMethod = "shutdownNow")
     public ScheduledExecutorService kbRecoveryScheduler() {

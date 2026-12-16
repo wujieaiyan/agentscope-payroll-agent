@@ -54,7 +54,8 @@ public class KbDocumentService {
     private final KbSeriesService seriesService;
     private final KbConfigService configService;
     private final KbStorageService storageService;
-    private final KbElasticsearchService elasticsearchService;
+    private final KbIndexStateTx indexStateTx;
+    private final KbEsSyncService syncService;
     private final KbPermissionService permissionService;
     private final H2AdminRepository adminRepository;
     private final AuditService auditService;
@@ -71,7 +72,8 @@ public class KbDocumentService {
             KbSeriesService seriesService,
             KbConfigService configService,
             KbStorageService storageService,
-            KbElasticsearchService elasticsearchService,
+            KbIndexStateTx indexStateTx,
+            KbEsSyncService syncService,
             KbPermissionService permissionService,
             H2AdminRepository adminRepository,
             AuditService auditService,
@@ -86,7 +88,8 @@ public class KbDocumentService {
         this.seriesService = seriesService;
         this.configService = configService;
         this.storageService = storageService;
-        this.elasticsearchService = elasticsearchService;
+        this.indexStateTx = indexStateTx;
+        this.syncService = syncService;
         this.permissionService = permissionService;
         this.adminRepository = adminRepository;
         this.auditService = auditService;
@@ -162,7 +165,7 @@ public class KbDocumentService {
                         storageService.deleteQuietly(stored.storageKey());
                         continue;
                     }
-                    deleteInternal(seriesId, existing.get());
+                    removeDocument(seriesId, existing.get());
                 }
                 Document created =
                         documentStore.insert(
@@ -395,12 +398,7 @@ public class KbDocumentService {
     public void delete(long seriesId, long documentId, AuthUser user) {
         permissionService.requireMaintain(seriesId, user);
         Document document = requireDocument(seriesId, documentId);
-        if (taskStore.hasActiveTask(documentId)) {
-            taskStore.findByDocument(documentId, 1).stream()
-                    .findFirst()
-                    .ifPresent(task -> taskStore.requestCancel(task.id()));
-        }
-        deleteInternal(seriesId, document);
+        removeDocument(seriesId, document);
         seriesService.refreshCounters(seriesId);
         auditService.record(
                 "kb.document.delete",
@@ -408,6 +406,20 @@ public class KbDocumentService {
                 String.valueOf(documentId),
                 document.name(),
                 null);
+    }
+
+    /** 软删文档、清理分块/标签并登记 DELETE 意图，提交后删除源文件并做一次严格同步。 */
+    private void removeDocument(long seriesId, Document document) {
+        Long cancelTaskId =
+                taskStore.hasActiveTask(document.id())
+                        ? taskStore.findByDocument(document.id(), 1).stream()
+                                .findFirst()
+                                .map(task -> task.id())
+                                .orElse(null)
+                        : null;
+        indexStateTx.deleteDocumentState(document.id(), seriesId, cancelTaskId);
+        storageService.deleteQuietly(document.storageKey());
+        syncService.syncNow(seriesId, document.id());
     }
 
     public Object reparse(long seriesId, long documentId, AuthUser user) {
@@ -419,9 +431,8 @@ public class KbDocumentService {
     public DocumentView disable(long seriesId, long documentId, AuthUser user) {
         permissionService.requireMaintain(seriesId, user);
         Document document = requireDocument(seriesId, documentId);
-        chunkStore.updateStatusByDocument(documentId, "INACTIVE");
-        documentStore.updateStatus(documentId, DocStatus.DISABLED, null, null);
-        elasticsearchService.deleteDocument(documentId);
+        indexStateTx.disableDocument(documentId, seriesId);
+        syncService.syncNow(seriesId, documentId);
         seriesService.refreshCounters(seriesId);
         DocumentView view = view(seriesId, requireDocument(seriesId, documentId));
         auditService.record(
@@ -436,23 +447,8 @@ public class KbDocumentService {
         if (chunks == 0) {
             return taskService.createIngest(seriesId, documentId, TaskType.REPARSE, null, user);
         }
-        chunkStore.updateStatusByDocument(documentId, "ACTIVE");
-        documentStore.updateStatus(documentId, DocStatus.READY, null, null);
-        try {
-            elasticsearchService.indexChunks(
-                    seriesId,
-                    documentId,
-                    document.name(),
-                    document.ext(),
-                    chunkStore.findByDocument(documentId));
-        } catch (RuntimeException e) {
-            auditService.record(
-                    "kb.document.enable",
-                    "kb_document",
-                    String.valueOf(documentId),
-                    null,
-                    "ES 重建失败：" + e.getMessage());
-        }
+        indexStateTx.enableDocument(documentId, seriesId);
+        syncService.syncNow(seriesId, documentId);
         seriesService.refreshCounters(seriesId);
         DocumentView view = view(seriesId, requireDocument(seriesId, documentId));
         auditService.record(
@@ -575,14 +571,6 @@ public class KbDocumentService {
                 storageService.resolve(document.storageKey()),
                 document.name(),
                 document.mimeType());
-    }
-
-    private void deleteInternal(long seriesId, Document document) {
-        documentStore.softDelete(document.id());
-        chunkStore.deleteByDocument(document.id());
-        tagStore.deleteDocumentTags(document.id());
-        elasticsearchService.deleteDocument(document.id());
-        storageService.deleteQuietly(document.storageKey());
     }
 
     private Document requireDocument(long seriesId, long documentId) {

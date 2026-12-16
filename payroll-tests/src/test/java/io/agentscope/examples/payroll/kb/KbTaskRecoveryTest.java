@@ -13,13 +13,16 @@ import io.agentscope.examples.payroll.db.PayrollDatabase;
 import io.agentscope.examples.payroll.db.support.PayrollMappers;
 import io.agentscope.examples.payroll.domain.AuthUser;
 import io.agentscope.examples.payroll.domain.PayrollException;
+import io.agentscope.examples.payroll.kb.KbEnums.ChunkLevel;
 import io.agentscope.examples.payroll.kb.KbEnums.DocStatus;
 import io.agentscope.examples.payroll.kb.KbEnums.TaskStatus;
 import io.agentscope.examples.payroll.kb.KbEnums.TaskType;
+import io.agentscope.examples.payroll.kb.KbModels.Chunk;
 import io.agentscope.examples.payroll.kb.KbModels.Document;
 import io.agentscope.examples.payroll.kb.KbModels.IngestTask;
 import io.agentscope.examples.payroll.service.AuditService;
 import io.agentscope.examples.payroll.web.TooManyRequestsException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -45,6 +48,8 @@ class KbTaskRecoveryTest {
     private KbDocumentStore documentStore;
     private RecordingExecutor executor;
     private KbIngestService ingestService;
+    private KbIndexStateTx indexStateTx;
+    private KbEsSyncService syncService;
     private KbTaskService service;
 
     @BeforeEach
@@ -55,6 +60,8 @@ class KbTaskRecoveryTest {
         documentStore = mappers.kbDocumentStore();
         executor = new RecordingExecutor();
         ingestService = mock(KbIngestService.class);
+        indexStateTx = indexStateTx();
+        syncService = syncService();
         service =
                 new KbTaskService(
                         taskStore,
@@ -62,6 +69,8 @@ class KbTaskRecoveryTest {
                         mock(KbSeriesService.class),
                         mock(KbPermissionService.class),
                         ingestService,
+                        indexStateTx,
+                        syncService,
                         mappers.adminRepository(),
                         mock(AuditService.class),
                         new ObjectMapper(),
@@ -73,6 +82,7 @@ class KbTaskRecoveryTest {
     @DisplayName("重启遗留的 RUNNING 任务置失败并自动生成后续任务")
     void runningTaskIsRetriedAutomatically() {
         long documentId = seedDocument("handbook.pdf");
+        seedChunk(documentId);
         long original = seedTask(documentId, TaskStatus.RUNNING, 0);
 
         KbTaskService.RecoverySummary summary = service.recoverInterrupted();
@@ -92,13 +102,14 @@ class KbTaskRecoveryTest {
 
         executor.submitted.get(0).run();
         verify(ingestService).run(next.id());
-        verify(ingestService).cleanupArtifacts(documentId);
+        assertTrue(mappers.kbChunkStore().findByDocument(documentId).isEmpty());
     }
 
     @Test
     @DisplayName("达到重试上限的中断任务不再重建，文档落失败等待人工处理")
     void runningTaskAtRetryLimitIsNotRetried() {
         long documentId = seedDocument("handbook.pdf");
+        seedChunk(documentId);
         long original = seedTask(documentId, TaskStatus.RUNNING, 3);
 
         KbTaskService.RecoverySummary summary = service.recoverInterrupted();
@@ -111,7 +122,7 @@ class KbTaskRecoveryTest {
         assertEquals(DocStatus.FAILED, document.status());
         assertEquals("RECOVERY_EXHAUSTED", document.errorCode());
         assertNull(otherTask(documentId, original));
-        verify(ingestService).cleanupArtifacts(documentId);
+        assertTrue(mappers.kbChunkStore().findByDocument(documentId).isEmpty());
     }
 
     @Test
@@ -135,6 +146,7 @@ class KbTaskRecoveryTest {
     @DisplayName("取消中的任务重启后直接终态化，文档回到待入库")
     void cancelingTaskIsFinalized() {
         long documentId = seedDocument("contract.pdf");
+        seedChunk(documentId);
         long canceling = seedTask(documentId, TaskStatus.CANCELING, 0);
 
         KbTaskService.RecoverySummary summary = service.recoverInterrupted();
@@ -145,7 +157,7 @@ class KbTaskRecoveryTest {
         Document document = document(documentId);
         assertEquals(DocStatus.PENDING, document.status());
         assertEquals("入库任务已取消", document.errorMessage());
-        verify(ingestService).cleanupArtifacts(documentId);
+        assertTrue(mappers.kbChunkStore().findByDocument(documentId).isEmpty());
     }
 
     @Test
@@ -216,6 +228,8 @@ class KbTaskRecoveryTest {
                         mock(KbSeriesService.class),
                         mock(KbPermissionService.class),
                         ingestService,
+                        indexStateTx,
+                        syncService,
                         mappers.adminRepository(),
                         mock(AuditService.class),
                         new ObjectMapper(),
@@ -241,6 +255,60 @@ class KbTaskRecoveryTest {
 
         assertEquals(0, summary.total());
         assertTrue(executor.submitted.isEmpty());
+    }
+
+    private KbEsSyncSettings esSyncSettings() {
+        return new KbEsSyncSettings(
+                false, true, false, 15, 20, 60, 8, 30, 1800, 10, 200, 60, 7);
+    }
+
+    private KbIndexStateTx indexStateTx() {
+        return new KbIndexStateTx(
+                documentStore,
+                mappers.kbChunkStore(),
+                mappers.kbTagStore(),
+                taskStore,
+                mappers.kbMemberStore(),
+                mappers.kbConfigStore(),
+                mappers.kbDirectoryStore(),
+                mappers.kbSeriesStore(),
+                mappers.kbEsSyncStore(),
+                esSyncSettings());
+    }
+
+    private KbEsSyncService syncService() {
+        return new KbEsSyncService(
+                mappers.kbEsSyncStore(),
+                documentStore,
+                mappers.kbChunkStore(),
+                mappers.kbSeriesStore(),
+                null,
+                esSyncSettings());
+    }
+
+    private long seedChunk(long documentId) {
+        return mappers.kbChunkStore()
+                .insert(
+                        new Chunk(
+                                0L,
+                                SERIES_ID,
+                                documentId,
+                                null,
+                                ChunkLevel.SINGLE,
+                                0,
+                                "text",
+                                "hash-" + documentId,
+                                1,
+                                0,
+                                4,
+                                1,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                "ACTIVE",
+                                Instant.now()));
     }
 
     private long seedDocument(String name) {

@@ -344,3 +344,10 @@ export const retrievalApi = {
       })
 }
 
+
+export const esSyncApi = {
+  summary: (seriesId) => http.get(`/kb/series/${seriesId}/es-sync/summary`),
+  reconcile: (seriesId) => http.post(`/kb/series/${seriesId}/es-sync/reconcile`),
+  retry: (seriesId) => http.post(`/kb/series/${seriesId}/es-sync/retry`),
+  overview: () => http.get('/kb/es-sync/overview', { silent: true })
+}

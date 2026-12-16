@@ -5,7 +5,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * docs/mybatis-migration-prd.md §5.0.1 的 39 行事务登记表（37 L2 + 2 L1）。
+ * docs/mybatis-migration-prd.md §5.0.1 的 53 行事务登记表（51 L2 + 2 L1）。
  *
  * <p>这是唯一权威副本：文档里的表与本文件必须逐条对应。{@code migrated=false} 表示该
  * store 尚未迁到 MyBatis，此时给它加 {@code @Transactional} 是错的——Spring 事务绑定的是
@@ -32,6 +32,7 @@ public final class TransactionRegistry {
     private static final String DB = "io.agentscope.examples.payroll.db.";
     private static final String SKILL = "io.agentscope.examples.payroll.skill.";
     private static final String PROMPT = "io.agentscope.examples.payroll.prompt.";
+    private static final String KB = "io.agentscope.examples.payroll.kb.";
 
     public static final List<Entry> ENTRIES =
             List.of(
@@ -73,7 +74,21 @@ public final class TransactionRegistry {
                     entry("M5", SKILL + "SkillWriteDao", "stagePublish", Level.L2, "锁行 → 追加版本 → upsert 待审行", true),
                     entry("M5", SKILL + "SkillWriteDao", "approvePublish", Level.L2, "前移指针 → 派生列 → 终态标记", true),
                     entry("M5", SKILL + "SkillWriteDao", "rejectPublish", Level.L2, "锁待审行 → 终态标记", true),
-                    entry("M5", SKILL + "SkillWriteDao", "withdrawPublish", Level.L2, "锁待审行 → 终态标记", true));
+                    entry("M5", SKILL + "SkillWriteDao", "withdrawPublish", Level.L2, "锁待审行 → 终态标记", true),
+                    entry("ES-B2", KB + "KbIndexStateTx", "ingestSucceeded", Level.L2, "文档结果与 READY → 任务成功 → 登记 UPSERT", true),
+                    entry("ES-B2", KB + "KbIndexStateTx", "ingestFailed", Level.L2, "删分块 → 文档 FAILED → 任务失败 → 登记 DELETE", true),
+                    entry("ES-B2", KB + "KbIndexStateTx", "ingestCanceled", Level.L2, "删分块 → 文档 PENDING → 任务取消 → 登记 DELETE", true),
+                    entry("ES-B2", KB + "KbIndexStateTx", "queueIngest", Level.L2, "任务入库 → 文档 PENDING → 停用旧分块 → 登记 DELETE", true),
+                    entry("ES-B2", KB + "KbIndexStateTx", "cancelTask", Level.L2, "请求取消 → 队列中直接终态 → 登记 DELETE", true),
+                    entry("ES-B2", KB + "KbIndexStateTx", "failQueuedTask", Level.L2, "任务失败 → 删分块 → 文档 FAILED → 登记 DELETE", true),
+                    entry("ES-B2", KB + "KbIndexStateTx", "recoverCancelAndCleanup", Level.L2, "任务取消 → 删分块 → 文档 PENDING → 登记 DELETE", true),
+                    entry("ES-B2", KB + "KbIndexStateTx", "recoverRequeue", Level.L2, "文档 PENDING → 登记 DELETE", true),
+                    entry("ES-B2", KB + "KbIndexStateTx", "recoverRetry", Level.L2, "旧任务失败 → 删分块 → 新任务 → 文档 PENDING → 登记 DELETE", true),
+                    entry("ES-B2", KB + "KbIndexStateTx", "recoverExhausted", Level.L2, "任务失败 → 删分块 → 文档 FAILED → 登记 DELETE", true),
+                    entry("ES-B2", KB + "KbIndexStateTx", "deleteDocumentState", Level.L2, "取消任务 → 软删文档 → 删分块与标签 → 登记 DELETE", true),
+                    entry("ES-B2", KB + "KbIndexStateTx", "disableDocument", Level.L2, "分块 INACTIVE → 文档 DISABLED → 登记 DELETE", true),
+                    entry("ES-B2", KB + "KbIndexStateTx", "enableDocument", Level.L2, "分块 ACTIVE → 文档 READY → 登记 UPSERT", true),
+                    entry("ES-B2", KB + "KbIndexStateTx", "deleteSeriesState", Level.L2, "级联删除全系列 → 清文档同步行 → 登记系列 DELETE → 软删系列", true));
 
     private TransactionRegistry() {
     }

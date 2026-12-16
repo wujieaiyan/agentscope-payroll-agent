@@ -1,0 +1,335 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.agentscope.examples.payroll.db.mapper.KbEsSyncMapper">
+
+    <resultMap id="esSyncRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbEsSyncMapper$EsSyncRow">
+        <constructor>
+            <arg column="sync_id" javaType="_long"/>
+            <arg column="series_id" javaType="_long"/>
+            <arg column="document_id" javaType="_long"/>
+            <arg column="desired_state" javaType="java.lang.String"/>
+            <arg column="revision" javaType="_long"/>
+            <arg column="synced_revision" javaType="java.lang.Long"/>
+            <arg column="sync_status" javaType="java.lang.String"/>
+            <arg column="attempts" javaType="_int"/>
+            <arg column="next_retry_at" javaType="java.time.Instant"/>
+            <arg column="lease_until" javaType="java.time.Instant"/>
+            <arg column="lease_token" javaType="java.lang.String"/>
+            <arg column="failure_type" javaType="java.lang.String"/>
+            <arg column="last_error_code" javaType="java.lang.String"/>
+            <arg column="last_error" javaType="java.lang.String"/>
+            <arg column="index_uuid" javaType="java.lang.String"/>
+            <arg column="last_synced_at" javaType="java.time.Instant"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+            <arg column="updated_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="statusCountRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbEsSyncMapper$StatusCountRow">
+        <constructor>
+            <arg column="sync_status" javaType="java.lang.String"/>
+            <arg column="failure_type" javaType="java.lang.String"/>
+            <arg column="cnt" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="failedSeriesRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbEsSyncMapper$FailedSeriesRow">
+        <constructor>
+            <arg column="series_id" javaType="_long"/>
+            <arg column="permanent_count" javaType="_long"/>
+            <arg column="transient_count" javaType="_long"/>
+            <arg column="failed_count" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="failureSampleRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbEsSyncMapper$FailureSampleRow">
+        <constructor>
+            <arg column="series_id" javaType="_long"/>
+            <arg column="document_id" javaType="_long"/>
+            <arg column="failure_type" javaType="java.lang.String"/>
+            <arg column="last_error_code" javaType="java.lang.String"/>
+            <arg column="last_error" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="seriesSyncStatsRowMap"
+               type="io.agentscope.examples.payroll.db.mapper.KbEsSyncMapper$SeriesSyncStatsRow">
+        <constructor>
+            <arg column="last_synced_at" javaType="java.time.Instant"/>
+            <arg column="last_updated_at" javaType="java.time.Instant"/>
+            <arg column="next_due_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="esSyncColumns">
+        sync_id, series_id, document_id, desired_state, revision, synced_revision, sync_status,
+        attempts, next_retry_at, lease_until, lease_token, failure_type, last_error_code,
+        last_error, index_uuid, last_synced_at, created_at, updated_at
+    </sql>
+
+    <insert id="insertIgnore">
+        INSERT IGNORE INTO kb_es_sync
+            (series_id, document_id, desired_state, revision, sync_status, attempts,
+             next_retry_at, created_at, updated_at)
+        VALUES (#{seriesId}, #{documentId}, #{desiredState}, 1, 'PENDING', 0,
+            #{now}, #{now}, #{now})
+    </insert>
+
+    <select id="findByTargetForUpdate" resultMap="esSyncRowMap">
+        SELECT <include refid="esSyncColumns"/>
+        FROM kb_es_sync
+        WHERE series_id = #{seriesId} AND document_id = #{documentId}
+        FOR UPDATE
+    </select>
+
+    <select id="findByTarget" resultMap="esSyncRowMap">
+        SELECT <include refid="esSyncColumns"/>
+        FROM kb_es_sync
+        WHERE series_id = #{seriesId} AND document_id = #{documentId}
+    </select>
+
+    <select id="findById" resultMap="esSyncRowMap">
+        SELECT <include refid="esSyncColumns"/>
+        FROM kb_es_sync
+        WHERE sync_id = #{syncId}
+    </select>
+
+    <select id="findBySeries" resultMap="esSyncRowMap">
+        SELECT <include refid="esSyncColumns"/>
+        FROM kb_es_sync
+        WHERE series_id = #{seriesId}
+        ORDER BY document_id
+    </select>
+
+    <select id="findAllSeriesIdsWithRows" resultType="_long">
+        SELECT DISTINCT series_id FROM kb_es_sync ORDER BY series_id
+    </select>
+
+    <select id="findDue" resultMap="esSyncRowMap">
+        SELECT <include refid="esSyncColumns"/>
+        FROM kb_es_sync
+        WHERE (sync_status = 'PENDING'
+               OR (sync_status = 'PROCESSING' AND (lease_until IS NULL OR lease_until &lt; #{now})))
+          AND (next_retry_at IS NULL OR next_retry_at &lt;= #{now})
+        ORDER BY COALESCE(next_retry_at, updated_at), sync_id
+        LIMIT #{limit}
+    </select>
+
+    <update id="updateMarkDirtyKeepLease">
+        UPDATE kb_es_sync
+           SET desired_state = #{desiredState},
+               revision = revision + 1,
+               failure_type = NULL,
+               last_error_code = NULL,
+               last_error = NULL,
+               updated_at = #{now}
+         WHERE sync_id = #{syncId}
+    </update>
+
+    <update id="updateMarkDirtyReset">
+        UPDATE kb_es_sync
+           SET desired_state = #{desiredState},
+               revision = revision + 1,
+               sync_status = 'PENDING',
+               attempts = 0,
+               next_retry_at = #{now},
+               lease_until = NULL,
+               lease_token = NULL,
+               failure_type = NULL,
+               last_error_code = NULL,
+               last_error = NULL,
+               updated_at = #{now}
+         WHERE sync_id = #{syncId}
+    </update>
+
+    <update id="claim">
+        UPDATE kb_es_sync
+           SET sync_status = 'PROCESSING',
+               lease_token = #{token},
+               lease_until = #{leaseUntil},
+               updated_at = #{now}
+         WHERE sync_id = #{syncId}
+           AND revision = #{revision}
+           AND (sync_status = 'PENDING'
+                OR (sync_status = 'PROCESSING'
+                    AND (lease_until IS NULL OR lease_until &lt; #{now})))
+           AND (next_retry_at IS NULL OR next_retry_at &lt;= #{now})
+    </update>
+
+    <update id="claimNow">
+        UPDATE kb_es_sync
+           SET sync_status = 'PROCESSING',
+               lease_token = #{token},
+               lease_until = #{leaseUntil},
+               updated_at = #{now}
+         WHERE sync_id = #{syncId}
+           AND revision = #{revision}
+           AND (sync_status = 'PENDING'
+                OR (sync_status = 'PROCESSING'
+                    AND (lease_until IS NULL OR lease_until &lt; #{now})))
+    </update>
+
+    <update id="renewLease">
+        UPDATE kb_es_sync
+           SET lease_until = #{leaseUntil},
+               updated_at = #{now}
+         WHERE sync_id = #{syncId}
+           AND lease_token = #{token}
+           AND sync_status = 'PROCESSING'
+    </update>
+
+    <update id="markSynced">
+        UPDATE kb_es_sync
+           SET sync_status = 'SYNCED',
+               synced_revision = #{revision},
+               attempts = 0,
+               failure_type = NULL,
+               last_error_code = NULL,
+               last_error = NULL,
+               next_retry_at = NULL,
+               index_uuid = #{indexUuid},
+               last_synced_at = #{now},
+               lease_until = NULL,
+               lease_token = NULL,
+               updated_at = #{now}
+         WHERE sync_id = #{syncId}
+           AND revision = #{revision}
+           AND lease_token = #{token}
+    </update>
+
+    <update id="markFailed">
+        UPDATE kb_es_sync
+           SET sync_status = 'FAILED',
+               attempts = #{attempts},
+               failure_type = #{failureType},
+               last_error_code = #{errorCode},
+               last_error = #{error},
+               next_retry_at = #{nextRetryAt},
+               lease_until = NULL,
+               lease_token = NULL,
+               updated_at = #{now}
+         WHERE sync_id = #{syncId}
+           AND revision = #{revision}
+           AND lease_token = #{token}
+    </update>
+
+    <update id="releaseLeasePending">
+        UPDATE kb_es_sync
+           SET sync_status = 'PENDING',
+               attempts = #{attempts},
+               failure_type = #{failureType},
+               last_error_code = #{errorCode},
+               last_error = #{error},
+               next_retry_at = #{nextRetryAt},
+               lease_until = NULL,
+               lease_token = NULL,
+               updated_at = #{now}
+         WHERE sync_id = #{syncId}
+           AND revision = #{revision}
+           AND lease_token = #{token}
+    </update>
+
+    <delete id="deleteClaimed">
+        DELETE FROM kb_es_sync
+        WHERE sync_id = #{syncId}
+          AND revision = #{revision}
+          AND lease_token = #{token}
+    </delete>
+
+    <select id="countUnsynced" resultType="_long">
+        SELECT COUNT(*)
+        FROM kb_es_sync
+        WHERE series_id = #{seriesId}
+          AND (sync_status IN ('PENDING', 'PROCESSING', 'FAILED')
+               OR (desired_state = 'UPSERT'
+                   AND (synced_revision IS NULL OR synced_revision &lt; revision)))
+    </select>
+
+    <select id="countStatus" resultMap="statusCountRowMap">
+        SELECT sync_status, failure_type, COUNT(*) AS cnt
+        FROM kb_es_sync
+        <where>
+            <if test="seriesId != null">series_id = #{seriesId}</if>
+        </where>
+        GROUP BY sync_status, failure_type
+    </select>
+
+    <select id="failedSeriesTop" resultMap="failedSeriesRowMap">
+        SELECT series_id,
+               SUM(CASE WHEN failure_type = 'PERMANENT' THEN 1 ELSE 0 END) AS permanent_count,
+               SUM(CASE WHEN failure_type = 'TRANSIENT' THEN 1 ELSE 0 END) AS transient_count,
+               COUNT(*) AS failed_count
+        FROM kb_es_sync
+        WHERE sync_status = 'FAILED'
+        GROUP BY series_id
+        ORDER BY permanent_count DESC, failed_count DESC, series_id
+        LIMIT #{limit}
+    </select>
+
+    <select id="seriesSyncStats" resultMap="seriesSyncStatsRowMap">
+        SELECT MAX(last_synced_at) AS last_synced_at,
+               MAX(updated_at) AS last_updated_at,
+               MIN(CASE WHEN sync_status = 'PENDING' THEN COALESCE(next_retry_at, updated_at)
+                        ELSE NULL END) AS next_due_at
+        FROM kb_es_sync
+        WHERE series_id = #{seriesId}
+    </select>
+
+    <select id="failureSamples" resultMap="failureSampleRowMap">
+        SELECT series_id, document_id, failure_type, last_error_code, last_error
+        FROM kb_es_sync
+        WHERE sync_status = 'FAILED'
+        <if test="seriesId != null">AND series_id = #{seriesId}</if>
+        ORDER BY updated_at DESC, sync_id DESC
+        LIMIT #{limit}
+    </select>
+
+    <update id="requeueFailedBySeries">
+        UPDATE kb_es_sync
+           SET sync_status = 'PENDING',
+               attempts = 0,
+               next_retry_at = #{now},
+               failure_type = NULL,
+               last_error_code = NULL,
+               last_error = NULL,
+               lease_until = NULL,
+               lease_token = NULL,
+               updated_at = #{now}
+         WHERE series_id = #{seriesId}
+           AND sync_status = 'FAILED'
+    </update>
+
+    <update id="requeueTransientFailedBefore">
+        UPDATE kb_es_sync
+           SET sync_status = 'PENDING',
+               attempts = 0,
+               next_retry_at = #{now},
+               failure_type = NULL,
+               last_error_code = NULL,
+               last_error = NULL,
+               lease_until = NULL,
+               lease_token = NULL,
+               updated_at = #{now}
+         WHERE sync_status = 'FAILED'
+           AND failure_type = 'TRANSIENT'
+           AND updated_at &lt; #{cutoff}
+        <if test="seriesId != null">AND series_id = #{seriesId}</if>
+    </update>
+
+    <delete id="deleteSyncedBefore">
+        DELETE FROM kb_es_sync
+        WHERE sync_status = 'SYNCED'
+          AND updated_at &lt; #{cutoff}
+    </delete>
+
+    <delete id="deleteBySeriesDocuments">
+        DELETE FROM kb_es_sync
+        WHERE series_id = #{seriesId}
+          AND document_id &gt; 0
+    </delete>
+</mapper>

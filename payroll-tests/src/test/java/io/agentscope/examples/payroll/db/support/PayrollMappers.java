@@ -48,6 +48,7 @@ import io.agentscope.examples.payroll.db.mapper.KbChunkMapper;
 import io.agentscope.examples.payroll.db.mapper.KbConfigMapper;
 import io.agentscope.examples.payroll.db.mapper.KbDirectoryMapper;
 import io.agentscope.examples.payroll.db.mapper.KbDocumentMapper;
+import io.agentscope.examples.payroll.db.mapper.KbEsSyncMapper;
 import io.agentscope.examples.payroll.db.mapper.KbMemberMapper;
 import io.agentscope.examples.payroll.db.mapper.KbSeriesMapper;
 import io.agentscope.examples.payroll.db.mapper.KbTagMapper;
@@ -65,6 +66,7 @@ import io.agentscope.examples.payroll.kb.KbChunkStore;
 import io.agentscope.examples.payroll.kb.KbConfigStore;
 import io.agentscope.examples.payroll.kb.KbDirectoryStore;
 import io.agentscope.examples.payroll.kb.KbDocumentStore;
+import io.agentscope.examples.payroll.kb.KbEsSyncStore;
 import io.agentscope.examples.payroll.kb.KbMemberStore;
 import io.agentscope.examples.payroll.kb.KbSeriesStore;
 import io.agentscope.examples.payroll.kb.KbTagStore;
@@ -323,6 +325,10 @@ public final class PayrollMappers {
 
     public KbTaskStore kbTaskStore() {
         return new KbTaskStore(mapper(KbTaskMapper.class));
+    }
+
+    public KbEsSyncStore kbEsSyncStore() {
+        return new KbEsSyncStore(mapper(KbEsSyncMapper.class));
     }
 
     public SqlSessionFactory sqlSessionFactory() {

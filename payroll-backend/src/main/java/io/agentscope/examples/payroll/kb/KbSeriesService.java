@@ -37,7 +37,8 @@ public class KbSeriesService {
     private final KbTagStore tagStore;
     private final KbTaskStore taskStore;
     private final KbStorageService storageService;
-    private final KbElasticsearchService elasticsearchService;
+    private final KbIndexStateTx indexStateTx;
+    private final KbEsSyncService syncService;
     private final KbPermissionService permissionService;
     private final H2AdminRepository adminRepository;
     private final AuditService auditService;
@@ -53,7 +54,8 @@ public class KbSeriesService {
             KbTagStore tagStore,
             KbTaskStore taskStore,
             KbStorageService storageService,
-            KbElasticsearchService elasticsearchService,
+            KbIndexStateTx indexStateTx,
+            KbEsSyncService syncService,
             KbPermissionService permissionService,
             H2AdminRepository adminRepository,
             AuditService auditService) {
@@ -67,7 +69,8 @@ public class KbSeriesService {
         this.tagStore = tagStore;
         this.taskStore = taskStore;
         this.storageService = storageService;
-        this.elasticsearchService = elasticsearchService;
+        this.indexStateTx = indexStateTx;
+        this.syncService = syncService;
         this.permissionService = permissionService;
         this.adminRepository = adminRepository;
         this.auditService = auditService;
@@ -305,19 +308,9 @@ public class KbSeriesService {
     public void delete(long seriesId, AuthUser user) {
         permissionService.requireOwner(seriesId, user);
         Series series = requireSeries(seriesId);
-        List<Document> documents = documentStore.findBySeries(seriesId, null, null, null);
-        for (Document document : documents) {
-            documentStore.softDelete(document.id());
-        }
-        chunkStore.deleteBySeries(seriesId);
-        tagStore.deleteSeriesTags(seriesId);
-        taskStore.deleteBySeries(seriesId);
-        memberStore.deleteBySeries(seriesId);
-        configStore.deleteBySeries(seriesId);
-        directoryStore.deleteBySeries(seriesId);
-        elasticsearchService.deleteSeries(seriesId);
+        indexStateTx.deleteSeriesState(seriesId);
         storageService.deleteSeriesDirectory(seriesId);
-        seriesStore.softDelete(seriesId);
+        syncService.syncNow(seriesId, 0L);
         auditService.record(
                 "kb.series.delete", "kb_series", String.valueOf(seriesId), series, null);
     }

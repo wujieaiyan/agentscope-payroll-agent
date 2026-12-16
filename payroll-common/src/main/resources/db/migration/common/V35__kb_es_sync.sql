@@ -1,0 +1,25 @@
+-- 批次 1（ES 索引补偿）使用 V35；规格文档中的 V36 编号留给后续批次（FAQ）。
+CREATE TABLE kb_es_sync (
+    sync_id             BIGINT AUTO_INCREMENT PRIMARY KEY,
+    series_id           BIGINT       NOT NULL,
+    document_id         BIGINT       NOT NULL DEFAULT 0,
+    desired_state       VARCHAR(16)  NOT NULL,
+    revision            BIGINT       NOT NULL DEFAULT 1,
+    synced_revision     BIGINT       NULL,
+    sync_status         VARCHAR(16)  NOT NULL DEFAULT 'PENDING',
+    attempts            INT          NOT NULL DEFAULT 0,
+    next_retry_at       TIMESTAMP(3) NULL,
+    lease_until         TIMESTAMP(3) NULL,
+    lease_token         VARCHAR(36)  NULL,
+    failure_type        VARCHAR(16)  NULL,
+    last_error_code     VARCHAR(64)  NULL,
+    last_error          VARCHAR(500) NULL,
+    index_uuid          VARCHAR(64)  NULL,
+    last_synced_at      TIMESTAMP(3) NULL,
+    created_at          TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updated_at          TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    UNIQUE KEY uk_kb_es_sync_target (series_id, document_id),
+    KEY idx_kb_es_sync_due (sync_status, next_retry_at),
+    KEY idx_kb_es_sync_series (series_id, sync_status),
+    KEY idx_kb_es_sync_lease (sync_status, lease_until)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
