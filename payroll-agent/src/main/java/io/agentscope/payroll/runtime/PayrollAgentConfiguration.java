@@ -593,6 +593,13 @@ public class PayrollAgentConfiguration {
         return settings;
     }
 
+    /** 沙箱执行配置同样按 Spring 配置装配，启动时注入静态工厂。 */
+    @Bean
+    public ApplicationRunner skillExecutionConfigurer(
+            io.agentscope.examples.payroll.skill.SkillExecutionSettings settings) {
+        return args -> PayrollAgentFactory.configureSkillExecution(settings);
+    }
+
     /** 预取复用与工具相同的内部通道；通道未配置或 B1 关闭时只返回空实现，不注册必然失败的能力。 */
     @Bean
     public KbContextPrefetcher kbContextPrefetcher(KbChatSettings kbChatSettings) {

@@ -110,6 +110,7 @@ import io.agentscope.examples.payroll.skill.SkillStore;
 import io.agentscope.examples.payroll.skill.SkillCreationOriginStore;
 import io.agentscope.examples.payroll.skill.SkillDataStateRefresher;
 import io.agentscope.examples.payroll.skill.SkillDataStateStore;
+import io.agentscope.examples.payroll.skill.SkillExecutionSettings;
 import io.agentscope.examples.payroll.skill.SkillFileSettings;
 import io.agentscope.examples.payroll.skill.SkillImportService;
 import io.agentscope.examples.payroll.skill.SkillImportSettings;
@@ -723,10 +724,20 @@ public class PayrollCoreConfiguration {
         return new SkillTemplates();
     }
 
+    /** 技能脚本执行配置：环境变量经 application-common.yml 映射，也可由本地配置文件覆盖。 */
+    @Bean
+    public SkillExecutionSettings skillExecutionSettings(
+            @Value("${payroll.sandbox.enabled:false}") String enabled,
+            @Value("${payroll.sandbox.url:}") String url,
+            @Value("${payroll.sandbox.token:}") String token,
+            @Value("${payroll.sandbox.timeout-ms:10000}") int timeoutMs) {
+        return SkillExecutionSettings.fromValues(enabled, url, token, timeoutMs);
+    }
+
     /** 沙箱网关：管理台数据页与刷新器共用同一个实例，未配置时是禁用态。 */
     @Bean
-    public SandboxGateway skillSandboxGateway() {
-        return SandboxClient.fromEnvironment();
+    public SandboxGateway skillSandboxGateway(SkillExecutionSettings settings) {
+        return new SandboxClient(settings);
     }
 
     /**

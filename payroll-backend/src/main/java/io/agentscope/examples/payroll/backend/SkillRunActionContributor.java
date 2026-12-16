@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -35,11 +36,9 @@ public class SkillRunActionContributor implements ActionContributor {
     private final SandboxGateway gateway;
     private final Function<String, AgentSkill> skillLookup;
 
-    public SkillRunActionContributor() {
-        this(
-                SkillExecutionSettings.fromEnvironment(),
-                null,
-                skillId -> SkillRepositories.shared().getSkill(skillId));
+    @Autowired
+    public SkillRunActionContributor(SandboxGateway gateway, SkillExecutionSettings settings) {
+        this(settings, gateway, skillId -> SkillRepositories.shared().getSkill(skillId));
     }
 
     SkillRunActionContributor(

@@ -363,6 +363,12 @@ payroll:
     threshold: "${PAYROLL_SEMANTIC_CACHE_THRESHOLD:0.95}"
     ttl-minutes: "${PAYROLL_SEMANTIC_CACHE_TTL_MINUTES:30}"
     max-entries: "${PAYROLL_SEMANTIC_CACHE_MAX_ENTRIES:10000}"
+  # 技能脚本执行与数据浏览沙箱：环境变量优先，也可在本地配置文件覆盖。
+  sandbox:
+    enabled: "${PAYROLL_SKILL_EXEC_ENABLED:false}"
+    url: "${PAYROLL_SANDBOX_URL:}"
+    token: "${PAYROLL_SANDBOX_TOKEN:}"
+    timeout-ms: "${PAYROLL_SANDBOX_TIMEOUT_MS:10000}"
   # 知识库对话工具：runtime 通过签名内部接口调用 Web 侧知识库服务。
   kb-skill:
     enabled: "${PAYROLL_KB_SKILL_ENABLED:true}"
